@@ -261,4 +261,5 @@ ap/modules/
   - 자리: **오른쪽 끝 패널 (기본, VS Code 처럼)** 또는 아래 탭 (View > Terminal position). 제목 막대는 다른 패널과 같은 구역 제목 스타일, 단추는 막대 안 오른쪽
   - 메뉴 정리: Claude 관련 항목을 **AI 메뉴로 모음** (Claude Code in Studio · Ask Claude Code… · Open in terminal window · Copy command · Update CLAUDE.md · .mcp.json · MCP server settings · Terminal app). Project 메뉴는 Open design.md · Check assets 만. 나중에 다른 도구(Codex 등)가 붙으면 AI > 도구별 서브메뉴로
   - 고침: 터미널을 눌러도 글자가 안 들어가던 문제 — 초점 id 와 위젯 id 가 달라 egui 가 초점을 풀었다. 실제 창에서 눌러 입력 → 프로그램이 받는 것 확인
+  - Windows: PowerShell 7(`pwsh`) 우선, 없으면 `powershell`. Linux 바깥 창: `$TERMINAL` → x-terminal-emulator → 데스크톱 터미널 12종 → xterm, PATH 에 있는 것만 시도. 시험: 순서 · 건너뛰기 · `which`. Windows · Linux 실기 확인은 아직 (mingw 가 없어 Windows 교차 검사도 못 함)
 

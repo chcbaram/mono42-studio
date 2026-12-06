@@ -3,7 +3,8 @@
 //! - macOS: 실행 스크립트(`.command`)를 임시 폴더에 쓰고 `open -a <Terminal|iTerm>` 으로 연다.
 //!   GUI 앱은 PATH 가 짧아서, 스크립트가 사용자 셸(로그인 · 대화형)에게 `claude` 위치를 묻는다.
 //! - Windows: Windows Terminal(`wt`)이 있으면 그것, 없으면 새 PowerShell 창.
-//! - Linux: x-terminal-emulator · gnome-terminal · konsole · xterm 중 있는 것.
+//!   PowerShell 은 7(`pwsh`)이 있으면 그것, 없으면 Windows PowerShell(`powershell`, 5.1).
+//! - Linux: `$TERMINAL` → x-terminal-emulator → 데스크톱 터미널들 → xterm 순으로 있는 것 (`LINUX_TERMS`).
 //!
 //! 첫 요청(prompt)은 파일로 넘긴다 (따옴표 · 줄바꿈 · 한글이 셸 인용에 걸리지 않게).
 //! 자세한 것: `docs/06-projects.md` "터미널에서 Claude Code".
@@ -13,6 +14,46 @@ use std::process::Command;
 
 /// macOS 에서 고를 수 있는 터미널 앱 (`open -a` 이름).
 pub const MAC_APPS: &[&str] = &["Terminal", "iTerm"];
+
+/// Linux 터미널: (프로그램, 뒤에 실행할 파일을 붙이기 전 인자). 앞에서부터 PATH 에 있는 것.
+/// `$TERMINAL` (사용자가 정한 터미널, `-e`)이 있으면 그것을 가장 먼저 쓴다.
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+pub const LINUX_TERMS: &[(&str, &[&str])] = &[
+    ("x-terminal-emulator", &["-e"]), // Debian · Ubuntu 의 기본 터미널
+    ("gnome-terminal", &["--"]),
+    ("konsole", &["-e"]),
+    ("xfce4-terminal", &["-x"]),
+    ("mate-terminal", &["-x"]),
+    ("tilix", &["-e"]),
+    ("terminator", &["-x"]),
+    ("lxterminal", &["-e"]),
+    ("kitty", &[]),
+    ("alacritty", &["-e"]),
+    ("wezterm", &["start", "--"]),
+    ("foot", &[]),
+    ("ghostty", &["-e"]),
+    ("xterm", &["-e"]),
+];
+
+/// PATH 에서 실행 파일 찾기 (Windows 는 `.exe` 도 본다).
+#[cfg(any(test, not(target_os = "macos")))]
+pub fn which(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).find_map(|d| {
+        let exts: &[&str] = if cfg!(windows) { &[".exe", ""] } else { &[""] };
+        exts.iter().map(|e| d.join(format!("{name}{e}"))).find(|f| f.is_file())
+    })
+}
+
+/// Windows 에서 쓸 PowerShell: 7(`pwsh`)이 있으면 그것, 없으면 기본 Windows PowerShell.
+#[cfg(windows)]
+fn powershell() -> &'static str {
+    if which("pwsh").is_some() {
+        "pwsh"
+    } else {
+        "powershell"
+    }
+}
 
 /// 실행 파일을 둘 임시 폴더.
 fn work_dir() -> PathBuf {
@@ -88,7 +129,7 @@ pub fn pty_command(_dir: &Path, prompt: Option<&str>) -> Result<portable_pty::Co
 #[cfg(windows)]
 pub fn pty_command(_dir: &Path, prompt: Option<&str>) -> Result<portable_pty::CommandBuilder, String> {
     let (_, _, prompt_file) = prepare(prompt)?;
-    let mut c = portable_pty::CommandBuilder::new("powershell");
+    let mut c = portable_pty::CommandBuilder::new(powershell());
     c.args(["-NoLogo", "-NoExit", "-Command"]);
     c.arg(match prompt_file {
         Some(p) => {
@@ -116,17 +157,31 @@ fn launch(dir: &Path, prompt: Option<&Path>, work: &Path, stamp: u128, app: &str
 fn launch(dir: &Path, prompt: Option<&Path>, work: &Path, stamp: u128, _app: &str) -> Result<(), String> {
     let f = work.join(format!("claude-{stamp}.sh"));
     write_exec(&f, &script(dir, prompt))?;
-    for (term, args) in [
-        ("x-terminal-emulator", vec!["-e"]),
-        ("gnome-terminal", vec!["--"]),
-        ("konsole", vec!["-e"]),
-        ("xterm", vec!["-e"]),
-    ] {
-        if Command::new(term).args(&args).arg(&f).spawn().is_ok() {
+    open_linux_term(&f, std::env::var("TERMINAL").ok().as_deref(), |term, args, f| {
+        Command::new(term).args(args).arg(f).spawn().is_ok()
+    })
+}
+
+/// `$TERMINAL` → LINUX_TERMS 순으로 PATH 에 있는 첫 터미널에 `f` 를 넘겨 띄운다.
+/// `run` 은 실제로 띄우는 부분 (시험에서 바꿔 끼운다).
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+fn open_linux_term(
+    f: &Path,
+    user: Option<&str>,
+    mut run: impl FnMut(&str, &[&str], &Path) -> bool,
+) -> Result<(), String> {
+    let mut cands: Vec<(&str, &[&str])> = Vec::new();
+    if let Some(t) = user.map(str::trim).filter(|t| !t.is_empty()) {
+        cands.push((t, &["-e"]));
+    }
+    cands.extend(LINUX_TERMS.iter().copied());
+    for (term, args) in cands {
+        if which(term).is_some() && run(term, args, f) {
             return Ok(());
         }
     }
-    Err("터미널 프로그램을 찾지 못함 (x-terminal-emulator · gnome-terminal · konsole · xterm)".into())
+    let names: Vec<&str> = LINUX_TERMS.iter().map(|(n, _)| *n).collect();
+    Err(format!("터미널 프로그램을 찾지 못함 ($TERMINAL · {})", names.join(" · ")))
 }
 
 #[cfg(windows)]
@@ -137,13 +192,14 @@ fn launch(dir: &Path, prompt: Option<&Path>, _work: &Path, _stamp: u128, _app: &
         Some(p) => format!("claude (Get-Content -Raw -Encoding UTF8 {})", q(p)),
         None => "claude".to_string(),
     };
-    let wt = Command::new("wt").arg("-d").arg(dir).args(["powershell", "-NoExit", "-Command", &cmd]).spawn();
+    let ps_exe = powershell();
+    let wt = Command::new("wt").arg("-d").arg(dir).args([ps_exe, "-NoExit", "-Command", cmd.as_str()]).spawn();
     if wt.is_ok() {
         return Ok(());
     }
     let ps = format!("Set-Location {}; {cmd}", q(dir));
     Command::new("cmd")
-        .args(["/c", "start", "powershell", "-NoExit", "-Command", &ps])
+        .args(["/c", "start", "", ps_exe, "-NoExit", "-Command", ps.as_str()])
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("터미널을 열지 못함: {e}"))
@@ -159,6 +215,45 @@ fn write_exec(f: &Path, s: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn which_finds_programs() {
+        let sh = if cfg!(windows) { "cmd" } else { "sh" };
+        assert!(which(sh).is_some());
+        assert!(which("mono42-no-such-program").is_none());
+    }
+
+    /// $TERMINAL 이 먼저, 없는 프로그램은 건너뛴다, 다 없으면 오류.
+    #[test]
+    fn linux_term_order() {
+        let f = Path::new("/tmp/x.sh");
+        let mut tried = Vec::new();
+        // sh 는 어디나 있다 → $TERMINAL=sh 를 먼저 -e 로
+        let r = open_linux_term(f, Some(" sh "), |t, a, _| {
+            tried.push(format!("{t} {}", a.join(" ")));
+            true
+        });
+        assert!(r.is_ok());
+        assert_eq!(tried, ["sh -e"]);
+        // 없는 $TERMINAL 은 건너뛰고, 띄우기가 다 실패하면 오류
+        let mut tried = Vec::new();
+        let r = open_linux_term(f, Some("mono42-no-such-term"), |t, _, _| {
+            tried.push(t.to_string());
+            false
+        });
+        assert!(r.is_err());
+        assert!(!tried.contains(&"mono42-no-such-term".to_string()));
+    }
+
+    #[test]
+    fn linux_terms_unique() {
+        let mut names: Vec<&str> = LINUX_TERMS.iter().map(|(n, _)| *n).collect();
+        assert_eq!(names.first(), Some(&"x-terminal-emulator"));
+        assert_eq!(names.last(), Some(&"xterm"));
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), LINUX_TERMS.len());
+    }
 
     /// 스크립트를 bash 로 실제 돌려 본다: 가짜 claude 가 받은 폴더 · 인자를 적는다.
     /// 폴더 이름의 따옴표 · 띄어쓰기, 요청의 따옴표 · 줄바꿈 · 한글이 그대로 가는지.

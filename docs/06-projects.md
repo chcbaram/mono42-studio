@@ -71,8 +71,8 @@ robo-star/
 | OS | 방법 |
 |---|---|
 | macOS | 임시 폴더에 실행 스크립트(`.command`)를 쓰고 `open -a Terminal` (또는 iTerm) |
-| Windows | Windows Terminal(`wt -d <폴더> powershell …`), 없으면 새 PowerShell 창 — **아직 실제 Windows 에서 확인 안 함** |
-| Linux | x-terminal-emulator · gnome-terminal · konsole · xterm 중 있는 것 — **확인 안 함** |
+| Windows | Windows Terminal(`wt -d <폴더> pwsh …`), 없으면 새 PowerShell 창. PowerShell 7(`pwsh`)이 PATH 에 있으면 그것, 없으면 Windows PowerShell 5.1(`powershell`) — **아직 실제 Windows 에서 확인 안 함** |
+| Linux | `$TERMINAL` (있으면, `-e`) → x-terminal-emulator → gnome-terminal · konsole · xfce4-terminal · mate-terminal · tilix · terminator · lxterminal · kitty · alacritty · wezterm · foot · ghostty → xterm. PATH 에 있는 첫 것 (`terminal::LINUX_TERMS`) — **확인 안 함** |
 
 - 스크립트: 폴더로 이동 → `claude` 찾기 (GUI 앱은 PATH 가 짧아 사용자 셸에 묻고, 없으면 `~/.local/bin/claude`) → 실행 → 끝나면 셸이 남는다. 못 찾으면 설치 주소를 보인다.
 - 첫 요청은 파일로 넘긴다 (따옴표 · 줄바꿈 · 한글이 셸 인용에 걸리지 않게). 시험이 가짜 `claude` 로 폴더 · 인자를 확인한다.

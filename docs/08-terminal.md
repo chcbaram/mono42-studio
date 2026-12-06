@@ -57,7 +57,7 @@ Studio ──(portable-pty: macOS·Linux pty / Windows ConPTY)──► /bin/bas
 
 | 부분 | 내용 |
 |---|---|
-| 프로그램 | 바깥 창과 같은 스크립트 (`terminal::pty_command`). `TERM=xterm-256color`, `COLORTERM=truecolor`, LANG 에 UTF-8 이 없으면 `en_US.UTF-8` |
+| 프로그램 | 바깥 창과 같은 스크립트 (`terminal::pty_command`). Windows 는 `pwsh` (없으면 `powershell`) `-NoExit -Command claude`. `TERM=xterm-256color`, `COLORTERM=truecolor`, LANG 에 UTF-8 이 없으면 `en_US.UTF-8` |
 | 크기 | 패널 크기 ÷ 글자 칸 → 바뀌면 PTY · 해석기 크기를 같이 바꾼다 |
 | 그리기 | 바탕 · 고르기 → 글자 (같은 색 좁은 글자는 이어서 한 번, 넓은 글자는 두 칸 가운데) → 커서 / 조합 글자. 글꼴은 BaramCanMono (D2Coding 기반, 한글 = 영문 2칸) |
 | 상자 선 | `─│┌┐└┘├┤┬┴┼` 와 둥근 `╭╮╰╯`, 겹선은 글꼴 대신 선으로 (줄 사이가 끊기지 않게) |
