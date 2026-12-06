@@ -218,3 +218,14 @@ ap/modules/
   - 호스트 설정 `m42_config.h` (있으면 `m42.h` 가 읽는다): Lua 할당기 `M42_REALLOC/M42_FREE` (PSRAM 용), 버퍼 크기 `M42_SPR_POOL_BYTES` · `M42_LOG_LINES` · `M42_HEAP_LIMIT_DEFAULT` 등
   - `tools/arm-check.sh`: arm-none-eabi-gcc 15.3, Cortex-M33, 펌웨어와 같은 `-Wall` 로 컴파일 통과 (경고 0). 크기: 코드 약 110 KB (Lua 90 KB), 고정 RAM 약 64 KB (화면 15 KB · 스프라이트 37 KB · 기록 12 KB)
 - **2026-12-06 — 문서 정리**: `docs/README.md`(목차 · 상태), `01-structure.md`, `02-runtime.md`(Lua API 표 포함), `03-studio.md`, `04-device.md` 추가. `runtime/README.md` 갱신
+- **2026-12-06 — 회색 디더 (공간 디더링)**: `gray(n)` (0 흰색 ~ 16 검정, Bayer 4×4 17단계) 를 모든 그리기 색 자리에, 스프라이트 글자 `:` 25% · `+` 50% · `%` 75% (스프라이트는 한 점 4비트, 무늬는 스프라이트 원점 고정). 시험 2개 추가, 예시 게임에 회색 바탕 · 그림자 · 17단계 띠. 자세한 것은 02-runtime.md
+  - **TODO 시간 디더링** (프레임 번갈아 켜기): 기기 RLCD 에서 깜빡임 실험 뒤 결정, ST7305 회색 지원 여부 확인
+- **2026-12-06 — 글꼴 (추천안)**: 자체 비트맵 형식 `.m42f` + 변환기 + 런타임 렌더링. 자세한 것은 05-fonts.md
+  - `crates/assets` 새 크레이트: BDF 읽기 · `.m42f` 쓰기 · 글자 범위 (`ko` · `ascii` · `all` 또는 파일에 쓰인 글자만 = 부분 집합). 명령 `mono42-studio font IN.bdf OUT.m42f`
+  - 런타임 `m42_font.c` 다시 씀: 글꼴 등록부(최대 8개, 데이터 복사 없음), 비례폭, 배율 · 테두리 · 줄바꿈, `default`(기존 16px 조합형) 유지
+  - Lua: `text(x, y, s, {c, font, scale, outline, wrap})`, `text_width` → 폭, 높이, `font()`, `font_height()`
+  - 내장: Galmuri9 (12px, 335 KB) · Galmuri11 (16px, 408 KB), 한국어 세트, OFL 1.1. `tools/gen-fonts.sh` 로 다시 만듦 (체크섬 확인). 예시 게임 하나 분량 부분 집합은 3.8 KB
+  - 예시 게임: 제목 · 점수 galmuri11, 안내 galmuri9, A 버튼 말풍선 (줄바꿈 · 테두리)
+  - 시험: runtime-sys 14개, assets 4개 통과. clippy 경고 0, arm-check 경고 0 (런타임 코드 약 21 KB)
+  - 남은 것: TTF 변환, Studio 글꼴 미리보기 · 부분 집합 화면, 카트 `fonts/` 불러오기
+- **2026-12-06 — STATS LUA OPS 떨림 고침**: 프레임마다 값 · 글자 길이가 바뀌어 좌우로 떨렸다 → 최근 1초 평균 · 최대를 자리 폭 고정으로 (`sim.rs` `ops_stats`). LUA HEAP 숫자도 자리 폭 고정

@@ -1,0 +1,10 @@
+[package]
+name = "mono42-assets"
+description = "MONO42 asset tools: font conversion (BDF -> .m42f), later sprites / images / checks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]

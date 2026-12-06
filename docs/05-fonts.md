@@ -1,0 +1,117 @@
+# 05. 글꼴
+
+1비트 화면이라 글꼴은 **비트맵**이다. 원본 글꼴(BDF)을 Studio 가 `.m42f` 로 바꾸고, 런타임이 그것을 그대로 읽어 그린다.
+기기에서는 `.m42f` 를 플래시(또는 PSRAM)에 둔 채 읽는다 — 복사 · 압축 풀기 없음.
+
+```
+Galmuri9.bdf ──(mono42-studio font)──► galmuri9.m42f ──(m42_font_add)──► 런타임 ──► text(…, {font="galmuri9"})
+```
+
+## 내장 글꼴
+
+| 이름 (Lua) | 원본 | 글자 | 줄 높이 | 크기 | 느낌 |
+|---|---|---|---|---|---|
+| `default` | nu40dk-kit `hangul` 조합형 (코드에 내장) | 영문 8×16 · 한글 음절 16×16 | 16 | 14 KB | 굵고 큼, 고정폭 |
+| `galmuri9` | Galmuri9 v2.40.4 | 12,204 (한국어 세트) | 12 | 335 KB | 작음, 비례폭. 안내 · 상태 줄 |
+| `galmuri11` | Galmuri11 v2.40.4 | 12,257 (한국어 세트) | 16 | 408 KB | 보통, 비례폭. 대사 · 제목 |
+
+- `default` 는 늘 있고, 게임을 불러올 때마다 `default` 로 돌아간다.
+- Galmuri: SIL OFL 1.1, 예약된 글꼴 이름(RFN) 없음. `runtime/fonts/OFL-Galmuri.txt` 를 같이 배포한다.
+- 파일 · 출처 · 체크섬: [`runtime/fonts/README.md`](../runtime/fonts/README.md). 다시 만들기: `tools/gen-fonts.sh`.
+
+## Lua 에서 쓰기
+
+| 함수 | 설명 |
+|---|---|
+| `text(x, y, s, [c 또는 opt])` → 폭 | 옵션 표 `opt` = `{ c=, font=, scale=, outline=, wrap= }` (아래). 가장 긴 줄의 폭을 돌려줌 |
+| `text_width(s, [opt])` → 폭, 높이 | 그리지 않고 크기만. 높이 = 줄 수 × 줄 높이 × scale |
+| `font([name])` → 이전 이름 | 이후 글자에 쓸 글꼴을 바꾼다. 인자가 없으면 지금 이름만. 없는 이름이면 오류 |
+| `font_height()` → px | 지금 글꼴의 줄 높이 (scale 1) |
+
+| 옵션 | 기본 | 뜻 |
+|---|---|---|
+| `c` | 1 | 글자 색 (0 · 1 · `gray(n)`) |
+| `font` | 지금 글꼴 | 이 호출에서만 쓸 글꼴 (끝나면 되돌림) |
+| `scale` | 1 | 정수 배 |
+| `outline` | 없음 | 테두리 색. 글자 둘레 1px(× scale). 회색 · 무늬 바탕 위 글자를 읽히게 |
+| `wrap` | 0 (안 함) | 이 폭(px)에서 줄을 바꾼다. 띄어쓰기 자리 우선, 없으면 글자 단위 |
+
+```lua
+text(8, 3, "MONO42", { font = "galmuri11" })
+local opt = { font = "galmuri11", wrap = 120, outline = 0 }   -- 말풍선
+local w, h = text_width(msg, opt)
+rect(bx - 4, by - 3, w + 8, h + 6, 0, true)
+text(bx, by, msg, opt)
+```
+
+- `(x, y)` 는 줄의 왼쪽 위. 바탕은 그리지 않는다 (투명). `\n` 은 다음 줄.
+- 글꼴에 없는 글자는 `?`, `?` 도 없으면 빈 상자.
+- 예시: [`crates/app/assets/sample/main.lua`](../crates/app/assets/sample/main.lua) — 제목 · 점수 `galmuri11`, 아래 안내 `galmuri9`, A 버튼 말풍선(줄바꿈 · 테두리).
+
+## `.m42f` 형식 (버전 1)
+
+리틀 엔디언. 4바이트 정렬이 필요 없게 읽는다 (바이트 단위로 읽음).
+
+```
+머리 (16바이트)
+  0  "M42F"
+  4  u8   버전 (1)
+  5  u8   줄 높이 (px)
+  6  u8   ascent (줄 위에서 기준선까지)
+  7  u8   0 (예약)
+  8  u32  글자 수 N
+ 12  u32  비트맵 시작 위치 (파일 처음부터)
+
+글자 표 (N × 12바이트, 코드포인트 오름차순 → 이진 탐색)
+  0  u32  코드포인트
+  4  u32  비트맵 위치 (아래 24비트, 비트맵 시작부터) | advance (위 8비트, 다음 글자까지 px)
+  8  u8   w, u8 h        비트맵 크기
+ 10  i8   xoff           왼쪽 여백
+ 11  i8   yoff           비트맵 아래쪽이 기준선에서 위로 몇 px (BDF 와 같음, 아래로 내려가면 음수)
+
+비트맵
+  한 줄 = (w + 7) / 8 바이트, MSB 가 왼쪽, 위 줄부터. 비트 1 = 글자 점
+```
+
+- 런타임이 등록할 때 머리 · 표 크기 · 정렬 순서를 확인한다 (`m42_font_add` 가 -1).
+- 글자 하나를 찾는 비용: 이진 탐색 약 14번 (12,000자).
+- 글자 표가 12바이트 × 글자 수라 한국어 세트는 표만 약 145 KB. 줄이고 싶으면 아래 "부분 집합".
+
+## 만들기 (Studio 명령)
+
+```
+mono42-studio font IN.bdf OUT.m42f [--set ko|ascii|all] [--chars FILE...]
+```
+
+| 옵션 | 넣는 글자 |
+|---|---|
+| `--set ascii` | 0x20 ~ 0x7E |
+| `--set ko` (기본) | ASCII · 라틴-1 기호 · 문장 부호 · 화살표 · 동그라미 숫자 · 상자 그리기 · 도형 · 기호(★ ♥) · CJK 문장 부호 · 한글 자모 · 한글 음절 11,172자 · 전각 (`crates/assets/src/ranges.rs`) |
+| `--set all` | 원본에 있는 모든 글자 |
+| `--chars FILE...` | 파일들에 실제로 쓰인 글자 + ASCII (**부분 집합**). 예: 게임의 `.lua` · 대사 파일 |
+
+부분 집합 예: 예시 게임 `main.lua` 만으로 만들면 Galmuri11 이 **3.8 KB** (한국어 세트 408 KB). 기기에 카트를 넣을 때 쓰기 좋다.
+
+코드: `crates/assets` (`bdf.rs` BDF 읽기 · `m42f.rs` 쓰기 · `ranges.rs` 글자 고르기). 시험 4개.
+
+## 런타임 · 호스트
+
+| 함수 (`m42.h`) | 설명 |
+|---|---|
+| `m42_font_add(name, data, len)` | 등록 (최대 `M42_FONT_MAX` = 8개, 이름 15자). 같은 이름이면 바꿈. **데이터를 복사하지 않는다** — 등록한 쪽이 계속 들고 있어야 함 |
+| `m42_font_use(name)` / `m42_font_current()` | 고르기 / 지금 이름 |
+| `m42_font_line_height()` | 줄 높이 |
+| `m42_text_ex(x, y, s, opt)` | 옵션 붙은 글자 (`m42_text_opt_t { c, scale, outline, wrap }`) |
+| `m42_text_size(s, opt, &w, &h)` | 크기만 |
+
+- 시뮬레이터: `runtime-sys` 가 `include_bytes!` 로 `runtime/fonts/*.m42f` 를 실행 파일에 넣고, 처음 `Vm::lock()` 때 등록한다 (`BUILTIN_FONTS`).
+- 펌웨어 (만들 것): `.m42f` 를 플래시에 넣고(`.incbin` 또는 C 배열) 시작할 때 등록. `runtime/fonts/` 에는 `.c` 가 없어 GLOB 빌드에 영향 없다.
+- 그리기: 테두리를 먼저 (글자 점마다 둘레 8방향), 그 위에 글자. 회색 글자도 화면 좌표에 고정된 무늬.
+- 크기 (arm-check): `m42_font.c` 코드 약 15 KB (그중 `default` 글꼴 데이터 14 KB). Galmuri 데이터는 플래시에 따로.
+
+## 남은 것
+
+- **TTF → `.m42f`**: 원하는 크기로 래스터화 (`fontdue` 등, 1비트로 문턱값). 픽셀 글꼴이 아닌 것은 작은 크기에서 뭉개지므로 미리보기와 같이
+- **Studio 화면**: 글꼴 미리보기 · 부분 집합 만들기 버튼 (ASSETS 구역)
+- **카트 글꼴**: 카트 `fonts/` 폴더의 `.m42f` 를 불러올 때 등록 (`cart.json` 에 이름). 지금은 내장 글꼴만
+- 기기에서 한국어 세트 두 개(약 740 KB)를 플래시에 둘지, 카트마다 부분 집합으로 할지 — 플래시 16 MB 라 둘 다 가능

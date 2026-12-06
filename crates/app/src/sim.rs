@@ -29,6 +29,8 @@ pub struct Sim {
     pub loaded_src: Option<String>,
     pub error: Option<String>,
     pub log: VecDeque<LogLine>,
+    /// 최근 1초(fps 프레임)의 프레임당 Lua 명령 수. STATS 는 평균 · 최대를 보인다 (프레임마다 바뀌는 값은 읽기 어렵다).
+    ops: VecDeque<u32>,
 }
 
 impl Sim {
@@ -44,6 +46,7 @@ impl Sim {
             loaded_src: None,
             error: None,
             log: VecDeque::new(),
+            ops: VecDeque::new(),
         }
     }
 
@@ -73,6 +76,7 @@ impl Sim {
         self.last = None;
         self.acc = Duration::ZERO;
         self.paused = false;
+        self.ops.clear();
     }
 
     /// 지난 시간만큼 게임 프레임을 돌린다. 돌았으면 true (화면을 다시 올려야 함).
@@ -106,6 +110,20 @@ impl Sim {
             }
         }
         self.pull_log();
+        if self.ops.len() >= self.fps.max(1) as usize {
+            self.ops.pop_front();
+        }
+        self.ops.push_back(self.vm.instr());
+    }
+
+    /// 최근 1초의 프레임당 Lua 명령 수 (평균, 최대). 아직 돈 프레임이 없으면 None.
+    pub fn ops_stats(&self) -> Option<(u32, u32)> {
+        let n = self.ops.len() as u64;
+        if n == 0 {
+            return None;
+        }
+        let sum: u64 = self.ops.iter().map(|&v| v as u64).sum();
+        Some(((sum / n) as u32, self.ops.iter().copied().max().unwrap_or(0)))
     }
 
     /// 지금 화면이 돌고 있나 (불러왔고, 오류 없고, 멈추지 않음).

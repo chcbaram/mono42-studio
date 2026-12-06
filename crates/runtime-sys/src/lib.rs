@@ -22,6 +22,7 @@ pub mod ffi {
         pub fn m42_cls(c: c_int);
         pub fn m42_pset(x: c_int, y: c_int, c: c_int);
         pub fn m42_text(x: c_int, y: c_int, s: *const c_char, c: c_int) -> c_int;
+        pub fn m42_font_add(name: *const c_char, data: *const u8, len: usize) -> c_int;
         pub fn m42_btn_set(mask: u8);
         pub fn m42_log_pop(buf: *mut c_char, size: c_int) -> c_int;
         pub fn m42_vm_load(src: *const c_char, len: usize, name: *const c_char) -> c_int;
@@ -46,6 +47,28 @@ pub fn api_version() -> u32 {
 
 static LOCK: Mutex<()> = Mutex::new(());
 
+/// 내장 글꼴 (`runtime/fonts/README.md`). 런타임은 데이터를 복사하지 않고 가리키므로 `'static` 이어야 한다.
+pub const BUILTIN_FONTS: &[(&str, &[u8])] = &[
+    ("galmuri9", include_bytes!("../../../runtime/fonts/galmuri9.m42f")),
+    ("galmuri11", include_bytes!("../../../runtime/fonts/galmuri11.m42f")),
+];
+
+/// 내장 글꼴 이름 ("default" 포함).
+pub fn font_names() -> Vec<&'static str> {
+    std::iter::once("default").chain(BUILTIN_FONTS.iter().map(|(n, _)| *n)).collect()
+}
+
+fn register_builtin_fonts() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        for (name, data) in BUILTIN_FONTS {
+            let n = std::ffi::CString::new(*name).unwrap();
+            let r = unsafe { ffi::m42_font_add(n.as_ptr(), data.as_ptr(), data.len()) };
+            assert_eq!(r, 0, "built-in font {name}");
+        }
+    });
+}
+
 /// 게임 런타임 손잡이. 쥐고 있는 동안 다른 곳은 런타임을 못 쓴다.
 pub struct Vm {
     _guard: MutexGuard<'static, ()>,
@@ -54,7 +77,9 @@ pub struct Vm {
 impl Vm {
     /// 런타임을 잡는다 (다른 곳이 쥐고 있으면 기다린다).
     pub fn lock() -> Self {
-        Self { _guard: LOCK.lock().unwrap_or_else(|e| e.into_inner()) }
+        let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        register_builtin_fonts();
+        Self { _guard: guard }
     }
 
     /// 게임 스크립트를 불러 `init()` 까지 부른다. 이전 게임 · 스프라이트는 지운다.
@@ -201,7 +226,7 @@ mod tests {
         assert!(!ink(40, 80));
         let mut vm2 = vm;
         vm2.load("log(text_width('A한글'))", "t.lua").unwrap();
-        assert_eq!(vm2.drain_log(), vec!["40"]);
+        assert_eq!(vm2.drain_log(), vec!["40 16"]); // 폭 · 높이
     }
 
     #[test]
@@ -262,6 +287,92 @@ mod tests {
         vm.set_heap_limit(HEAP_LIMIT_DEFAULT);
         vm.load("x = 1", "t.lua").unwrap();
         assert!(vm.heap_used() > 0 && vm.heap_used() <= HEAP_LIMIT_DEFAULT);
+    }
+
+    #[test]
+    fn gray_levels_fill_n_of_16() {
+        let mut vm = Vm::lock();
+        for n in [0, 1, 4, 8, 12, 16] {
+            vm.load(&format!("function draw() cls(gray({n})) end"), "t.lua").unwrap();
+            vm.frame(0).unwrap();
+            // 화면 전체에서 정확히 n/16 이 검정 (400 x 300 은 4 의 배수)
+            assert_eq!(black(&vm), SCREEN_W * SCREEN_H * n / 16, "gray({n})");
+        }
+        // 50% 는 4x4 안에 8 칸, 사각형도 같은 무늬 (화면 좌표에 고정)
+        vm.load("function draw() cls() rect(0,0,8,8,gray(8),true) end", "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        assert_eq!(black(&vm), 32);
+        // 범위 밖은 오류
+        assert!(vm.load("gray(17)", "t.lua").is_err());
+    }
+
+    #[test]
+    fn sprite_gray_pattern_follows_sprite() {
+        let mut vm = Vm::lock();
+        let src = r##"
+            sprite("g", { "++++", "++++", "++++", "++++" })
+            sprite("q", { "::::", "::::", "::::", "::::" })
+            function draw() cls() spr("g", 0, 0) spr("g", 101, 50) spr("q", 200, 0) end
+        "##;
+        vm.load(src, "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        // 같은 스프라이트는 어디에 그려도 같은 무늬 (원점 기준)
+        for y in 0..4 {
+            for x in 0..4 {
+                assert_eq!(vm.pixel(x, y), vm.pixel(101 + x, 50 + y));
+            }
+        }
+        let count = |x0: usize| {
+            (0..4).flat_map(|y| (x0..x0 + 4).map(move |x| (x, y))).filter(|&(x, y)| vm.pixel(x, y) == 1).count()
+        };
+        assert_eq!(count(0), 8); // 50%
+        assert_eq!(count(200), 4); // 25%
+    }
+
+    #[test]
+    fn fonts_switch_measure_and_wrap() {
+        let mut vm = Vm::lock();
+        let size = |vm: &mut Vm, code: &str| {
+            vm.load(&format!("log('%d %d', text_width({code}))"), "t.lua").unwrap();
+            vm.drain_log().pop().unwrap()
+        };
+        // default: 영문 8 · 한글 16, 줄 16
+        assert_eq!(size(&mut vm, "'A한'"), "24 16");
+        // Galmuri 는 비례 폭: 'i' 가 'W' 보다 좁다, 줄 높이 12 / 16
+        let i9 = size(&mut vm, "'i', {font='galmuri9'}");
+        let w9 = size(&mut vm, "'W', {font='galmuri9'}");
+        assert!(
+            i9.split(' ').next().unwrap().parse::<i32>().unwrap()
+                < w9.split(' ').next().unwrap().parse::<i32>().unwrap()
+        );
+        assert!(i9.ends_with(" 12"), "{i9}");
+        assert!(size(&mut vm, "'가', {font='galmuri11'}").ends_with(" 16"));
+        // 배율 · 줄바꿈 (띄어쓰기에서)
+        assert_eq!(size(&mut vm, "'AB', {scale=3}"), "48 48");
+        assert_eq!(size(&mut vm, "'AAA BBB', {wrap=40}"), "24 32");
+        assert_eq!(size(&mut vm, "'AAAAAAAA', {wrap=20}"), "16 64"); // 띄어쓰기 없으면 글자 단위
+                                                                     // font() 는 바꾸고 이전 이름을 돌려준다, 불러오면 default 로
+        vm.load("log(font('galmuri11')) log(font()) log(font_height())", "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["default", "galmuri11", "16"]);
+        vm.load("log(font())", "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["default"]);
+        assert!(vm.load("font('nope')", "t.lua").is_err());
+    }
+
+    #[test]
+    fn galmuri_draws_hangul_and_outline() {
+        let mut vm = Vm::lock();
+        vm.load("function draw() cls() text(10, 10, '한글', {font='galmuri11'}) end", "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        let ink = black(&vm);
+        assert!(ink > 20, "{ink}");
+        // 테두리: 흰 바탕에 검정 테두리 + 흰 글자 → 검은 점이 늘고, 글자 자리는 흰색
+        vm.load("function draw() cls() text(10, 10, '한글', {font='galmuri11', c=0, outline=1}) end", "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        assert!(black(&vm) > ink);
+        // 없는 글자는 '?' 로 (Galmuri 한국어 세트에 가나는 없다)
+        vm.load("log(text_width('あ', {font='galmuri9'}) == text_width('?', {font='galmuri9'}))", "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["true"]);
     }
 
     #[test]

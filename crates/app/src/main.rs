@@ -27,8 +27,20 @@ fn attach_console() {
 fn attach_console() {}
 
 fn main() -> eframe::Result {
-    // `mono42-studio icon DIR`: 배포용 아이콘 파일(PNG · .icns · .ico)을 쓴다
     let args: Vec<String> = std::env::args().collect();
+    // `mono42-studio font IN.bdf OUT.m42f [--set ko|ascii|all] [--chars FILE...]`: 글꼴 변환 (docs/05-fonts.md)
+    if args.get(1).is_some_and(|a| a == "font") {
+        attach_console();
+        match font_cmd(&args[2..]) {
+            Ok(msg) => println!("{msg}"),
+            Err(e) => {
+                eprintln!("font: {e}");
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
+    // `mono42-studio icon DIR`: 배포용 아이콘 파일(PNG · .icns · .ico)을 쓴다
     if args.get(1).is_some_and(|a| a == "icon") {
         attach_console();
         let dir = args.get(2).map_or_else(|| std::path::PathBuf::from("."), std::path::PathBuf::from);
@@ -53,4 +65,38 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native("mono42-studio", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+}
+
+/// `font IN.bdf OUT.m42f [--set NAME] [--chars FILE...]`. `--chars` 가 있으면 그 파일들에 쓰인 글자 + ASCII 만.
+fn font_cmd(args: &[String]) -> Result<String, String> {
+    use mono42_assets::{bdf, m42f, ranges};
+    const USAGE: &str = "usage: font IN.bdf OUT.m42f [--set ko|ascii|all] [--chars FILE...]";
+    let (input, output) = match args {
+        [i, o, ..] if !i.starts_with("--") && !o.starts_with("--") => (i, o),
+        _ => return Err(USAGE.into()),
+    };
+    let mut set = "ko".to_string();
+    let mut char_files = Vec::new();
+    let mut it = args[2..].iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--set" => set = it.next().ok_or(USAGE)?.clone(),
+            "--chars" => char_files.extend(it.by_ref().cloned()),
+            _ => return Err(format!("unknown option {a}\n{USAGE}")),
+        }
+    }
+    let text = std::fs::read_to_string(input).map_err(|e| format!("{input}: {e}"))?;
+    let font = bdf::parse(&text)?;
+    let bytes = if char_files.is_empty() {
+        let r = ranges::preset(&set).ok_or_else(|| format!("unknown set {set} (ko, ascii, all)"))?;
+        m42f::write(&font, |c| ranges::in_ranges(c, &r))?
+    } else {
+        let texts: Result<Vec<String>, String> =
+            char_files.iter().map(|f| std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))).collect();
+        let used = ranges::chars_in(&texts?);
+        m42f::write(&font, |c| used.contains(&c))?
+    };
+    std::fs::write(output, &bytes).map_err(|e| format!("{output}: {e}"))?;
+    let n = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    Ok(format!("wrote {output}: {n} glyphs, {} bytes", bytes.len()))
 }

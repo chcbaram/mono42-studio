@@ -38,26 +38,62 @@ extern "C" {
 uint32_t m42_api_version(void);
 
 /* ── 그리기 (m42_fb.c) ─────────────────────────────────────
- * 1비트 프레임버퍼: 한 줄 = M42_FB_STRIDE 바이트, MSB 가 왼쪽 픽셀. 색 c: 0 = 흰색, 1 = 검정.
- * 화면 밖 좌표는 잘라낸다. */
+ * 1비트 프레임버퍼: 한 줄 = M42_FB_STRIDE 바이트, MSB 가 왼쪽 픽셀, 비트 1 = 검정.
+ * 색 c: 0 = 흰색, 1 = 검정, 또는 M42_GRAY(n) = 회색 (n: 0 흰색 .. 16 검정, Bayer 4x4 디더 17단계).
+ * 회색 무늬는 화면 좌표에 고정된다 (붙은 도형끼리 이어짐). 화면 밖 좌표는 잘라낸다. */
+#define M42_GRAY_BASE   0x100
+#define M42_GRAY_LEVELS 16
+#define M42_GRAY(n)     (M42_GRAY_BASE + (n))
 uint8_t *m42_fb(void);
 void     m42_cls(int c);
 void     m42_pset(int x, int y, int c);
+/* 회색 무늬의 원점을 (ax, ay) 로 두고 점 하나 (스프라이트가 쓴다: 움직여도 무늬가 따라간다). */
+void     m42_pset_at(int x, int y, int c, int ax, int ay);
 int      m42_pget(int x, int y);
 void     m42_line(int x0, int y0, int x1, int y1, int c);
 void     m42_rect(int x, int y, int w, int h, int c, int fill);
 void     m42_circ(int cx, int cy, int r, int c, int fill);
 
 /* ── 글자 (m42_font.c) ─────────────────────────────────────
- * UTF-8. 영문(0x20..0x7E) 8x16, 한글 음절(가..힣) 16x16. 그 밖의 글자는 16x16 빈 상자.
- * 바탕은 그리지 않는다 (투명). '\n' 은 다음 줄(16px 아래, x 처음으로).
- * 돌려주는 값: 가장 긴 줄의 폭(px). */
-int m42_text(int x, int y, const char *s, int c);
-int m42_text_width(const char *s);
+ * UTF-8. 바탕은 그리지 않는다 (투명). '\n' 은 다음 줄. (x, y) 는 줄의 왼쪽 위.
+ *
+ * 글꼴:
+ *   "default"  내장 16px: 영문 8x16, 한글 음절 16x16 조합형 (nu40dk-kit hangul). 늘 있다.
+ *   그 밖      호스트가 m42_font_add 로 등록한 .m42f 덩어리 (docs/05-fonts.md). 데이터는 등록한 쪽이 계속 들고 있어야 한다
+ *              (플래시 · PSRAM 에 그대로 두고 읽는다, 복사하지 않음).
+ * 글꼴에 없는 글자는 '?' 로, '?' 도 없으면 빈 상자. */
+#ifndef M42_FONT_MAX
+#define M42_FONT_MAX       8
+#endif
+#define M42_FONT_NAME_MAX  15
+
+typedef struct
+{
+  int c;        /* 글자 색 (0 · 1 · M42_GRAY(n)) */
+  int scale;    /* 1 이상 정수 배 */
+  int outline;  /* 테두리 색, -1 이면 없음. 글자 둘레 1픽셀(× scale) */
+  int wrap;     /* 0 보다 크면 이 폭(px)에서 줄을 바꾼다 (띄어쓰기 자리 우선, 없으면 글자 단위) */
+} m42_text_opt_t;
+
+/* 등록. 같은 이름이면 바꾼다. 0 성공, -1 형식 오류, -2 자리 없음. */
+int         m42_font_add(const char *name, const uint8_t *data, size_t len);
+/* 이후 글자에 쓸 글꼴. 0 성공, -1 없는 이름 (그대로 둔다). m42_vm_load 가 "default" 로 되돌린다. */
+int         m42_font_use(const char *name);
+const char *m42_font_current(void);
+/* 지금 글꼴의 줄 높이 (px, scale 1). */
+int         m42_font_line_height(void);
+
+/* 그리고 가장 긴 줄의 폭(px)을 돌려준다. opt 가 NULL 이면 검정 · 1배 · 테두리 없음 · 줄바꿈 없음. */
+int  m42_text_ex(int x, int y, const char *s, const m42_text_opt_t *opt);
+int  m42_text(int x, int y, const char *s, int c);
+/* 그리지 않고 크기만 (w = 가장 긴 줄, h = 줄 수 × 줄 높이, × scale). 테두리는 바깥으로 1px × scale 더 나가며 크기에 넣지 않는다. */
+void m42_text_size(const char *s, const m42_text_opt_t *opt, int *w, int *h);
+int  m42_text_width(const char *s);
 
 /* ── 스프라이트 (m42_spr.c) ────────────────────────────────
  * 글자 격자로 정의한다: rows = w*h 글자 (줄을 이어 붙인 것).
- *   '#' 검정, 'o' 흰색(불투명), 그 밖('.' 등) 투명.
+ *   '#' 검정, 'o' 흰색(불투명), ':' 회색 25%, '+' 회색 50%, '%' 회색 75%, 그 밖('.' 등) 투명.
+ *   회색 무늬는 스프라이트 원점에 고정된다. 한 점 4비트로 담는다 (128x128 = 8 KB).
  * 같은 이름으로 다시 정의하면 바꾼다. 돌려주는 값: 0 성공, -1 공간 부족, -2 크기 오류. */
 #ifndef M42_SPR_MAX
 #define M42_SPR_MAX       128

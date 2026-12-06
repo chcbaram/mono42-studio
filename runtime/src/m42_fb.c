@@ -6,6 +6,21 @@
 
 static uint8_t fb[M42_FB_BYTES];
 
+/* Bayer 4x4 (nu40dk-kit canvas.c 와 같은 표). 회색 n 은 표 값이 n 보다 작은 칸을 검정으로: n 개 / 16 칸. */
+static const uint8_t bayer4[4][4] = {
+  {  0,  8,  2, 10 },
+  { 12,  4, 14,  6 },
+  {  3, 11,  1,  9 },
+  { 15,  7, 13,  5 },
+};
+
+/* 색 c 를 (x, y) 에서 0 / 1 로. (ax, ay) = 회색 무늬 원점. */
+static inline int ink(int x, int y, int c, int ax, int ay)
+{
+  if (c < M42_GRAY_BASE) return c ? 1 : 0;
+  return bayer4[(y - ay) & 3][(x - ax) & 3] < (c - M42_GRAY_BASE);
+}
+
 uint32_t m42_api_version(void)
 {
   return M42_API_VERSION;
@@ -18,16 +33,33 @@ uint8_t *m42_fb(void)
 
 void m42_cls(int c)
 {
-  memset(fb, c ? 0xFF : 0x00, sizeof(fb));
+  if (c < M42_GRAY_BASE)
+  {
+    memset(fb, c ? 0xFF : 0x00, sizeof(fb));
+    return;
+  }
+  /* 회색: 무늬가 4픽셀마다 되풀이되므로 줄마다 한 바이트 무늬로 채운다 */
+  for (int y = 0; y < M42_SCREEN_H; y++)
+  {
+    uint8_t b = 0;
+    for (int x = 0; x < 8; x++)
+      if (ink(x, y, c, 0, 0)) b |= (uint8_t)(0x80u >> x);
+    memset(&fb[y * M42_FB_STRIDE], b, M42_FB_STRIDE);
+  }
 }
 
-void m42_pset(int x, int y, int c)
+void m42_pset_at(int x, int y, int c, int ax, int ay)
 {
   if (x < 0 || y < 0 || x >= M42_SCREEN_W || y >= M42_SCREEN_H) return;
   uint8_t *p = &fb[y * M42_FB_STRIDE + (x >> 3)];
   uint8_t  m = (uint8_t)(0x80u >> (x & 7));
-  if (c) *p |= m;
-  else   *p &= (uint8_t)~m;
+  if (ink(x, y, c, ax, ay)) *p |= m;
+  else                      *p &= (uint8_t)~m;
+}
+
+void m42_pset(int x, int y, int c)
+{
+  m42_pset_at(x, y, c, 0, 0);
 }
 
 int m42_pget(int x, int y)

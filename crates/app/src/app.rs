@@ -273,7 +273,7 @@ impl App {
             theme::field(ui, "lua heap");
             let kb = |b: usize| b as f32 / 1024.0;
             ui.label(format!(
-                "{:.1} / {:.0} KB  (peak {:.1})",
+                "{:>5.1} / {:.0} KB  (peak {:>5.1})",
                 kb(vm.heap_used()),
                 kb(vm.heap_limit()),
                 kb(vm.heap_peak())
@@ -281,8 +281,12 @@ impl App {
             ui.end_row();
             theme::field(ui, "lua ops");
             // 1000 단위로 센다 (runtime m42_lua.c 의 hook)
-            let ops = vm.instr() / 1000;
-            ui.label(if ops == 0 { "< 1k / frame".to_string() } else { format!("{ops}k / frame") });
+            // 최근 1초 평균 · 최대, 자리 폭 고정 (값이 프레임마다 바뀌어도 글자가 좌우로 떨리지 않게)
+            let k = |v: u32| if v < 1000 { "<1k".to_string() } else { format!("{}k", v / 1000) };
+            ui.label(match self.sim.ops_stats() {
+                Some((avg, max)) => format!("avg {:>4}  max {:>4}", k(avg), k(max)),
+                None => "--".to_string(),
+            });
             ui.end_row();
         });
     }

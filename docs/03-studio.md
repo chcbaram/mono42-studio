@@ -24,7 +24,7 @@ Rust + egui(eframe 0.37), macOS · Linux · Windows. 모양은 baram-can-studio 
 | EDITOR | `main.lua` 편집 (고정폭, 기본 수준). 시작하면 예시 게임이 들어 있다 | 줄 번호 · Lua 강조, 파일 저장 |
 | CONSOLE | 게임 `log` · `print`, 불러오기 표시, 오류(빨강, 스택 추적 포함) | MCP 도구 호출 기록 (4단계) |
 | SIMULATOR | 런타임 화면, 본체 모양, 화면 버튼 | 진동 흔들림, 기울기 · 시각 · 배터리 조절 |
-| STATS | FRAME · API · BUTTONS(눌린 버튼) · LUA HEAP(지금 / 한도 / 최고) · LUA OPS(프레임당 명령 수) | 기기 프레임 시간 추정 |
+| STATS | FRAME · API · BUTTONS(눌린 버튼) · LUA HEAP(지금 / 한도 / 최고) · LUA OPS(프레임당 명령 수, 최근 1초 평균 · 최대. 자리 폭 고정이라 떨리지 않음) | 기기 프레임 시간 추정 |
 | 상태 줄 | SIM 상태(실행 · 멈춤 · 오류) · Lua 힙 | 기기 · SD · MCP 상태 |
 
 메뉴는 Run · View · Help(About) · File(Quit) 만 동작한다. 나머지는 자리만 있다.

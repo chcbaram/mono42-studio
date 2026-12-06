@@ -1,0 +1,14 @@
+# runtime/fonts — 내장 글꼴
+
+호스트(시뮬레이터 · 펌웨어)가 시작할 때 `m42_font_add` 로 등록하는 `.m42f` 글꼴. 형식 · 쓰는 법은 [`docs/05-fonts.md`](../../docs/05-fonts.md).
+
+| 이름 (Lua `font("...")`) | 파일 | 원본 | 글자 | 줄 높이 | 크기 |
+|---|---|---|---|---|---|
+| `default` | (코드에 내장) | nu40dk-kit `hangul` 조합형 | 영문 · 한글 음절 | 16 | 14 KB |
+| `galmuri9` | `galmuri9.m42f` | Galmuri9.bdf | 12,204 (한국어 세트) | 12 | 335 KB |
+| `galmuri11` | `galmuri11.m42f` | Galmuri11.bdf | 12,257 (한국어 세트) | 16 | 408 KB |
+
+- 원본: Galmuri **v2.40.4** (https://github.com/quiple/galmuri), `Galmuri-v2.40.4.zip` sha256 `c8b3d986…56e60e7`
+- 라이선스: SIL Open Font License 1.1 — `OFL-Galmuri.txt` 를 글꼴과 함께 배포한다. 예약된 글꼴 이름(RFN) 없음
+- 다시 만들기: `tools/gen-fonts.sh` (받기 · 체크섬 확인 · 변환). 이 폴더의 `.m42f` 를 손으로 고치지 않는다
+- 이 폴더에는 `.c` 가 없다 — 펌웨어 GLOB 빌드에 영향 없음. 펌웨어는 이 파일들을 플래시에 넣어(`.incbin` 또는 C 배열) 등록한다

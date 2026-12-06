@@ -2,7 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-
 fn c_files(dir: &Path, skip: &[&str]) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))

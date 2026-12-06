@@ -1826,6 +1826,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mono42-assets"
+version = "0.1.0"
+
+[[package]]
 name = "mono42-mcp"
 version = "0.1.0"
 
@@ -1845,6 +1849,7 @@ name = "mono42-studio"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "mono42-assets",
  "mono42-runtime-sys",
  "png",
 ]

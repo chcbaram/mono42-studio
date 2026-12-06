@@ -8,11 +8,13 @@
  * API (docs/00-handoff.md 5.4절 초안 중 지금 되는 것):
  *   cls([c])  pset(x,y,[c])  pget(x,y)  line(x0,y0,x1,y1,[c])
  *   rect(x,y,w,h,[c],[fill])  circ(x,y,r,[c],[fill])
- *   text(x,y,s,[c | {c=}]) -> w   text_width(s) -> w
+ *   text(x,y,s,[c | {c=, font=, scale=, outline=, wrap=}]) -> w   text_width(s,[opt]) -> w, h
+ *   font([name]) -> 이전 이름   font_height() -> 줄 높이
  *   sprite(name, {"..##..", ...})   spr(name,x,y,[{flip=bool, flipy=bool, scale=n}])
  *   btn(k)  btnp(k)        k = "up" "down" "left" "right" "a" "b" "start" "select" (또는 0..7)
  *   time()  frame()  rnd([n])  log(fmt, ...)  print(...)
- *   색 c 는 0 흰색 / 1 검정, 생략하면 1 (cls 는 0).
+ *   gray(n) -> 회색 색 값 (n = 0 흰색 .. 16 검정, Bayer 4x4 디더)
+ *   색 c 는 0 흰색 / 1 검정 / gray(n), 생략하면 1 (cls 는 0).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,11 +76,23 @@ static void count_hook(lua_State *l, lua_Debug *ar)
 
 /* ── 인자 도우미 ── */
 
+/* 색 인자: nil → def, 불 → 0/1, 0 흰색, gray(n) 값은 그대로, 그 밖의 수는 검정. */
 static int opt_color(lua_State *l, int i, int def)
 {
   if (lua_isnoneornil(l, i)) return def;
   if (lua_isboolean(l, i)) return lua_toboolean(l, i);
-  return (int)luaL_checkinteger(l, i) ? 1 : 0;
+  lua_Integer c = luaL_checkinteger(l, i);
+  if (c >= M42_GRAY(0) && c <= M42_GRAY(M42_GRAY_LEVELS)) return (int)c;
+  return c ? 1 : 0;
+}
+
+/* gray(n) : 회색 색 값. n = 0 (흰색) .. 16 (검정), 8 = 50%. */
+static int l_gray(lua_State *l)
+{
+  lua_Integer n = luaL_checkinteger(l, 1);
+  luaL_argcheck(l, n >= 0 && n <= M42_GRAY_LEVELS, 1, "0..16");
+  lua_pushinteger(l, M42_GRAY(n));
+  return 1;
 }
 
 static int check_btn(lua_State *l, int i)
@@ -114,26 +128,79 @@ static int l_circ(lua_State *l)
   return 0;
 }
 
+/* 글자 옵션: 숫자 = 색, 표 = {c=, font=, scale=, outline=, wrap=}. font 가 있으면 잠시 바꾼다 (*prev 에 이전 이름).
+ * 표 안의 값은 모두 여기서 읽는다 (luaL_tolstring 이 스택에 값을 쌓기 전에). */
+static m42_text_opt_t text_opt(lua_State *l, int i, const char **prev)
+{
+  m42_text_opt_t o = { .c = 1, .scale = 1, .outline = -1, .wrap = 0 };
+  *prev            = NULL;
+  if (!lua_istable(l, i))
+  {
+    o.c = opt_color(l, i, 1);
+    return o;
+  }
+  lua_getfield(l, i, "c");
+  o.c = opt_color(l, -1, 1);
+  lua_getfield(l, i, "scale");
+  if (!lua_isnil(l, -1)) o.scale = (int)luaL_checkinteger(l, -1);
+  lua_getfield(l, i, "outline");
+  if (!lua_isnil(l, -1)) o.outline = opt_color(l, -1, 0);
+  lua_getfield(l, i, "wrap");
+  if (!lua_isnil(l, -1)) o.wrap = (int)luaL_checkinteger(l, -1);
+  lua_getfield(l, i, "font");
+  if (!lua_isnil(l, -1))
+  {
+    const char *name = luaL_checkstring(l, -1);
+    *prev            = m42_font_current();
+    if (m42_font_use(name) != 0) luaL_error(l, "no font '%s'", name);
+  }
+  lua_pop(l, 5);
+  return o;
+}
+
+/* text(x, y, s, [c | opt]) -> 폭 */
 static int l_text(lua_State *l)
 {
-  int x = geti(l, 1), y = geti(l, 2);
-  int c = 1;
-  /* 색을 먼저 읽는다: luaL_tolstring 이 스택 맨 위에 값을 쌓아 4번 자리가 바뀔 수 있다 */
-  if (lua_istable(l, 4))
-  {
-    lua_getfield(l, 4, "c");
-    c = opt_color(l, -1, 1);
-    lua_pop(l, 1);
-  }
-  else c = opt_color(l, 4, 1);
-  const char *s = luaL_tolstring(l, 3, NULL);
-  lua_pushinteger(l, m42_text(x, y, s, c));
+  int            x = geti(l, 1), y = geti(l, 2);
+  const char    *prev;
+  m42_text_opt_t o = text_opt(l, 4, &prev);
+  const char    *s = luaL_tolstring(l, 3, NULL);
+  int            w = m42_text_ex(x, y, s, &o);
+  if (prev) m42_font_use(prev);
+  lua_pushinteger(l, w);
   return 1;
 }
 
+/* text_width(s, [opt]) -> 폭, 높이 */
 static int l_text_width(lua_State *l)
 {
-  lua_pushinteger(l, m42_text_width(luaL_tolstring(l, 1, NULL)));
+  const char    *prev;
+  m42_text_opt_t o = text_opt(l, 2, &prev);
+  int            w, h;
+  m42_text_size(luaL_tolstring(l, 1, NULL), &o, &w, &h);
+  if (prev) m42_font_use(prev);
+  lua_pushinteger(l, w);
+  lua_pushinteger(l, h);
+  return 2;
+}
+
+/* font([name]) -> 이전 글꼴 이름. 인자가 없으면 지금 이름만. */
+static int l_font(lua_State *l)
+{
+  const char *before = m42_font_current();
+  lua_pushstring(l, before);
+  if (!lua_isnoneornil(l, 1))
+  {
+    const char *name = luaL_checkstring(l, 1);
+    if (m42_font_use(name) != 0) return luaL_error(l, "no font '%s'", name);
+  }
+  return 1;
+}
+
+/* font_height() -> 지금 글꼴의 줄 높이 */
+static int l_font_height(lua_State *l)
+{
+  lua_pushinteger(l, m42_font_line_height());
   return 1;
 }
 
@@ -165,7 +232,7 @@ static int l_sprite(lua_State *l)
   }
   luaL_pushresult(&b);
   int r = m42_spr_def(name, w, h, lua_tostring(l, -1));
-  if (r == -1) return luaL_error(l, "sprite '%s': no room (max %d sprites, %d bytes)", name, M42_SPR_MAX, (int)M42_SPR_POOL_BYTES);
+  if (r == -1) return luaL_error(l, "sprite '%s': no room (max %d sprites, %d bytes, 4 bits per pixel)", name, M42_SPR_MAX, (int)M42_SPR_POOL_BYTES);
   if (r != 0) return luaL_error(l, "sprite '%s': bad size", name);
   return 0;
 }
@@ -246,7 +313,8 @@ static const luaL_Reg api[] = {
   { "rect", l_rect },     { "circ", l_circ },   { "text", l_text },   { "text_width", l_text_width },
   { "sprite", l_sprite }, { "spr", l_spr },     { "btn", l_btn },     { "btnp", l_btnp },
   { "time", l_time },     { "frame", l_frame }, { "rnd", l_rnd },     { "log", l_logf },
-  { "print", l_print },   { NULL, NULL },
+  { "print", l_print },   { "gray", l_gray },   { "font", l_font },   { "font_height", l_font_height },
+  { NULL, NULL },
 };
 
 /* ── VM ── */
@@ -303,6 +371,7 @@ int m42_vm_load(const char *src, size_t len, const char *name)
   m42_vm_close();
   m42_spr_clear();
   m42_log_clear();
+  m42_font_use("default");
   m42_rnd_seed(0);
   err_msg[0]  = '\0';
   frames      = 0;
