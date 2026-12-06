@@ -12,7 +12,8 @@ robo-star/
  ├─ CLAUDE.md     Claude Code 안내 (Studio 가 만든다, 손으로 고치지 않음)
  ├─ .mcp.json     Claude Code 가 MONO42 MCP 서버를 붙이는 설정 (07 문서)
  ├─ main.lua      첫 파일 (cart.json 의 entry)
- └─ story.lua     … require 로 읽는 다른 Lua 파일 (하위 폴더도 됨: data/items.lua → require("data.items"))
+ ├─ story.lua     … require 로 읽는 다른 Lua 파일 (하위 폴더도 됨: data/items.lua → require("data.items"))
+ └─ save.m42      게임 저장 (save.set 하면 생김, 02 문서). 틀로 저장할 때는 빠진다
 ```
 
 `cart.json`:
@@ -120,3 +121,15 @@ API 표는 시험(`claude_md_lists_every_api_function`)이 런타임 API 목록�
 | `crates/app/assets/templates/` | 내장 틀 (`collect` · `blank`) |
 | `crates/app/assets/project/CLAUDE.md` | `CLAUDE.md` 원본 |
 | `runtime/src/m42_lua.c` | `require` · `m42_vm_set_reader` |
+
+## 게임 저장 (`save.m42`)
+
+| 어디서 | 저장 |
+|---|---|
+| Studio 시뮬레이터 | 프로젝트 폴더의 `save.m42` 에서 이어 하고, 바뀌면 거기에 쓴다 (1초에 한 번까지, F5 · 프로젝트 바꾸기 · 끝내기 때 남은 것). PROJECT 목록에 보이고 편집기로 열어 고칠 수 있다 |
+| Run > **Clear save data** | `save.m42` 를 지우고 처음부터 (새 게임) |
+| `run` 명령 · MCP `sim_run` · `sim_explore` | **늘 빈 저장**, 파일을 쓰지 않는다 (같은 입력 → 같은 결과) |
+| 기기 | SD `/games/<id>/save.m42` (04 문서) |
+
+- 내장 `collect` 틀은 다 모은 횟수를 `clears` 로 저장해 엔딩에 "N번째 완료" 를 보인다.
+- 자세한 흐름은 [09-game-lifecycle.md](09-game-lifecycle.md).

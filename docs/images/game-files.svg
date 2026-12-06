@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="470" viewBox="0 0 980 470">
+<title>게임 파일은 이렇게 저장된다</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+<rect width="980" height="470" fill="#FFFFFF"/>
+<rect x="20" y="20" width="560" height="430" rx="12" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="2"/>
+<text x="36" y="46" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" fill="#8A8A8A" font-weight="bold" text-anchor="start">PC 프로젝트 폴더  robo-star/</text>
+<text x="40" y="66" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" font-weight="bold" text-anchor="start">파일</text>
+<text x="176" y="66" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" font-weight="bold" text-anchor="start">내용</text>
+<text x="420" y="66" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" font-weight="bold" text-anchor="start">누가 쓰나</text>
+<rect x="36" y="78" width="528" height="36" rx="6" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.2"/>
+<text x="48" y="101" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">cart.json</text>
+<text x="176" y="101" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#222" text-anchor="start">이름 · 판 · fps · 첫 파일(entry)</text>
+<text x="420" y="101" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">사람 · Studio</text>
+<rect x="36" y="122" width="528" height="36" rx="6" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.2"/>
+<text x="48" y="145" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">main.lua</text>
+<text x="176" y="145" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#222" text-anchor="start">게임 규칙 (첫 파일)</text>
+<text x="420" y="145" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">사람 · Claude Code</text>
+<rect x="36" y="166" width="528" height="36" rx="6" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.2"/>
+<text x="48" y="189" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">story.lua …</text>
+<text x="176" y="189" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#222" text-anchor="start">캐릭터 · 그림 · 대사 (require)</text>
+<text x="420" y="189" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">사람 · Claude Code</text>
+<rect x="36" y="210" width="528" height="36" rx="6" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.2"/>
+<text x="48" y="233" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">fonts/*.m42f</text>
+<text x="176" y="233" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#222" text-anchor="start">카트 글꼴 (예정)</text>
+<text x="420" y="233" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">font 명령</text>
+<rect x="36" y="254" width="528" height="36" rx="6" fill="#FCEBEF" stroke="#B04A6A" stroke-width="1.2"/>
+<text x="48" y="277" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">save.m42</text>
+<text x="176" y="277" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#222" text-anchor="start">게임 저장 (Lua 값 글자)</text>
+<text x="420" y="277" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">게임이 save.set</text>
+<rect x="36" y="298" width="528" height="36" rx="6" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1.2"/>
+<text x="48" y="321" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">design.md</text>
+<text x="176" y="321" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#222" text-anchor="start">설계서 — 사람과 AI 가 같이 봄</text>
+<text x="420" y="321" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">사람 · Claude Code</text>
+<rect x="36" y="342" width="528" height="36" rx="6" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1.2"/>
+<text x="48" y="365" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">CLAUDE.md</text>
+<text x="176" y="365" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#222" text-anchor="start">Claude Code 안내 (API · 한도)</text>
+<text x="420" y="365" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">Studio 가 만듦</text>
+<rect x="36" y="386" width="528" height="36" rx="6" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1.2"/>
+<text x="48" y="409" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">.mcp.json</text>
+<text x="176" y="409" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#222" text-anchor="start">MCP 서버 연결 설정</text>
+<text x="420" y="409" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">Studio 가 만듦</text>
+<rect x="680" y="20" width="280" height="270" rx="12" fill="#FFF6D6" stroke="#C9A227" stroke-width="2"/>
+<text x="696" y="46" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" fill="#C9A227" font-weight="bold" text-anchor="start">기기 microSD  /games/robo-star/</text>
+<rect x="700" y="50" width="240" height="36" rx="6" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
+<text x="820.0" y="73.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">cart.json</text>
+<rect x="700" y="96" width="240" height="36" rx="6" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
+<text x="820.0" y="119.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">main.lua</text>
+<rect x="700" y="142" width="240" height="36" rx="6" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
+<text x="820.0" y="165.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">story.lua …</text>
+<rect x="700" y="188" width="240" height="36" rx="6" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
+<text x="820.0" y="211.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">fonts/*.m42f</text>
+<rect x="700" y="234" width="240" height="36" rx="6" fill="#FCEBEF" stroke="#B04A6A" stroke-width="1.6"/>
+<text x="820.0" y="257.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">save.m42</text>
+<path d="M564,160 L680,160" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)" stroke-dasharray="6 4"/>
+<text x="622" y="150" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="11.5" fill="#555" text-anchor="middle">USB 로 보내기 (예정)</text>
+<path d="M680,244 L564,266" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)" stroke-dasharray="6 4"/>
+<text x="622" y="300" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="11.5" fill="#555" text-anchor="middle">백업 · 가져오기 (예정)</text>
+<rect x="680" y="310" width="280" height="140" rx="12" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="2"/>
+<text x="696" y="336" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" fill="#8A8A8A" font-weight="bold" text-anchor="start">색</text>
+<rect x="700" y="344" width="22" height="18" rx="4" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.2"/>
+<text x="732" y="358" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#222" text-anchor="start">게임 (기기에도 들어감)</text>
+<rect x="700" y="376" width="22" height="18" rx="4" fill="#FCEBEF" stroke="#B04A6A" stroke-width="1.2"/>
+<text x="732" y="390" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#222" text-anchor="start">플레이 기록 (틀에는 안 들어감)</text>
+<rect x="700" y="408" width="22" height="18" rx="4" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1.2"/>
+<text x="732" y="422" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#222" text-anchor="start">만들 때만 쓰는 문서 · 설정</text>
+</svg>

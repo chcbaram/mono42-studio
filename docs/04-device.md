@@ -40,7 +40,8 @@ ap/modules/
 ```
 main(api):
   SD /games/<id>/cart.json 읽기 → entry(main.lua) 읽기
-  m42_vm_set_reader(카트 폴더에서 읽는 함수)   (require "story" → /games/<id>/story.lua)
+  m42_vm_set_reader(카트 폴더에서 읽는 함수)   (require "story" → /games/<id>/story.lua, 저장 → /games/<id>/save.m42)
+  m42_vm_set_writer(카트 폴더에 쓰는 함수)     (save.m42: 임시 파일에 쓰고 이름 바꾸기 — 쓰다 전원이 꺼져도 앞 저장이 남게)
   m42_vm_load(src)                         (힙은 m42_config.h 의 PSRAM 할당기)
   loop (cart.json 의 fps):
     api 버튼 8개 → m42_btn_set(mask)
@@ -48,7 +49,7 @@ main(api):
     m42_fb() → api->fb → api->refresh()
     m42_log_pop → api->log
     PAUSE 조합키면 런처 메뉴 (RESUME / QUIT …)
-  m42_vm_close() → return (런처로)
+  m42_vm_close() → return (런처로)        (미뤄 둔 저장을 쓴다. 배터리 부족 · 전원 끄기 때도 먼저 부른다)
 ```
 
 - GAMES 목록 = 펌웨어에 들어간 네이티브 앱 + SD 의 Lua 카트(`/games/*/cart.json`).

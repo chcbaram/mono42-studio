@@ -2,6 +2,8 @@
 
 ## 폴더
 
+전체 블록도는 [09-game-lifecycle.md](09-game-lifecycle.md) 1절.
+
 ```
 mono42-studio/
 ├─ Cargo.toml              Rust 워크스페이스 (크레이트 5개)
@@ -39,9 +41,10 @@ mono42-studio/
 │  ├─ fonts/               내장 글꼴 .m42f (Galmuri 9 · 11, OFL) — tools/gen-fonts.sh 로 만듦
 │  └─ lua/                 Lua 5.4.9 원본 (쓰지 않는 파일만 뺌, VERSION.md)
 ├─ tools/
+│  ├─ gen-doc-images.py    docs/images/*.svg 블록도를 만듦 (그림은 이 파일을 고쳐 다시 만든다)
 │  ├─ arm-check.sh         runtime/ 을 Cortex-M33 으로 컴파일만 해 보고 크기를 보임
 │  └─ gen-fonts.sh         Galmuri 원본을 받아(체크섬 확인) runtime/fonts/*.m42f 를 다시 만듦
-└─ docs/
+└─ docs/                  문서 (목차 README.md), images/ 는 블록도 SVG
 ```
 
 ## 크레이트 관계
@@ -63,7 +66,7 @@ mono42-proto  아직 app 이 쓰지 않음 (USB 단계에서 연결)
 | 할 일 | 명령 |
 |---|---|
 | 앱 실행 | `cargo run` (빠르게: `cargo run --release`) |
-| 전체 시험 | `cargo test` — runtime-sys 15개 (그리기 · 한글 · 스프라이트 · 버튼 · 오류 · 무한 반복 · 힙 한도 · 난수 · 회색 · 글꼴 · require), assets 4개 (BDF · .m42f · 글자 범위), app 16개 (… · MCP 도구 5개), mcp 3개 (프로토콜 · base64), proto 2개 |
+| 전체 시험 | `cargo test` — runtime-sys 16개 (그리기 · 한글 · 스프라이트 · 버튼 · 오류 · 무한 반복 · 힙 한도 · 난수 · 회색 · 글꼴 · require · 저장), assets 4개 (BDF · .m42f · 글자 범위), app 36개 (… · MCP 도구 · 찾기 · 문법 색 · 터미널), mcp 3개 (프로토콜 · base64), proto 2개 |
 | 정적 검사 | `cargo clippy --all-targets` (경고 0 유지) |
 | 서식 | `cargo fmt` |
 | 기기용 컴파일 확인 | `tools/arm-check.sh` — arm-none-eabi-gcc, Cortex-M33, 펌웨어와 같은 `-Wall`. 링크는 안 함 |

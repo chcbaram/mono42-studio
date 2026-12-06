@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="760" viewBox="0 0 980 760">
+<title>게임 실행 과정</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+<rect width="980" height="760" fill="#FFFFFF"/>
+<rect x="60" y="20" width="520" height="56" rx="8" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="1.6"/>
+<text x="320.0" y="44.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">① 시작</text>
+<text x="320.0" y="62.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">Studio: F5 · 파일이 바뀜 · 프로젝트 열기   /   기기: GAMES 에서 고르기</text>
+<rect x="60" y="104" width="520" height="74" rx="8" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="1.6"/>
+<text x="320.0" y="129.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">② 파일 모으기</text>
+<text x="320.0" y="147.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">cart.json → 첫 파일(entry) · fps</text>
+<text x="320.0" y="164.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">*.lua (require 용) · save.m42 (Studio 플레이 · 기기만)</text>
+<rect x="60" y="206" width="520" height="214" rx="12" fill="#EAF6EC" stroke="#3C8D50" stroke-width="2"/>
+<text x="76" y="232" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" fill="#3C8D50" font-weight="bold" text-anchor="start">③ m42_vm_load()</text>
+<rect x="80" y="244" width="480" height="38" rx="6" fill="#FCEBEF" stroke="#B04A6A" stroke-width="1.6"/>
+<text x="94" y="268" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13" fill="#222" font-weight="bold" text-anchor="start">지난 게임 닫기</text>
+<text x="290" y="268" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">미뤄 둔 저장을 먼저 쓴다</text>
+<rect x="80" y="288" width="480" height="38" rx="6" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
+<text x="94" y="312" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13" fill="#222" font-weight="bold" text-anchor="start">새 Lua 상태 · API 등록</text>
+<text x="290" y="312" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">스프라이트 · 기록 · 난수 씨앗 초기화</text>
+<rect x="80" y="332" width="480" height="38" rx="6" fill="#FCEBEF" stroke="#B04A6A" stroke-width="1.6"/>
+<text x="94" y="356" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13" fill="#222" font-weight="bold" text-anchor="start">save.m42 읽기</text>
+<text x="290" y="356" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">빈 환경 · 명령 수 한도 안에서</text>
+<rect x="80" y="376" width="480" height="38" rx="6" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
+<text x="94" y="400" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13" fill="#222" font-weight="bold" text-anchor="start">main.lua 실행 → init()</text>
+<text x="290" y="400" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">전역 함수 정의, require 로 story.lua 등</text>
+<path d="M320.0,76 L320.0,104" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M320.0,178 L320.0,206" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="60" y="452" width="520" height="226" rx="12" fill="#FFF6D6" stroke="#C9A227" stroke-width="2"/>
+<text x="76" y="478" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" fill="#C9A227" font-weight="bold" text-anchor="start">④ 프레임 반복  (cart.json fps, 기본 30)</text>
+<rect x="80" y="490" width="440" height="38" rx="6" fill="#FFF6D6" stroke="#C9A227" stroke-width="1.6"/>
+<text x="94" y="514" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13" fill="#222" font-weight="bold" text-anchor="start">버튼 넣기</text>
+<text x="270" y="514" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="start">m42_btn_set(8개 비트)</text>
+<rect x="80" y="534" width="440" height="38" rx="6" fill="#FFF6D6" stroke="#C9A227" stroke-width="1.6"/>
+<text x="94" y="558" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13" fill="#222" font-weight="bold" text-anchor="start">update() → draw()</text>
+<text x="270" y="558" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="start">m42_vm_frame()</text>
+<rect x="80" y="578" width="440" height="38" rx="6" fill="#FCEBEF" stroke="#B04A6A" stroke-width="1.6"/>
+<text x="94" y="602" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13" fill="#222" font-weight="bold" text-anchor="start">저장 쓰기</text>
+<text x="270" y="602" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="start">바뀌었고 1초 지났으면 save.m42</text>
+<rect x="80" y="622" width="440" height="38" rx="6" fill="#FFF6D6" stroke="#C9A227" stroke-width="1.6"/>
+<text x="94" y="646" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13" fill="#222" font-weight="bold" text-anchor="start">화면 · 기록 내보내기</text>
+<text x="270" y="646" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="start">m42_fb() → 화면, m42_log_pop()</text>
+<path d="M520,660 L550,660 L550,509 L520,509" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="556" y="590" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="11.5" fill="#555" text-anchor="start">다음 프레임</text>
+<path d="M320.0,420 L320.0,452" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="60" y="700" width="520" height="46" rx="8" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="1.6"/>
+<text x="320.0" y="719.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">⑤ 끝내기  m42_vm_close()</text>
+<text x="320.0" y="737.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">남은 저장을 쓰고 런처로 (Studio 는 F5 · 프로젝트 바꾸기 · 끝내기)</text>
+<path d="M140,678 L140,700" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="680" y="380" width="270" height="120" rx="8" fill="#FDECEC" stroke="#C0392B" stroke-width="1.6"/>
+<text x="815.0" y="411.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">오류가 나면</text>
+<text x="815.0" y="429.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">Lua 오류 · 메모리 · 끝없는 반복</text>
+<text x="815.0" y="446.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">→ 게임 멈춤 (VM 은 그대로)</text>
+<text x="815.0" y="463.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">Studio: 빨간 줄 · 콘솔 (줄로 가기)</text>
+<text x="815.0" y="480.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">고치고 F5 → ① 부터</text>
+<path d="M580,400 L680,420" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)" stroke-dasharray="6 4"/>
+<path d="M580,560 L680,470" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)" stroke-dasharray="6 4"/>
+<rect x="680" y="130" width="270" height="110" rx="8" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
+<text x="815.0" y="156.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">창 없이 시험</text>
+<text x="815.0" y="174.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">run 명령 · MCP sim_run · sim_explore</text>
+<text x="815.0" y="191.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">② 에서 저장 없이 (빈 저장)</text>
+<text x="815.0" y="208.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">파일은 쓰지 않는다</text>
+<text x="815.0" y="225.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">같은 입력 → 같은 결과</text>
+<path d="M680,160 L580,140" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)" stroke-dasharray="6 4"/>
+</svg>

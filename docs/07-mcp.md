@@ -53,7 +53,7 @@ Claude Code ──(stdio JSON-RPC)──► mono42-studio mcp ──► 런타�
 | `studio_open` | `project` | 창에서 그 프로젝트를 연다 (Claude 가 만든 프로젝트를 사람에게 보여 줄 때) |
 | `studio_reload` | — | 창의 게임을 처음부터 다시 |
 
-`sim_run` 과 다른 점: `sim_run` 은 새로 불러 처음부터 (같은 입력 = 같은 결과), `studio_*` 는 사람이 하던 그 상태 그대로.
+`sim_run` 과 다른 점: `sim_run` 은 새로 불러 처음부터 (같은 입력 = 같은 결과, **저장도 빈 것에서 · 파일은 쓰지 않음**), `studio_*` 는 사람이 하던 그 상태 그대로 (저장도 프로젝트의 `save.m42`).
 
 연결 방식 (`crates/app/src/link.rs`):
 

@@ -85,6 +85,8 @@ pub struct App {
     /// 편집기에서 보여 줄 줄 (0부터, 다음 그리기 때 그 줄로 스크롤하고 지운다).
     goto_line: Option<usize>,
     find: Option<FindBar>,
+    /// 프로젝트 저장 파일(save.m42) 크기 (STATS). 없으면 None.
+    save_bytes: Option<usize>,
     editor: String,
     saved: String,
     watch: project::Snapshot,
@@ -147,6 +149,7 @@ impl App {
             open_file: String::new(),
             goto_line: None,
             find: None,
+            save_bytes: None,
             editor: String::new(),
             saved: String::new(),
             watch: project::Snapshot::new(),
@@ -200,6 +203,8 @@ impl App {
 
     fn set_project(&mut self, p: Project, ctx: &egui::Context) {
         self.save_current();
+        let pending = self.sim.flush_save();
+        self.write_save(pending);
         self.project = p;
         self.after_open(ctx);
     }
@@ -548,8 +553,54 @@ impl App {
     /// 프로젝트를 불러 처음부터 돌린다 (F5). 편집기의 저장 안 한 내용도 넣는다.
     /// 편집기에서 키보드를 놓아 방향키가 게임으로 가게 한다.
     fn run(&mut self, ctx: &egui::Context) {
+        let pending = self.sim.flush_save();
+        self.write_save(pending);
         let (f, e) = (self.open_file.clone(), self.editor.clone());
-        crate::cli::load_project(&mut self.sim, &self.project, Some((&f, &e)));
+        crate::cli::load_project(&mut self.sim, &self.project, Some((&f, &e)), true);
+        self.save_bytes = self.project.read(rt::SAVE_FILE).map(|d| d.len());
+        ctx.memory_mut(|m| m.surrender_focus(editor_id()));
+    }
+
+    /// 게임이 쓴 저장을 프로젝트의 `save.m42` 로. 자기가 쓴 것을 "바깥 변경" 으로 보지 않게 감시 상태도 맞춘다.
+    fn write_save(&mut self, data: Option<Vec<u8>>) {
+        let Some(data) = data else { return };
+        let rel = rt::SAVE_FILE;
+        if let Err(e) = self.project.write(rel, &data) {
+            self.sim.note(format!("{rel} 저장 실패: {e}"), true);
+            return;
+        }
+        self.save_bytes = Some(data.len());
+        if let Some(v) = self.project.snapshot().get(rel) {
+            self.watch.insert(rel.to_string(), *v);
+        }
+        // 편집기에 열어 두었으면 새 내용으로 (고치던 중이면 그대로 두고 알림)
+        if self.open_file == rel {
+            if self.dirty() {
+                self.sim.note(format!("{rel}: 게임이 새로 저장함 (편집기 내용은 저장 안 됨)"), true);
+            } else {
+                self.editor = String::from_utf8_lossy(&data).into_owned();
+                self.saved = self.editor.clone();
+            }
+        }
+    }
+
+    /// Run > Clear save data: 저장 파일을 지우고 처음부터 (새 게임).
+    fn clear_save(&mut self, ctx: &egui::Context) {
+        let _ = self.sim.flush_save(); // 미뤄 둔 저장은 버린다
+        let rel = rt::SAVE_FILE;
+        if let Err(e) = self.project.remove(rel) {
+            self.sim.note(format!("{rel} 지우기 실패: {e}"), true);
+            return;
+        }
+        self.watch.remove(rel);
+        self.save_bytes = None;
+        if self.open_file == rel {
+            self.editor.clear();
+            self.saved.clear();
+        }
+        self.sim.note(format!("{rel} 지움 — 새 게임"), false);
+        let (f, e) = (self.open_file.clone(), self.editor.clone());
+        crate::cli::load_project(&mut self.sim, &self.project, Some((&f, &e)), true);
         ctx.memory_mut(|m| m.surrender_focus(editor_id()));
     }
 
@@ -1117,6 +1168,14 @@ impl App {
                     self.sim.paused = true;
                     self.sim.frame(self.keys | self.mouse);
                 }
+                let has_save = self.project.read(rt::SAVE_FILE).is_some();
+                if ui
+                    .add_enabled(has_save, egui::Button::new(m.item("Clear save data")))
+                    .on_hover_text("save.m42 를 지우고 새 게임으로")
+                    .clicked()
+                {
+                    self.clear_save(ui.ctx());
+                }
                 theme::menu_sep(ui);
                 if ui.button(m.item("Clear console")).clicked() {
                     self.sim.clear_log();
@@ -1384,6 +1443,13 @@ impl App {
                 None => "--".to_string(),
             });
             ui.end_row();
+            theme::field(ui, "save");
+            // 게임 저장 파일 크기 / 한도 (runtime M42_SAVE_MAX)
+            ui.label(match self.save_bytes {
+                Some(b) => format!("{:>5.1} / 16 KB  {}", b as f32 / 1024.0, rt::SAVE_FILE),
+                None => "--".to_string(),
+            });
+            ui.end_row();
         });
     }
 
@@ -1598,6 +1664,8 @@ impl eframe::App for App {
 
     fn on_exit(&mut self) {
         self.save_current();
+        let pending = self.sim.flush_save();
+        self.write_save(pending);
     }
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -1624,6 +1692,8 @@ impl eframe::App for App {
             self.sim.frame(self.keys | self.mouse);
         }
         self.sim.tick(self.keys | self.mouse, std::time::Instant::now());
+        let saved = self.sim.take_save();
+        self.write_save(saved);
         if self.sim.running() {
             ctx.request_repaint_after(std::time::Duration::from_secs(1) / self.sim.fps);
         } else if self.project.dir.is_some() {

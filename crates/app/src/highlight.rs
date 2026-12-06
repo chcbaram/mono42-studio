@@ -68,7 +68,9 @@ fn api_names() -> &'static [&'static str] {
         let Some(a) = src.find("static const luaL_Reg api[]") else { return Vec::new() };
         let t = &src[a..];
         let t = &t[..t.find("};").unwrap_or(t.len())];
-        t.split("{ \"").skip(1).filter_map(|s| s.find('"').map(|e| &s[..e])).collect()
+        let mut v: Vec<&str> = t.split("{ \"").skip(1).filter_map(|s| s.find('"').map(|e| &s[..e])).collect();
+        v.push("save"); // 표 (save.set …, m42_save.c)
+        v
     })
 }
 

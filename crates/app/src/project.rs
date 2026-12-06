@@ -342,6 +342,23 @@ impl Project {
         }
     }
 
+    /// 파일 지우기 (없으면 그대로 Ok).
+    pub fn remove(&mut self, rel: &str) -> io::Result<()> {
+        if !safe_rel(rel) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("bad path {rel}")));
+        }
+        match &self.dir {
+            Some(d) => match std::fs::remove_file(d.join(rel)) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            },
+            None => {
+                self.mem.remove(rel);
+                Ok(())
+            }
+        }
+    }
+
     /// 런타임 require 용: 모든 `*.lua`.
     pub fn lua_files(&self) -> BTreeMap<String, Vec<u8>> {
         self.list()
@@ -385,7 +402,8 @@ impl Project {
             std::fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         for rel in self.list() {
-            if rel == CLAUDE_MD {
+            // 플레이 기록(save.m42)은 틀에 넣지 않는다
+            if rel == CLAUDE_MD || rel == mono42_runtime_sys::SAVE_FILE {
                 continue;
             }
             let Some(data) = self.read(&rel) else { continue };
@@ -464,6 +482,15 @@ mod tests {
         assert!(names.len() >= 20, "{names:?}");
         for n in names {
             assert!(CLAUDE_TEMPLATE.contains(&format!("`{n}(")), "CLAUDE.md 에 `{n}(` 가 없다");
+        }
+        // save.* (m42_save.c 의 fns[])
+        let src = include_str!("../../../runtime/src/m42_save.c");
+        let table = &src[src.find("static const luaL_Reg fns[]").unwrap()..];
+        let table = &table[..table.find("};").unwrap()];
+        let names: Vec<&str> = table.split("{ \"").skip(1).map(|s| &s[..s.find('"').unwrap()]).collect();
+        assert_eq!(names, ["set", "get", "keys", "clear"]);
+        for n in names {
+            assert!(CLAUDE_TEMPLATE.contains(&format!("`save.{n}(")), "CLAUDE.md 에 `save.{n}(` 가 없다");
         }
     }
 }

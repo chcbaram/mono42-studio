@@ -19,6 +19,8 @@ pub mod ffi {
 
     /// `m42_read_fn`: require 가 파일을 읽을 때.
     pub type ReadFn = unsafe extern "C" fn(ctx: *mut c_void, path: *const c_char, len: *mut usize) -> *const c_char;
+    pub type WriteFn =
+        unsafe extern "C" fn(ctx: *mut c_void, path: *const c_char, data: *const c_char, len: usize) -> c_int;
 
     unsafe extern "C" {
         pub fn m42_api_version() -> u32;
@@ -42,6 +44,8 @@ pub mod ffi {
         pub fn m42_vm_frames() -> u32;
         pub fn m42_vm_set_fps(fps: c_int);
         pub fn m42_vm_set_reader(f: Option<ReadFn>, ctx: *mut c_void);
+        pub fn m42_vm_set_writer(f: Option<WriteFn>, ctx: *mut c_void);
+        pub fn m42_vm_save_flush();
     }
 }
 
@@ -59,6 +63,17 @@ static FILES: Mutex<BTreeMap<String, Vec<u8>>> = Mutex::new(BTreeMap::new());
 /// 바뀌고, 이 함수는 Vm 호출(load · frame) 안에서만 불리므로 그동안 값이 살아 있다.
 unsafe extern "C" fn read_file(_ctx: *mut c_void, path: *const c_char, len: *mut usize) -> *const c_char {
     let path = unsafe { CStr::from_ptr(path) }.to_string_lossy();
+    if path == SAVE_FILE {
+        // 저장 파일은 FILES 가 아니라 SAVE 에서. 런타임은 불러올 때 곧바로 읽고 끝낸다 (그 뒤에야 write_save 가 바꾼다).
+        let save = SAVE.lock().unwrap_or_else(|e| e.into_inner());
+        return match &save.data {
+            Some(d) => {
+                unsafe { *len = d.len() };
+                d.as_ptr() as *const c_char
+            }
+            None => std::ptr::null(),
+        };
+    }
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     match files.get(path.as_ref()) {
         Some(data) => {
@@ -67,6 +82,29 @@ unsafe extern "C" fn read_file(_ctx: *mut c_void, path: *const c_char, len: *mut
         }
         None => std::ptr::null(),
     }
+}
+
+/// 게임 저장 파일 이름 (런타임 `M42_SAVE_FILE`). 프로젝트 폴더 · 기기 카트 폴더에 둔다.
+pub const SAVE_FILE: &str = "save.m42";
+
+/// 게임 저장: 불러올 때 런타임이 읽을 내용과, 런타임이 새로 쓴 내용 (호스트가 아직 파일로 옮기지 않았으면 dirty).
+struct SaveSlot {
+    data: Option<Vec<u8>>,
+    dirty: bool,
+}
+
+static SAVE: Mutex<SaveSlot> = Mutex::new(SaveSlot { data: None, dirty: false });
+
+unsafe extern "C" fn write_save(_ctx: *mut c_void, path: *const c_char, data: *const c_char, len: usize) -> c_int {
+    let path = unsafe { CStr::from_ptr(path) }.to_string_lossy();
+    if path != SAVE_FILE {
+        return -1;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(data as *const u8, len) }.to_vec();
+    let mut save = SAVE.lock().unwrap_or_else(|e| e.into_inner());
+    save.data = Some(bytes);
+    save.dirty = true;
+    0
 }
 
 /// 내장 글꼴 (`runtime/fonts/README.md`). 런타임은 데이터를 복사하지 않고 가리키므로 `'static` 이어야 한다.
@@ -89,6 +127,7 @@ fn register_builtin_fonts() {
             assert_eq!(r, 0, "built-in font {name}");
         }
         unsafe { ffi::m42_vm_set_reader(Some(read_file), std::ptr::null_mut()) };
+        unsafe { ffi::m42_vm_set_writer(Some(write_save), std::ptr::null_mut()) };
     });
 }
 
@@ -119,6 +158,26 @@ impl Vm {
     /// require 가 읽을 파일들을 바꾼다 (경로는 `/` 로 나눈 상대 경로, 예: `story.lua`, `data/items.lua`).
     pub fn set_files(&mut self, files: BTreeMap<String, Vec<u8>>) {
         *FILES.lock().unwrap_or_else(|e| e.into_inner()) = files;
+    }
+
+    /// 다음 [`Vm::load`] 가 읽을 저장 파일 내용 (None = 저장 없음, 새 게임). 쓴 것 표시도 지운다.
+    pub fn set_save(&mut self, data: Option<Vec<u8>>) {
+        *SAVE.lock().unwrap_or_else(|e| e.into_inner()) = SaveSlot { data, dirty: false };
+    }
+
+    /// 게임이 새로 쓴 저장 (지난번 이후 바뀌었으면 한 번만 준다). 호스트가 파일로 옮긴다.
+    pub fn take_save(&mut self) -> Option<Vec<u8>> {
+        let mut save = SAVE.lock().unwrap_or_else(|e| e.into_inner());
+        if !save.dirty {
+            return None;
+        }
+        save.dirty = false;
+        save.data.clone()
+    }
+
+    /// 쓰기 간격(`M42_SAVE_EVERY`) 때문에 아직 안 쓴 저장을 지금 쓴다. 그 뒤 [`Vm::take_save`].
+    pub fn flush_save(&mut self) {
+        unsafe { ffi::m42_vm_save_flush() };
     }
 
     /// 버튼 상태(비트 k = up down left right a b start select)를 넣고 `update()` · `draw()` 한 번.
@@ -436,5 +495,90 @@ mod tests {
             assert!(e.contains(want), "{src}: {e}");
         }
         vm.set_files(BTreeMap::new());
+    }
+
+    #[test]
+    fn save_roundtrip() {
+        let mut vm = Vm::lock();
+        vm.set_save(None);
+        // 쓰기 · 읽기 (스냅숏: 나중에 표를 고쳐도 저장은 그대로), 기본값, 지우기
+        vm.load(
+            r#"
+            local inv = { "key", "map", gold = 12, pos = { x = 3, y = -4.5 } }
+            save.set("best", 120)
+            save.set("name", "기어 \"1\"\n")
+            save.set("inv", inv)
+            inv.gold = 99
+            save.set("tmp", true) save.set("tmp", nil)
+            local g = save.get("inv")
+            log("%d %s %d %s %s %s %s", save.get("best"), save.get("name"), g.gold, g[2], tostring(g.pos.y),
+                tostring(save.get("tmp")), save.get("none", "dflt"))
+            log(table.concat(save.keys(), ","))
+            "#,
+            "main.lua",
+        )
+        .unwrap();
+        assert_eq!(vm.drain_log(), vec!["120 기어 \"1\"\n 12 map -4.5 nil dflt", "best,inv,name"]);
+        let file = String::from_utf8(vm.take_save().expect("written after init")).unwrap();
+        assert!(file.contains("  best = 120,\n"), "{file}");
+        assert!(file.contains(r#"inv = {[1] = "key", [2] = "map", gold = 12, pos = {x = 3, y = -4.5}},"#), "{file}");
+        assert!(file.contains(r#"name = "기어 \"1\"\n","#), "{file}");
+        assert_eq!(vm.take_save(), None, "only once");
+
+        // 다시 불러오면 파일에서 읽는다 (정수 · 실수 · 배열 꼴 · 큰 정수 · 아무 열쇠)
+        vm.load(
+            r#"log("%d %s", save.get("best"), save.get("inv").pos.x)
+               save.set("arr", {1, 2.0, math.mininteger}) save.set("odd key", 1)"#,
+            "main.lua",
+        )
+        .unwrap();
+        assert_eq!(vm.drain_log(), vec!["120 3"]);
+        let file = String::from_utf8(vm.take_save().unwrap()).unwrap();
+        assert!(file.contains("arr = {1, 2.0, (-9223372036854775807-1)},"), "{file}");
+        assert!(file.contains(r#"["odd key"] = 1,"#), "{file}");
+        vm.load(
+            r#"local a = save.get("arr") log("%s %s", math.type(a[2]), tostring(a[3] == math.mininteger))"#,
+            "main.lua",
+        )
+        .unwrap();
+        assert_eq!(vm.drain_log(), vec!["float true"]);
+
+        // 쓰기 간격: 매 프레임 set 해도 30 프레임에 한 번
+        vm.load("function update() save.set('f', frame()) end", "main.lua").unwrap();
+        let mut writes = 0;
+        for _ in 0..90 {
+            vm.frame(0).unwrap();
+            writes += vm.take_save().is_some() as u32;
+        }
+        assert_eq!(writes, 3);
+        // 닫을 때 남은 것
+        vm.load("", "main.lua").unwrap();
+        let file = String::from_utf8(vm.take_save().unwrap()).unwrap();
+        assert!(file.contains("f = 90,"), "{file}");
+
+        // 안 되는 값은 그 줄에서 오류
+        for (src, want) in [
+            ("save.set('f', print)", "save.set('f'): can't save a function"),
+            ("local t = {} t.me = t save.set('t', t)", "too deep"),
+            ("save.set('n', 0/0)", "inf or nan"),
+            ("save.set('k', {[1.5] = 1})", "keys must be strings or integers"),
+            ("save.set('', 1)", "key must be"),
+            ("save.set('big', string.rep('x', 20000))", "too big"),
+        ] {
+            let e = vm.load(src, "main.lua").unwrap_err();
+            assert!(e.contains(want), "{src}: {e}");
+        }
+
+        // 깨진 파일 · 위험한 파일은 빈 저장으로 (파일을 덮어쓰지 않는다)
+        for bad in ["return {", "os.exit() return {}", "return { [1] = 2 }", "while true do end"] {
+            vm.set_save(Some(bad.as_bytes().to_vec()));
+            vm.load("log(tostring(save.get('best')))", "main.lua").unwrap();
+            let log = vm.drain_log();
+            assert!(log.iter().any(|l| l.starts_with("save.m42: ")), "{bad}: {log:?}");
+            assert_eq!(log.last().map(String::as_str), Some("nil"), "{bad}");
+            vm.load("", "main.lua").unwrap();
+            assert_eq!(vm.take_save(), None, "{bad}");
+        }
+        vm.set_save(None);
     }
 }

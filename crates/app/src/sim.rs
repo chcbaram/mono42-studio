@@ -79,10 +79,28 @@ impl Sim {
         self.ops.clear();
     }
 
-    /// require 로 읽을 파일들과 함께 불러온다 (프로젝트).
-    pub fn load_files(&mut self, files: std::collections::BTreeMap<String, Vec<u8>>, src: &str, name: &str) {
+    /// require 로 읽을 파일들 · 저장 파일 내용(None = 빈 저장)과 함께 불러온다 (프로젝트).
+    pub fn load_files(
+        &mut self,
+        files: std::collections::BTreeMap<String, Vec<u8>>,
+        save: Option<Vec<u8>>,
+        src: &str,
+        name: &str,
+    ) {
         self.vm.set_files(files);
+        self.vm.set_save(save);
         self.load(src, name);
+    }
+
+    /// 게임이 새로 쓴 저장 파일 내용 (바뀌었을 때 한 번). 호스트가 파일로 옮긴다.
+    pub fn take_save(&mut self) -> Option<Vec<u8>> {
+        self.vm.take_save()
+    }
+
+    /// 쓰기 간격 때문에 미뤄 둔 저장까지 지금 꺼낸다 (다시 불러오기 · 프로젝트 바꾸기 · 끝내기 전에).
+    pub fn flush_save(&mut self) -> Option<Vec<u8>> {
+        self.vm.flush_save();
+        self.vm.take_save()
     }
 
     /// 불러오기 전에 실패 (첫 파일이 없음 등): 오류를 남기고 멈춘 상태로.
@@ -166,7 +184,7 @@ mod tests {
     fn sample_game_runs() {
         let mut sim = Sim::new();
         let t = crate::project::builtin_templates().into_iter().find(|t| t.info.name == "collect").unwrap();
-        crate::cli::load_project(&mut sim, &crate::project::Project::scratch(&t), None);
+        crate::cli::load_project(&mut sim, &crate::project::Project::scratch(&t), None, false);
         assert!(sim.error.is_none(), "{:?}", sim.error);
         let right = Buttons(1 << crate::shell::Btn::Right as u8);
         let a = Buttons(1 << crate::shell::Btn::A as u8);

@@ -45,13 +45,13 @@
 
 - **그림 붙여넣기:** 터미널로는 그림 데이터를 보낼 수 없다. 그래서 egui 가 "그림 붙여넣기"(`Event::PasteImage`: 클립보드에 글자 없이 그림만)를 주면 Claude Code 의 그림 붙여넣기 키를 대신 보낸다. 키는 code.claude.com 의 interactive-mode 문서 기준 (macOS · Linux Ctrl+V, Windows Alt+V). Windows · Linux 에서는 egui 가 Ctrl+V 를 붙여넣기로 바꿔 버려서 키가 그대로 가지 않기 때문.
 - **파일 끌어 놓기:** 터미널 위에 끌고 오면 테두리 · 안내가 뜨고, 놓으면 경로를 입력한다 (여럿이면 빈칸으로, 끝에 빈칸 하나). macOS · Linux 는 터미널 앱처럼 특수 문자 앞에 `\`, Windows 는 `"…"`. 붙여넣기와 같은 길 (bracketed paste). Claude Code 에 그림 경로를 주면 그 그림을 본다.
-- 확인 전: 실제 그림 붙여넣기 · 끌어 놓기는 사용자 확인 (자동 시험은 바이트 · 경로 꼴까지). 경로를 붙여넣을 때 Claude Code 가 바로 `[Image #N]` 으로 바꾸는지는 문서에 없다.
+- 확인: 그림 붙여넣기는 사용자가 macOS 에서 확인했다 (2026-12-06). 끌어 놓기로 경로를 넣을 때 Claude Code 가 바로 `[Image #N]` 으로 바꾸는지는 문서에 없다.
 
 ### 한글 입력 (IME)
 
 - 터미널이 키보드를 잡으면 egui 에 IME 를 켜 달라고 한다 (`IMEPurpose::Terminal`, 후보 창은 커서 옆).
 - **조합 중인 글자**는 커서 자리에 밑줄로 보이고 아직 보내지 않는다. **확정되면** 보낸다 (macOS 는 조합 중 키가 앱에 오지 않는다 — egui-winit).
-- 00-handoff 9절 5번 "한글 IME 확인" 과 같은 일. **실제 타이핑 확인은 사용자 몫으로 남아 있다** (자동 시험은 PTY 로 한글을 보내고 받는 것까지).
+- 00-handoff 9절 5번 "한글 IME 확인" 과 같은 일. **사용자가 실제 타이핑으로 확인했다** (2026-12-06, macOS).
 
 ## 구조 (`crates/app/src/term.rs`)
 
@@ -87,7 +87,7 @@ Studio ──(portable-pty: macOS·Linux pty / Windows ConPTY)──► /bin/bas
 
 ## 아직
 
-- 실제 한글 타이핑 · 긴 대화에서의 속도 (사용자 확인)
+- 긴 대화에서의 속도
 - Windows ConPTY · Linux 는 코드만 (실기 확인 전)
 - 마우스 보고 (프로그램이 마우스를 원할 때), 글자 크기 따로, 탭 여러 개
 - 링크 누르기 (OSC 8 / URL)

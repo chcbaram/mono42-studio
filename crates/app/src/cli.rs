@@ -78,7 +78,8 @@ pub fn held(press: &[(u32, u32, Buttons)], f: u32) -> Buttons {
 }
 
 /// 프로젝트를 Sim 에 불러온다 (require 용 파일 묶음 + 첫 파일). 앱과 `run` 이 같이 쓴다.
-pub fn load_project(sim: &mut Sim, p: &Project, override_file: Option<(&str, &str)>) {
+/// `use_save`: 프로젝트의 저장 파일(`save.m42`)에서 이어 한다 (Studio 플레이). 창 없이 시험할 때는 늘 빈 저장 (같은 입력 → 같은 결과).
+pub fn load_project(sim: &mut Sim, p: &Project, override_file: Option<(&str, &str)>, use_save: bool) {
     let mut files = p.lua_files();
     if let Some((path, text)) = override_file {
         if path.ends_with(".lua") {
@@ -89,7 +90,10 @@ pub fn load_project(sim: &mut Sim, p: &Project, override_file: Option<(&str, &st
     let src = files.get(&entry).map(|d| String::from_utf8_lossy(d).into_owned());
     sim.fps = p.cart.fps.clamp(1, 60);
     match src {
-        Some(src) => sim.load_files(files, &src, &entry),
+        Some(src) => {
+            let save = if use_save { p.read(mono42_runtime_sys::SAVE_FILE) } else { None };
+            sim.load_files(files, save, &src, &entry)
+        }
         None => sim.fail(format!("entry {entry} not found")),
     }
 }
@@ -155,7 +159,7 @@ pub fn run_project(
     shot_last: bool,
 ) -> RunReport {
     let mut sim = Sim::new();
-    load_project(&mut sim, p, None);
+    load_project(&mut sim, p, None, false);
     let mut shot_v = Vec::new();
     let mut ran = 0;
     let mut ops_max = sim.vm().instr();

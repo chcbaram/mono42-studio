@@ -70,6 +70,8 @@ function update()
     local m = S.milestones and S.milestones[score]
     if m then toast, toast_t = m, 60 end
     if score >= S.goal then
+      -- 다 모은 횟수는 기기를 꺼도 남는다 (save.m42)
+      save.set("clears", save.get("clears", 0) + 1)
       say(S.ending, "end")
     else
       new_item()
@@ -130,7 +132,7 @@ function draw()
   end
   if state == "dialog" then dialog_box(dialog.lines[dialog.i]) end
   if state == "end" then
-    local msg = "끝 — A: 다시"
+    local msg = save.get("clears", 0) .. "번째 완료 — A: 다시"
     local w = text_width(msg, { font = FONT, scale = 2 })
     text(200 - w // 2, 120, msg, { font = FONT, scale = 2, outline = 0 })
   end

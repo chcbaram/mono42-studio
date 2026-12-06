@@ -151,6 +151,26 @@ void m42_log_clear(void);
 typedef const char *(*m42_read_fn)(void *ctx, const char *path, size_t *len);
 void m42_vm_set_reader(m42_read_fn fn, void *ctx);
 
+/* 게임 저장 (save.set / save.get, m42_save.c).
+ * 불러올 때 reader 로 M42_SAVE_FILE 을 읽고, 바뀌면 writer 로 통째로 쓴다 (Lua 값 글자, 사람이 읽을 수 있음).
+ * writer 가 없으면 저장은 VM 안에만 (다시 불러오면 사라짐). 0 성공. */
+typedef int (*m42_write_fn)(void *ctx, const char *path, const char *data, size_t len);
+void m42_vm_set_writer(m42_write_fn fn, void *ctx);
+/* 아직 쓰지 않은 저장을 지금 쓴다 (호스트가 끝나기 전에). m42_vm_close · m42_vm_load 도 부른다. */
+void m42_vm_save_flush(void);
+#ifndef M42_SAVE_FILE
+#define M42_SAVE_FILE   "save.m42"
+#endif
+/* 저장 파일 최대 크기. 넘으면 save.set 이 오류. */
+#ifndef M42_SAVE_MAX
+#define M42_SAVE_MAX    (16u * 1024u)
+#endif
+/* 파일 쓰기 간격 (프레임). 매 프레임 save.set 해도 SD 에 이보다 자주 쓰지 않는다. */
+#ifndef M42_SAVE_EVERY
+#define M42_SAVE_EVERY  30u
+#endif
+#define M42_SAVE_KEY_MAX 64
+
 /* 스크립트를 불러 init() 까지 부른다 (이전 게임 · 스프라이트는 지운다). 0 성공, 실패면 m42_vm_error. */
 int         m42_vm_load(const char *src, size_t len, const char *name);
 /* update() · draw() 한 번. 0 성공. 오류가 나면 VM 은 멈춘 상태가 되고(다시 load 할 때까지) 1 을 돌려준다. */

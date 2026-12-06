@@ -2,6 +2,10 @@
 
 MONO42(RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트)용 게임을 만들고, 시뮬레이터로 돌려 보고, 기기에 넣고, 관리하는 데스크톱 앱.
 
+![MONO42 전체 구조](images/overview.svg)
+
+처음이면 [09-game-lifecycle.md](09-game-lifecycle.md) 부터: 게임이 어떤 파일로 저장되고 어떻게 실행되는지 그림으로 설명한다.
+
 | 문서 | 내용 |
 |---|---|
 | [00-handoff.md](00-handoff.md) | 기획 결정 · 설계 초안 · 미결정 사항 · 로드맵 · **진행 기록** (세션 사이 전달용, 가장 최신) |
@@ -13,6 +17,7 @@ MONO42(RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트)용 게임을 �
 | [06-projects.md](06-projects.md) | 프로젝트 폴더 · 틀(템플릿) · 파일 감시 · 창 없이 시험(`run`) · Claude Code 로 만들기 |
 | [07-mcp.md](07-mcp.md) | MCP 서버: Claude Code 연결 (`.mcp.json`), 도구 `sim_run` (화면 그림) · `sim_explore` (무작위 시험) 등, 예산 경고 |
 | [08-terminal.md](08-terminal.md) | Studio 안 터미널: Claude Code 를 TERMINAL 탭에서, 키 · 한글 IME · 복사 · 붙여넣기, 구조 |
+| [09-game-lifecycle.md](09-game-lifecycle.md) | **그림으로 보는 구조**: 전체 블록도, 게임 파일 (`save.m42` 포함), 런타임 계층, 실행 과정 (불러오기 → 프레임 반복 → 끝내기) |
 
 ## 지금 상태 (2026-12-06)
 
@@ -25,5 +30,6 @@ MONO42(RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트)용 게임을 �
 | AI 제작 1단계: 프로젝트 폴더 · 틀 · 파일 감시 · `CLAUDE.md` · `run` | 완료 — Claude Code 가 폴더에서 고치면 시뮬레이터에 바로 |
 | AI 제작 2단계: MCP 서버 | 완료 — Claude Code 가 직접 돌려 보고 화면을 본다 |
 | 9절 4번 API v1 · RPG 킷 데이터 형식 문서 | 다음 (00-handoff 6절 6~8번을 먼저 정한다) |
-| 9절 5번 한글 IME 확인 | Studio 안 터미널에 IME 연결 (08 문서). 실제 타이핑 확인은 사용자 |
+| 9절 5번 한글 IME 확인 | 완료 — 편집기 · 터미널에서 사용자가 확인 (2026-12-06) |
+| 게임 저장 `save.*` | 완료 — `save.m42` (Lua 값 글자, 16 KB, 1초에 한 번 쓰기) |
 | 기기 | PCB 아트웍 중. 런타임은 arm 컴파일만 확인 (`tools/arm-check.sh`) |
