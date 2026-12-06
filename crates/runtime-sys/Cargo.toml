@@ -1,0 +1,15 @@
+[package]
+name = "mono42-runtime-sys"
+description = "FFI to the shared MONO42 game runtime (C + Lua 5.4) in /runtime, built for the PC simulator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+links = "mono42runtime"
+build = "build.rs"
+
+[dependencies]
+
+[build-dependencies]
+cc = "1.2"

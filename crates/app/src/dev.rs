@@ -1,0 +1,65 @@
+//! 개발용 화면 캡처: `MONO42_SCREENSHOT=out.png` 로 실행하면 잠시 뒤 창을 PNG 로 저장하고 닫는다.
+//! 선택: `MONO42_SCREENSHOT_WAIT_MS` (기본 1500), `MONO42_SCREENSHOT_HOLD=a,left` (그 버튼을 누른 채로).
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+
+pub struct Shot {
+    path: String,
+    start: Instant,
+    wait: Duration,
+    requested: bool,
+    done: Arc<AtomicBool>,
+    /// 누른 채로 둘 버튼.
+    pub hold: crate::shell::Buttons,
+}
+
+impl Shot {
+    pub fn from_env() -> Option<Self> {
+        let path = std::env::var("MONO42_SCREENSHOT").ok().filter(|p| !p.is_empty())?;
+        let ms = std::env::var("MONO42_SCREENSHOT_WAIT_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(1500);
+        Some(Self {
+            path,
+            start: Instant::now(),
+            wait: Duration::from_millis(ms),
+            requested: false,
+            done: Arc::new(AtomicBool::new(false)),
+            hold: crate::shell::parse(&std::env::var("MONO42_SCREENSHOT_HOLD").unwrap_or_default()),
+        })
+    }
+
+    /// 매 프레임 부른다. 때가 되면 캡처를 요청하고, 저장이 끝나면 창을 닫는다.
+    pub fn tick(&mut self, ctx: &egui::Context) {
+        if self.done.load(Ordering::SeqCst) || self.start.elapsed() > self.wait + Duration::from_secs(10) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        if !self.requested && self.start.elapsed() >= self.wait {
+            self.requested = true;
+            let (path, done, c2) = (self.path.clone(), self.done.clone(), ctx.clone());
+            ctx.request_screenshot(move |img| {
+                match save_png(&path, &img) {
+                    Ok(()) => eprintln!("screenshot: {path} ({}x{})", img.size[0], img.size[1]),
+                    Err(e) => eprintln!("screenshot: {path}: {e}"),
+                }
+                done.store(true, Ordering::SeqCst);
+                c2.request_repaint();
+            });
+        }
+        ctx.request_repaint_after(Duration::from_millis(50));
+    }
+}
+
+fn save_png(path: &str, img: &egui::ColorImage) -> Result<(), String> {
+    let [w, h] = img.size;
+    let rgba: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
+    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut wr = enc.write_header().map_err(|e| e.to_string())?;
+    wr.write_image_data(&rgba).map_err(|e| e.to_string())
+}

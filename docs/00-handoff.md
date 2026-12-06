@@ -1,0 +1,220 @@
+# MONO42 Studio — 전달 문서 (handoff)
+
+> 작성: 2026-12-06. 기획 대화에서 정한 내용을 다른 세션(Claude Code 등)이 이어받도록 정리한 문서.
+> 기획 문서(화면 예시 포함): https://claude.ai/artifact/7rtqQ7teanpmMAzK5NA5RD — 「MONO42 Studio 기획」 v2
+> 주제별 정리는 `docs/README.md` 목차 (01 구조 · 02 런타임 · 03 Studio · 04 기기). 단계마다 이 문서 9절 진행 기록과 주제 문서를 같이 고친다.
+> 이 문서와 기획 문서가 다르면 **이 문서가 최신**이다 (기획 문서 v2 이후 egui 확정, 웹앱 보류).
+
+---
+
+## 1. 한 줄 요약
+
+MONO42(RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트)용 게임을 **만들고, 시뮬레이터로 돌려 보고, 기기에 넣고, 받아서 관리하는** 데스크톱 앱.
+AI 제작은 **Claude Code / Claude 데스크톱이 Studio의 MCP 도구로** 한다 (구독 안에서 무료, API 키 방식은 TODO).
+
+## 2. 확정된 결정
+
+| 항목 | 결정 | 이유 |
+|---|---|---|
+| 앱 형태 | **데스크톱 앱만**. 웹앱은 보류 | 웹(GitHub Pages)은 MCP 연결 불가(로컬 도우미 필요), WebSerial은 Chrome·Edge만 |
+| 지원 OS | **macOS · Linux · Windows 모두** | |
+| UI 엔진 | **Rust + egui (eframe)** | baram-can-studio 의 테마·글꼴·시리얼·빌드 흐름 재사용, 3개 OS 동일 렌더링, Rust 한 언어 |
+| UI 모양 | **baram-can-studio 와 같은 레트로 스타일** | `crates/app/src/theme.rs` DARK/LIGHT 팔레트, BaramCanMono 글꼴, 구역 제목 막대 + 왼쪽 강조선, 각진 1px 테두리, 메뉴 막대·상태 줄 |
+| AI 연동 | **기본 = MCP 서버 (무료)**. 내장 채팅(API 키) = **TODO** (메뉴 자리만) | API 키는 구독과 별도 과금. Claude Code 는 구독 사용량 안에서 MCP 도구 사용 |
+| 게임 언어 | **Lua 5.4 스크립트 + 네이티브 C 엔진** | 무거운 일(그리기·글꼴·맵·믹서)은 C, 규칙·장면 흐름만 Lua. 핫 리로드, 샌드박스, AI 가 잘 씀 |
+| 언어 무관 확장 | API 를 **언어 중립 호스트 함수 표(ABI)** 로 정의. WebAssembly 게임은 나중에 같은 표 위에 | "언어 상관없이 구동" 목표를 열어 둠 |
+| 런타임 공유 | **게임 런타임 C 소스 한 벌**을 펌웨어(arm)와 PC 시뮬레이터(Rust 에 정적 링크) 양쪽에 빌드 | 시뮬레이터에서 되면 기기에서도 됨 |
+| 배포 대상 | 원작(MONO42용) 게임만. 상용 GB ROM 배포 안 함 | 에뮬용 ROM 은 사용자가 SD 에 직접 |
+
+### 확인이 남은 것 (결정 전 체크)
+- **egui 한글 입력(IME)**: baram-can-studio 입력칸에서 macOS·Windows·Linux 한글 조합이 자연스러운지 확인. 약하면 대사 편집 등 한글 많은 곳은 "외부 편집기로 열기"로 보완 (결정을 뒤집을 정도는 아님).
+- egui 코드 편집기는 기본 수준(줄 번호·Lua 강조). 큰 수정은 Claude Code / VS Code, Studio 는 보기·간단 수정·**파일 변경 감시로 즉시 반영**.
+
+## 3. 대상 하드웨어 (MONO42)
+
+| 항목 | 내용 |
+|---|---|
+| MCU | RP2350B (Cortex-M33 ×2, 150 MHz, SRAM 520 KB) |
+| 메모리 | QSPI 플래시 W25Q128 (16 MB), PSRAM APS6404L (8 MB, XIP_CS1 = GPIO0) |
+| 화면 | 4.2″ 반사형 LCD YDP420HT004-V3, ST7305, **400×300 1비트**, SPI1 (GPIO8 DC, 9 CS, 10 SCK, 11 MOSI), TE = GPIO35 |
+| 버튼 | 8개: D-pad 4, A, B, Start, Select (게임보이 수준, 메뉴 버튼 없음 → 펌웨어 조합키, 예: Select+Start 1초 = 메뉴) |
+| 소리 | MAX98357A I2S 모노 앰프 (PIO I2S: BCLK 45, LRCLK 46, DIN 26) |
+| 기타 | 진동 모터, IMU (I2C0 0x6A), RTC RV-8803 (0x32), 연료 게이지 MAX17048 (0x36), 터치(I2C1) |
+| 저장 | microSD 4비트 (PIO, D0~D3 = GPIO28~31) |
+| 무선 | nRF52840 모듈 E73-2G4M08S1C, RP2350 과 UART0 (GPIO16~19) + SWD (GPIO12/13) |
+| 연결 | USB-C (RP2350 USB CDC) → Studio 와 통신 |
+
+※ 펌웨어/게임 런타임은 아직 없음. 기기(PCB)는 아트웍 중.
+
+## 4. 참고 자산 (재사용할 것)
+
+### 4.1 nu40dk-kit 11_game (e-paper 400×300 게임기, 같은 해상도)
+경로: `/Users/hancheol/hdd/git/nu40dk-kit/firmware/11_game`
+
+| 파일 | 가져올 것 |
+|---|---|
+| `nu40dk-kit-game/src/ap/modules/game/app_api.h` | 앱 ↔ 런처 경계 구조체 `app_api_t` (fb 1bpp, readKey, refresh, print(한글), beep, voicePlay …). MONO42 API v1 의 출발점. e-paper 갱신 모드(FAST/CLEAN …)는 RLCD 에선 일반 갱신으로 바꿈 |
+| `src/ap/modules/game/rpg/rpg.c` | RPG 「바람의 펌웨어 수련기」 엔진: 칸 이동, 방 넘김, 대화창(초상화), 문답, 턴제 전투, 깃발·체크포인트. **RPG 킷 엔진**으로 일반화할 대상 |
+| `tools/rpg/story.py` | 데이터 형식: 기술·적·아이템·장비·깃발·방(12×8 문자 맵)·문답. 대사 한 줄 22자, 한 쪽 3줄. **AI 가 생성할 게임 데이터 형식의 원형** |
+| `tools/rpg/gen_assets.py` | 16×16 글자 그림 타일·스프라이트, 32×32 초상화·전투 그림 → C 헤더. 맵 연결·막힌 방 검사. Studio 의 에셋 검사기로 Rust 이식 |
+| `tools/rpg/gen_voice.py` | 대사 페이지 → TTS WAV (edge-tts, 16 kHz 모노). 파일명 = 페이지 글자 CRC32 → `/rpg/v/XXXXXXXX.WAV` |
+| `docs/08_launcher.md` | 런처 메뉴 구조(MAIN/EMUL/GAMES/CONTROLLER/SETTINGS/INFO), 레트로 터미널 UI |
+
+### 4.2 baram-can-studio (Rust egui 앱)
+경로: `/Users/hancheol/hdd/git/baram-can-studio`
+
+| 파일 | 가져올 것 |
+|---|---|
+| `crates/app/src/theme.rs` | `Palette` (DARK / LIGHT), `Tone`, `apply()`, `install_fonts()` (BaramCanMono), `section` 제목 막대, 메뉴 스타일 |
+| `crates/app/assets/fonts/` | BaramCanMono (D2Coding 기반, OFL) |
+| `docs/40-ui-design.md` | 레트로 원칙: 고정폭 글꼴, 각진 모서리, 1px 테두리, 짙은 회색 바탕, 대비 약 10:1 |
+| 시리얼·워커 구조, i18n, settings, `.github/workflows` | 3개 OS 빌드·릴리스 흐름 |
+
+→ 테마·위젯을 공통 크레이트(가칭 `baram-ui`)로 뺄지, 처음엔 복사할지는 **미결정** (6절).
+
+## 5. 설계 초안
+
+### 5.1 구조
+```
+MONO42 Studio (egui, 3개 OS)
+ ├─ STUDIO 화면: PROJECT/ASSETS/CHECK | EDITOR + MCP 도구 호출 기록 | SIMULATOR + STATS
+ ├─ LIBRARY 화면: 1비트 썸네일 격자, 설치됨/새 버전/내 프로젝트, 해보기·설치·복제
+ ├─ SIMULATOR 디버그: 프레임 시간 막대, 로그, 변수, 한 프레임씩, 입력 기록·재생, 세이브 스테이트, GIF
+ ├─ DEVICE 화면: 설치 목록, SD 용량, 전송, 세이브 백업, 화면 캡처, 펌웨어(UF2)
+ ├─ MCP 서버 (Claude Code / Claude 데스크톱이 연결)
+ └─ 공통 게임 런타임 (C + Lua 5.4) ── 같은 소스 ──► MONO42 펌웨어
+                                    USB CDC ◄──────► MONO42 기기 (SD /games/<id>/)
+게임 레지스트리: GitHub 저장소 하나 (mono42-games, index.json + 카트), 올리기 = PR
+```
+메뉴 막대: File · Project · Run · Device · AI · View · Help. 상태 줄: 기기 연결 · SD · SIM fps · Lua 힙 · MCP 상태 · 단축키(F5 run, ⌘S save, F6 push).
+
+### 5.2 런타임 계층
+1. 게임 스크립트 (`main.lua`: 규칙·장면·대사 흐름) — 2단계에 `.wasm`
+2. MONO42 API (언어 중립 호스트 함수 표)
+3. 네이티브 엔진 (C): 1비트 블리터, 한글 16×16 글꼴, 타일맵, 믹서, 킷 엔진(RPG → 퍼즐 → 횡스크롤)
+4. 하드웨어 층: 기기(ST7305·I2S·버튼·IMU·SD) / PC 시뮬레이터(egui 텍스처·오디오·키보드·게임패드)
+
+### 5.3 카트 형식
+게임 하나 = 폴더 하나 (배포 시 zip = `.m42`). 기기 SD `/games/<id>/`. 세이브는 게임별 키-값 파일(업데이트해도 유지).
+```json
+{
+  "id": "bug-hunter", "name": "버그 사냥꾼", "version": "0.7.0", "author": "chcbaram",
+  "api": 1, "kit": "rpg", "entry": "main.lua", "icon": "icon.txt", "fps": 30,
+  "needs": ["vibrate", "voice"],
+  "size": { "lua_heap_kb": 256, "assets_kb": 900 }
+}
+```
+
+### 5.4 API v1 초안 (Lua)
+```lua
+-- 생명주기: init() / update() / draw()
+cls(c)                 -- 0 흰색, 1 검정
+spr(name, x, y, opt)   -- scale, flip, mask
+map.load(id) / room:draw(x, y) / room:walkable(x, y)
+text(x, y, s, opt)     -- 영문 8x16, 한글 16x16
+rect / line / circ / pset
+btn(k) / btnp(k)       -- up down left right a b start select
+sfx(name) / tone(hz, ms) / voice(text)   -- voice: 글자 CRC32 → WAV
+save.set(k, v) / save.get(k)
+vibrate(ms)  tilt()  time()  rnd(n)
+ui.dialog(who, pages)  ui.menu(items)   -- 킷 공통 UI
+log(fmt, ...)
+```
+
+### 5.5 MCP 도구 (Studio 가 제공)
+`project.read` / `project.write`, `assets.check`, `sim.run(keys, frames)` (헤드리스), `sim.screenshot`, `sim.log`, `sim.budget` (기기 프레임 시간 추정), `sim.explore` (막힌 길 탐색), `device.push_run`.
+- 새 프로젝트 생성 시 `CLAUDE.md`(API 설명, 킷 규칙, 시험 방법) 자동 생성 → Claude Code 가 그 폴더에서 작업.
+- AI 흐름: 요청 → `design.md` 설계서(사람이 Studio 에서 확인) → 에셋(글자 격자) → 코드(Lua) → 자동 시험 → 사람이 플레이.
+- **주의**: 시스템에 `ANTHROPIC_API_KEY` 가 있으면 Claude Code 가 구독 대신 API 로 과금 → Studio MCP 설정 화면에서 경고.
+- 자동 시험 반복 횟수 상한, 스크린샷은 필요할 때만 (구독 사용 한도 고려).
+
+### 5.6 USB 프로토콜 (펌웨어 CLI · USB CDC 위)
+`ls`, `put`(청크 + CRC), `get`, `run`, `stop`, `shot`(화면 1비트 15 KB), `log`. 세 OS 모두 `serialport` 크레이트.
+
+### 5.7 시뮬레이터 사양
+- 400×300 1비트 픽셀 동일, RLCD 반사광 보기 / 순수 흑백 보기
+- 입력: 키보드, 게임패드, 화면 버튼 / 소리: 같은 믹서 코드
+- 진동(화면 흔들림), IMU 기울기 슬라이더, RTC 시각, 배터리
+- 성능 예산: Lua 명령 수 + 엔진 호출 비용으로 기기 프레임 시간 추정, 기기 벤치마크로 보정
+- 메모리: Lua 힙·에셋을 기기 한도로 제한
+
+### 5.8 기기 쪽 구조 (안, 2026-12-06)
+nu40dk-kit `11_game` 의 **런처 + 앱** 구조를 따른다 (같은 bsp/hw/ap 계층, 펌웨어는 rp2350-pico2 구조).
+```
+ap/modules/
+ ├─ launcher/      MAIN / EMUL / GAMES / SETTINGS / INFO, 게임 중 PAUSE (Select+Start 등 조합키)
+ ├─ emul/gb/       Game Boy 에뮬레이터 (11_game 것 이식)
+ └─ game/
+     ├─ app_api.h  런처 ↔ 앱 경계 app_api_t (MONO42 판)
+     ├─ m42_app.c  Lua 카트 실행기 = app_def_t 하나: SD /games/<id>/ → m42_vm_load → 프레임마다
+     │             api 버튼 → m42_btn_set → m42_vm_frame → fb → refresh
+     ├─ m42/       mono42-studio runtime/ 폴더째 (하드웨어 코드 없음)
+     └─ <네이티브 C 게임> app_def_t
+```
+- GAMES 목록 = 펌웨어에 들어간 네이티브 앱 + SD 의 Lua 카트(`/games/*/cart.json`)
+- 하드웨어 경계는 `app_api_t` 하나. Studio 시뮬레이터는 `m42_app.c` 몫(프레임 돌리기)만 Rust 로 하고 런타임은 같은 소스
+- 맞출 것: **fb 비트 뜻** (app_api: 1 = 흰색, 지금 runtime: 1 = 검정 → 하나로), `app_api_t` 를 버튼 8개 · RLCD 갱신으로 (OK/BACK · e-paper 모드 정리), PAUSE 는 런처 몫
+
+## 6. 미결정 사항
+
+1. **공통 UI 크레이트**: baram-can-studio 테마·위젯을 `baram-ui` 로 분리할지, 복사 후 나중에 합칠지
+2. **기존 RPG**: 네이티브 C 앱으로 남길지, RPG 킷 + 데이터로 다시 만들지 (추천: 다시 만들기 = 킷 검증용)
+3. **스크립트 언어**: Lua 확정 여부, WebAssembly 를 언제 열지 (추천: Lua 먼저, ABI 는 언어 중립)
+4. **레지스트리 공개 범위**: 공개 저장소로 열지, 처음엔 개인용으로 둘지
+5. 웹앱: 보류. 재개 시 구성 = GitHub Pages + 로컬 도우미 `mono42-bridge`(MCP·헤드리스 시뮬·시리얼)
+6. **fb 비트 뜻**: runtime 을 app_api 쪽(1 = 흰색)으로 맞출지 (추천: 맞춘다, Lua 색 값 0 흰 / 1 검정은 그대로)
+7. **Lua 숫자 형식**: `LUA_32BITS`(정수 32 · float) 로 시뮬레이터 · 기기 같이 바꿀지 (추천: 바꾼다, M33 FPU 는 single 만)
+8. **런타임 함수 이름**: 펌웨어 규칙(`m42Text` 모듈 접두 camelCase)으로 바꿀지
+
+## 7. 로드맵 (기간 미정, 단계마다 기기에서 확인 후 다음으로)
+
+| 단계 | 내용 |
+|---|---|
+| 1 런타임 | C 엔진 + Lua 5.4 를 RP2350B 에 올려 벤치마크(스프라이트 200개, 한글 대사, 소리 동시). 같은 소스를 PC 에서 빌드해 동일 화면 확인. API v1 확정 |
+| 2 RPG 킷 | 「바람의 펌웨어 수련기」를 킷 엔진 + 데이터로 다시 만들어 기기·시뮬레이터 양쪽에서 끝까지 플레이 |
+| 3 Studio 뼈대 | egui 앱(3개 OS): 테마 재사용, STUDIO 화면(에디터·시뮬레이터), USB 전송·실행·캡처 |
+| 4 AI 연동 | MCP 서버·도구, CLAUDE.md 템플릿, design.md 확인 화면, 자동 시험. 내장 채팅(API 키)은 TODO |
+| 5 라이브러리 | GitHub 레지스트리, 설치·업데이트·세이브 백업, 올리기 PR, 퍼즐·횡스크롤 킷 |
+| 6 선택 | 웹 버전, WebAssembly 게임, BLE 무선 전송, 내장 채팅 |
+
+**기기 없이 지금 시작할 수 있는 일**: 3단계 Studio 뼈대 + PC 쪽 런타임(C + Lua, SDL 없이 Rust 에 링크)으로 시뮬레이터 먼저. 1단계의 기기 벤치마크는 PCB 도착 후.
+
+## 8. 위험
+
+- Lua 속도: 객체 많은 액션 게임은 프레임 밀릴 수 있음 → 충돌·이동 반복 계산은 엔진 API 로
+- 메모리: SRAM 520 KB 를 화면 버퍼·소리·엔진이 나눔 → Lua 힙·큰 에셋은 PSRAM, 자주 그리는 타일은 SRAM 캐시
+- AI 품질: 빈 프로젝트 생성은 들쭉날쭉 → 킷 + 설계서 확인 + 자동 시험으로 범위 좁힘
+- egui 한글 IME (2절 확인 항목)
+
+## 9. 다음 세션에서 먼저 할 일 (제안)
+
+1. 저장소 `mono42-studio` (사용자가 생성, 이 문서는 `docs/00-handoff.md` 로 둠) 에 Cargo 워크스페이스 구성 ( `crates/app`, `crates/runtime-sys`(C 런타임 빌드), `crates/mcp`, `crates/proto`(USB), `runtime/`(C + Lua 소스, 펌웨어와 공유))
+2. baram-can-studio 에서 `theme.rs`·글꼴 가져와 빈 창 + 메뉴 막대 + 상태 줄 + STUDIO 3단 배치
+3. `runtime/`: 1비트 프레임버퍼 + `cls/spr/text/btn` 최소 API + Lua 바인딩 → Studio 시뮬레이터 패널에 표시
+4. `app_api.h` 와 `story.py` 를 읽고 API v1·RPG 킷 데이터 형식 문서(`docs/`) 작성
+5. 한글 IME 확인 결과를 이 문서 2절에 기록
+
+### 진행 기록
+- **2026-12-06 — 1번 · 2번 완료**
+  - 워크스페이스: `crates/app`(mono42-studio, eframe 0.37), `crates/runtime-sys`(`cc` 로 `runtime/src/*.c` 정적 링크), `crates/mcp`(도구 이름 목록만), `crates/proto`(no_std, 화면 크기 · CRC32), `runtime/`(`include/m42.h`, `src/m42_fb.c`: 1비트 FB · `cls` · `pset`), `runtime/lua/`(비어 있음, 3번에서 Lua 5.4 원본)
+  - 앱: `theme.rs` · BaramCanMono 글꼴을 baram-can-studio 에서 복사(공통 크레이트 분리는 여전히 6절 1번 미결정). 메뉴 막대(File · Project · Run · Device · AI · View · Help), 상태 줄, STUDIO 3단(PROJECT/ASSETS/CHECK | EDITOR + MCP 기록 | SIMULATOR + STATS)
+  - 시뮬레이터 패널: C 런타임 프레임버퍼 → egui 텍스처(정수 배율, NEAREST). View > RLCD look 으로 반사광 / 순수 흑백. F5 · Run 메뉴로 멈춤 · 한 프레임씩 · 리셋
+  - 테마 · 글자 크기 · RLCD 보기는 eframe 저장소에 저장
+  - 개발용 캡처: `MONO42_SCREENSHOT=out.png cargo run` → 창을 PNG 로 저장하고 닫음 (`crates/app/src/dev.rs`)
+  - 시뮬레이터 본체 모양 (`crates/app/src/shell.rs`): 도형으로 그린 화면 테두리 · D-pad · SELECT · START · B · A. 배치 · 색은 2026-12-06 기기 그림 시안(노란 본체, 자주색 A/B). View > Device frame (기본 켬, 저장). 본체 버튼 = 화면 버튼 입력 (마우스로 누르기, 키보드로 눌린 버튼도 눌린 모양. 게임패드는 아직). 키: 화살표, X = A, Z = B, Enter = START, Shift = SELECT (편집기에 입력 중이면 무시). 배치 수치는 임시 — 케이스가 정해지면 `shell.rs` 위쪽 상수만 바꾼다. 패널이 좁으면 자동으로 화면만
+  - 앱 아이콘 (`crates/app/src/icon.rs`): 노란 본체 + 화면 속 로봇을 코드로 그린다. 실행 중 창 · Dock 아이콘, `mono42-studio icon DIR` 로 배포용 PNG(1024) · `.icns` · `.ico`
+  - 보드 없이 계속 가능: 3번(PC 쪽 C + Lua 런타임), 4번(문서). 기기 벤치마크 · USB 실측만 PCB 도착 후
+- **2026-12-06 — 3번 완료 (PC 쪽 C + Lua 런타임)**
+  - `runtime/lua/src`: Lua **5.4.9** 원본 그대로 (sha256 · 뺀 파일은 `runtime/lua/VERSION.md`). 5.5 도 나와 있지만 2절 결정(5.4)을 따랐다
+  - `runtime/src`: `m42_fb.c`(cls · pset · pget · line · rect · circ), `m42_font.c` + `m42_font_data.h`(nu40dk-kit 조합형 16×16 한글 · 8×16 영문, UTF-8 경로만), `m42_spr.c`(글자 격자 스프라이트: `#` 검정 · `o` 흰색 · 그 밖 투명, 뒤집기 · 정수 배), `m42_btn.c`(btn · btnp, 자체 xorshift 난수 — 불러올 때마다 같은 씨앗), `m42_log.c`(기록 고리 버퍼), `m42_lua.c`(VM · API 바인딩)
+  - Lua API (지금 되는 것): `cls pset pget line rect circ text text_width sprite spr btn btnp time frame rnd log print`. 생명주기 `init / update / draw`. 자세한 인자는 `m42_lua.c` 머리말
+  - 안전장치: Lua 힙 한도(기본 256 KB, 넘으면 memory 오류), 프레임당 Lua 명령 2천만 넘으면 "frame too long" 오류로 멈춤, io · os · package · debug · dofile · loadfile 없음, 텍스트 청크만
+  - Rust: `runtime-sys::Vm` (전역 런타임을 Mutex 로 잡는 손잡이). 앱 `sim.rs`: 30 fps 시간 맞추기, 콘솔 기록, 오류 보관
+  - 앱: 편집기 `main.lua` 를 F5 로 불러 실행 (고친 뒤 안 돌렸으면 제목에 `*`), F8 멈춤, F10 한 프레임. 오류는 시뮬레이터 아래 빨간 줄 + 콘솔. STATS 에 Lua 힙 · 프레임당 명령 수. 예시 게임 `crates/app/assets/sample/main.lua`
+  - 아직: `sfx/tone/voice`, `save`, `vibrate/tilt`, `map`, `ui.dialog/menu` (5.4절 초안 나머지), 프로젝트 폴더 열기 · 파일 감시
+- **2026-12-06 — 펌웨어 구조 결정**: 기기 펌웨어는 사용자의 **rp2350-pico2 펌웨어 구조**(`/Users/hancheol/hdd/git/rp2350-pico2/firmware/rp2350-pico2-fw`: pico-sdk CMake, `bsp → hw(driver, hw_def.h 의 _USE_HW_xxx) → ap`, `GLOB_RECURSE ap/*.c common/*.c`)를 그대로 쓴다
+  - nu40dk-kit `11_game` 도 같은 구조다 (Zephyr 빌드, `src/ap/modules/game/` 에 `app_api.h` · `rpg/` · `voice.c`, `GLOB_RECURSE src/ap/modules/*.c`). 런타임 자리도 그에 맞춰 `ap/modules/` 아래 (예: `ap/modules/game/m42/`)
+  - 런타임은 하드웨어 코드가 없어 `ap` 아래 모듈로 넣는다 (`runtime/src` · `runtime/include` · `runtime/lua/src` 를 폴더째). 그래서 Lua 폴더에서 쓰지 않는 파일을 지웠다 (GLOB 이 다 빌드하므로)
+  - 호스트 설정 `m42_config.h` (있으면 `m42.h` 가 읽는다): Lua 할당기 `M42_REALLOC/M42_FREE` (PSRAM 용), 버퍼 크기 `M42_SPR_POOL_BYTES` · `M42_LOG_LINES` · `M42_HEAP_LIMIT_DEFAULT` 등
+  - `tools/arm-check.sh`: arm-none-eabi-gcc 15.3, Cortex-M33, 펌웨어와 같은 `-Wall` 로 컴파일 통과 (경고 0). 크기: 코드 약 110 KB (Lua 90 KB), 고정 RAM 약 64 KB (화면 15 KB · 스프라이트 37 KB · 기록 12 KB)
+- **2026-12-06 — 문서 정리**: `docs/README.md`(목차 · 상태), `01-structure.md`, `02-runtime.md`(Lua API 표 포함), `03-studio.md`, `04-device.md` 추가. `runtime/README.md` 갱신

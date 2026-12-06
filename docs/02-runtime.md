@@ -1,0 +1,107 @@
+# 02. 게임 런타임 (C + Lua 5.4)
+
+`runtime/` 은 **펌웨어(arm)와 PC 시뮬레이터가 같이 쓰는 C 소스 한 벌**이다. 시뮬레이터에서 되면 기기에서도 되게 하는 것이 목적이다.
+
+## 계층
+
+```
+게임 스크립트 main.lua       init() · update() · draw()
+        │  Lua API (아래 표)
+m42_lua.c                    Lua VM · API 바인딩 · 힙 한도 · 명령 수 세기
+        │
+엔진 (C)                     m42_fb.c  m42_font.c  m42_spr.c  m42_btn.c  m42_log.c
+        │  프레임버퍼 · 버튼 상태 · 기록
+호스트                       기기: 펌웨어 m42_app.c (04 문서)  /  PC: crates/app/src/sim.rs
+```
+
+규칙: **하드웨어 · OS 코드를 runtime/ 에 두지 않는다.** 호스트가 할 일은 셋뿐이다.
+
+1. 프레임마다 버튼 상태를 넣는다 — `m42_btn_set(mask)`
+2. `m42_vm_frame()` 을 부른다 (`update()` → `draw()`)
+3. 프레임버퍼 `m42_fb()` 를 화면에 내보낸다
+
+인스턴스는 하나(전역 상태)이고 한 스레드에서만 부른다. Rust 쪽은 `runtime-sys::Vm::lock()` 이 Mutex 로 지킨다.
+
+## 파일
+
+| 파일 | 내용 |
+|---|---|
+| `include/m42.h` | 공개 헤더. 모든 C 함수 · 상수 · 한도 |
+| `src/m42_fb.c` | 1비트 프레임버퍼 (400×300, 한 줄 50바이트, MSB 가 왼쪽, **지금은 1 = 검정**), cls · pset · pget · line · rect · circ |
+| `src/m42_font.c` | UTF-8 글자 출력. 영문 0x20~0x7E 8×16, 한글 음절 가~힣 16×16 (초성 · 중성 · 종성 조합), 그 밖은 빈 상자. `\n` 줄바꿈 |
+| `src/m42_font_data.h` | 글꼴 비트맵 (nu40dk-kit `hangul` 에서 자동 추출, 직접 고치지 않음) |
+| `src/m42_spr.c` | 글자 격자 스프라이트: 정의 · 이름으로 그리기 · 좌우/상하 뒤집기 · 정수 배 |
+| `src/m42_btn.c` | 버튼 상태 (btn · btnp), 난수 (xorshift32) |
+| `src/m42_log.c` | 기록 고리 버퍼 (64줄 × 192자, 가득 차면 오래된 줄부터 버림) |
+| `src/m42_lua.c` | Lua VM · API 바인딩 |
+| `lua/src/` | Lua 5.4.9 원본. 쓰지 않는 `lua.c luac.c linit.c liolib.c loslib.c loadlib.c ldblib.c` 는 뺐다 |
+
+## Lua API (지금 되는 것)
+
+생명주기: `init()` 은 불러올 때 한 번, 그 뒤 30 fps 로 `update()` → `draw()`. 셋 다 없어도 된다.
+색 `c`: **0 = 흰색, 1 = 검정**. 생략하면 1 (`cls` 만 0). 좌표는 정수로 자른다. 화면 밖은 잘린다.
+
+| 함수 | 설명 |
+|---|---|
+| `cls([c])` | 화면 전체를 c 로 |
+| `pset(x, y, [c])` / `pget(x, y)` | 점 찍기 / 읽기 (0 · 1) |
+| `line(x0, y0, x1, y1, [c])` | 선 |
+| `rect(x, y, w, h, [c], [fill])` | 사각형. `fill` 이 참이면 채움 |
+| `circ(x, y, r, [c], [fill])` | 원 |
+| `text(x, y, s, [c 또는 {c=}])` → 폭 | 글자 (영문 8×16, 한글 16×16, 바탕 투명). 가장 긴 줄의 폭(px)을 돌려줌 |
+| `text_width(s)` → 폭 | 그리지 않고 폭만 |
+| `sprite(name, rows)` | 스프라이트 정의. `rows` = 같은 길이 문자열 목록. `#` 검정, `o` 흰색(불투명), 그 밖(`.` 등) 투명. 최대 128×128 |
+| `spr(name, x, y, [{flip=, flipy=, scale=}])` | 스프라이트 그리기. 없는 이름이면 오류 |
+| `btn(k)` / `btnp(k)` | 누르고 있음 / 이번 프레임에 막 눌림. `k` = `"up" "down" "left" "right" "a" "b" "start" "select"` 또는 0~7 |
+| `time()` / `frame()` | 불러온 뒤 지난 초 (프레임 수 ÷ fps) / 프레임 수 |
+| `rnd([n])` | `n` 이 있으면 0 ~ n-1 정수, 없으면 0 ≤ x < 1 실수 |
+| `log(fmt, ...)` / `print(...)` | 콘솔 기록. `log` 는 인자가 둘 이상이면 `string.format` |
+
+표준 라이브러리: `string` · `table` · `math` · `utf8` · `coroutine` · base (단 `dofile` · `loadfile` 없음).
+없음: `io` · `os` · `package` · `debug` (게임은 파일 · OS 에 직접 닿지 않는다).
+
+예시: [`crates/app/assets/sample/main.lua`](../crates/app/assets/sample/main.lua) — 로봇을 움직여 별을 모으는 게임 (스프라이트 · 한글 · 버튼 · 난수 · 기록).
+
+### 아직 없는 것 (00-handoff 5.4절 초안의 나머지)
+
+`spr` 의 에셋 파일 불러오기, `map.load / room:draw / room:walkable`, `sfx / tone / voice`, `save.set / save.get`, `vibrate / tilt`, `ui.dialog / ui.menu`.
+
+## 한도 · 안전장치
+
+| 항목 | 값 | 넘으면 |
+|---|---|---|
+| Lua 힙 | 256 KB (`M42_HEAP_LIMIT_DEFAULT`) | Lua 메모리 오류 → 게임 멈춤 |
+| 프레임당 Lua 명령 | 2천만 (`M42_FRAME_INSTR_MAX`, 1000 단위로 셈) | `frame too long ... (endless loop?)` 오류 → 멈춤 |
+| 스프라이트 | 128개, 비트맵 공간 32 KB | `sprite '...': no room` 오류 |
+| 스크립트 | 텍스트 청크만 (`luaL_loadbufferx` mode `"t"`) | 바이트코드는 거부 |
+
+- 오류는 줄 번호와 스택 추적을 담아 기록에 `ERROR ...` 로 남고, VM 은 다시 불러올 때까지 멈춘다.
+- **난수는 불러올 때마다 같은 씨앗**으로 시작한다. 같은 입력이면 같은 결과 → 입력 기록 재생 · 자동 시험(MCP `sim.run`)이 재현된다.
+- 명령 수는 STATS 의 `LUA OPS` 로 보인다. 기기 프레임 시간 추정(`sim.budget`)의 바탕이 될 값.
+
+## 호스트 설정 `m42_config.h`
+
+`m42.h` 는 include 경로에 `m42_config.h` 가 있으면 먼저 읽는다 (시뮬레이터에는 없음 → 기본값).
+펌웨어는 이 파일로 다음을 바꾼다.
+
+| 매크로 | 기본 | 용도 |
+|---|---|---|
+| `M42_REALLOC(p, n)` / `M42_FREE(p)` | `realloc` / `free` | Lua 힙 할당기. 기기에서는 PSRAM 할당기 |
+| `M42_HEAP_LIMIT_DEFAULT` | 256 KB | Lua 힙 한도 |
+| `M42_SPR_MAX` / `M42_SPR_POOL_BYTES` | 128 / 32 KB | 스프라이트 개수 · 비트맵 공간 |
+| `M42_LOG_LINES` / `M42_LOG_LINE_MAX` | 64 / 192 | 기록 버퍼 |
+
+## 기기용 크기 (tools/arm-check.sh, arm-none-eabi-gcc 15.3, `-Os`)
+
+| 부분 | 코드 (flash) | 고정 RAM |
+|---|---|---|
+| 런타임 | 약 19 KB (그중 글꼴 14 KB) | 약 64 KB (화면 15 KB · 스프라이트 37 KB · 기록 12 KB) |
+| Lua 5.4.9 | 약 90 KB | — (힙은 실행 중 할당) |
+
+경고 0 으로 컴파일된다. pico-sdk 없이 컴파일만 하므로 링크 · 실제 동작은 기기가 나온 뒤 확인한다.
+
+## 정할 것 (00-handoff 6절)
+
+- **fb 비트 뜻**: 지금 1 = 검정. 런처 `app_api_t` 는 1 = 흰색 → 하나로 맞춘다 (04 문서)
+- **`LUA_32BITS`**: 지금 Lua 기본(64비트 정수 · double). RP2350 FPU 는 single 만이라 기기에서 double 은 느리다. 바꾸면 시뮬레이터와 기기를 **같이** 바꾼다
+- **함수 이름**: 지금 `m42_text` (snake_case). 펌웨어 규칙(`m42Text`)으로 바꿀지

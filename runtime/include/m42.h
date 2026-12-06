@@ -1,0 +1,136 @@
+/*
+ * MONO42 게임 런타임 — 공개 헤더.
+ *
+ * 이 폴더(runtime/)는 펌웨어(arm)와 PC 시뮬레이터(Rust 정적 링크)가 같이 쓰는 C 소스 한 벌이다.
+ * 하드웨어에 닿는 부분은 여기 두지 않는다: 호스트(펌웨어 / 시뮬레이터)가
+ *   - 매 프레임 버튼 상태를 넣고 (m42_btn_set)
+ *   - m42_vm_frame() 을 부르고
+ *   - 프레임버퍼(m42_fb)를 화면에 내보낸다.
+ *
+ * 인스턴스는 하나뿐이다 (전역 상태). 한 스레드에서만 부른다.
+ */
+#ifndef M42_H_
+#define M42_H_
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* 호스트별 설정 (있으면). 펌웨어는 이 파일로 할당기(M42_REALLOC · M42_FREE)와 버퍼 크기
+ * (M42_SPR_POOL_BYTES · M42_LOG_LINES · M42_HEAP_LIMIT_DEFAULT 등, 아래 #ifndef 붙은 것)를 바꾼다.
+ * 시뮬레이터에는 없다 — 기본값을 쓴다. */
+#if defined(__has_include)
+#if __has_include("m42_config.h")
+#include "m42_config.h"
+#endif
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define M42_API_VERSION 1
+
+#define M42_SCREEN_W    400
+#define M42_SCREEN_H    300
+#define M42_FB_STRIDE   (M42_SCREEN_W / 8)
+#define M42_FB_BYTES    (M42_FB_STRIDE * M42_SCREEN_H)
+
+uint32_t m42_api_version(void);
+
+/* ── 그리기 (m42_fb.c) ─────────────────────────────────────
+ * 1비트 프레임버퍼: 한 줄 = M42_FB_STRIDE 바이트, MSB 가 왼쪽 픽셀. 색 c: 0 = 흰색, 1 = 검정.
+ * 화면 밖 좌표는 잘라낸다. */
+uint8_t *m42_fb(void);
+void     m42_cls(int c);
+void     m42_pset(int x, int y, int c);
+int      m42_pget(int x, int y);
+void     m42_line(int x0, int y0, int x1, int y1, int c);
+void     m42_rect(int x, int y, int w, int h, int c, int fill);
+void     m42_circ(int cx, int cy, int r, int c, int fill);
+
+/* ── 글자 (m42_font.c) ─────────────────────────────────────
+ * UTF-8. 영문(0x20..0x7E) 8x16, 한글 음절(가..힣) 16x16. 그 밖의 글자는 16x16 빈 상자.
+ * 바탕은 그리지 않는다 (투명). '\n' 은 다음 줄(16px 아래, x 처음으로).
+ * 돌려주는 값: 가장 긴 줄의 폭(px). */
+int m42_text(int x, int y, const char *s, int c);
+int m42_text_width(const char *s);
+
+/* ── 스프라이트 (m42_spr.c) ────────────────────────────────
+ * 글자 격자로 정의한다: rows = w*h 글자 (줄을 이어 붙인 것).
+ *   '#' 검정, 'o' 흰색(불투명), 그 밖('.' 등) 투명.
+ * 같은 이름으로 다시 정의하면 바꾼다. 돌려주는 값: 0 성공, -1 공간 부족, -2 크기 오류. */
+#ifndef M42_SPR_MAX
+#define M42_SPR_MAX       128
+#endif
+/* 스프라이트 비트맵 공간 (바이트). */
+#ifndef M42_SPR_POOL_BYTES
+#define M42_SPR_POOL_BYTES (32 * 1024)
+#endif
+#define M42_SPR_NAME_MAX  31
+#define M42_SPR_SIZE_MAX  128
+int  m42_spr_def(const char *name, int w, int h, const char *rows);
+/* flip: 1 = 좌우 뒤집기, 2 = 상하 뒤집기 (같이 쓰려면 3). scale: 1 이상 정수 배. 0 성공, -1 이름 없음. */
+int  m42_spr(const char *name, int x, int y, int flip, int scale);
+void m42_spr_clear(void);
+
+/* ── 버튼 (m42_btn.c) ──────────────────────────────────────
+ * 비트 순서 = 이름 순서: up down left right a b start select. */
+enum { M42_BTN_UP, M42_BTN_DOWN, M42_BTN_LEFT, M42_BTN_RIGHT, M42_BTN_A, M42_BTN_B, M42_BTN_START, M42_BTN_SELECT, M42_BTN_COUNT };
+extern const char *const m42_btn_names[M42_BTN_COUNT];
+/* 이번 프레임 버튼 상태. 프레임마다 한 번 (m42_vm_frame 앞에). */
+void m42_btn_set(uint8_t mask);
+int  m42_btn(int k);   /* 누르고 있음 */
+int  m42_btnp(int k);  /* 이번 프레임에 막 눌림 */
+
+/* ── 난수 (m42_btn.c) ──────────────────────────────────────
+ * 기기 · 시뮬레이터에서 같은 순서가 나오게 자체 xorshift32. 게임을 불러올 때 같은 씨앗으로 다시 시작한다
+ * (입력 기록 재생 · 자동 시험이 같은 결과를 내도록). */
+void     m42_rnd_seed(uint32_t seed);
+uint32_t m42_rnd_u32(void);
+
+/* ── 기록 (m42_log.c) ──────────────────────────────────────
+ * 게임의 log() · print() 와 런타임 오류가 쌓이는 고리 버퍼. 호스트가 m42_log_pop 으로 꺼내 간다. */
+#ifndef M42_LOG_LINES
+#define M42_LOG_LINES     64
+#endif
+#ifndef M42_LOG_LINE_MAX
+#define M42_LOG_LINE_MAX  192
+#endif
+void m42_log(const char *fmt, ...);
+/* 한 줄 꺼낸다. 돌려주는 값: 글자 수 (없으면 -1). buf 는 늘 '\0' 으로 끝난다. */
+int  m42_log_pop(char *buf, int size);
+/* 모두 버린다 (m42_vm_load 가 부른다: 새 게임은 빈 기록에서 시작). */
+void m42_log_clear(void);
+
+/* ── Lua VM (m42_lua.c) ────────────────────────────────────
+ * 게임 스크립트: init() 한 번, 그 뒤 프레임마다 update() → draw(). 셋 다 없어도 된다. */
+#ifndef M42_HEAP_LIMIT_DEFAULT
+#define M42_HEAP_LIMIT_DEFAULT  (256u * 1024u)
+#endif
+/* 프레임 하나에 쓸 수 있는 Lua 명령 수 상한 (무한 반복 막기). 넘으면 오류로 멈춘다. */
+#define M42_FRAME_INSTR_MAX     (20u * 1000u * 1000u)
+
+/* 스크립트를 불러 init() 까지 부른다 (이전 게임 · 스프라이트는 지운다). 0 성공, 실패면 m42_vm_error. */
+int         m42_vm_load(const char *src, size_t len, const char *name);
+/* update() · draw() 한 번. 0 성공. 오류가 나면 VM 은 멈춘 상태가 되고(다시 load 할 때까지) 1 을 돌려준다. */
+int         m42_vm_frame(void);
+void        m42_vm_close(void);
+int         m42_vm_running(void);
+/* 마지막 오류 (없으면 ""). */
+const char *m42_vm_error(void);
+void        m42_vm_set_heap_limit(size_t bytes);
+size_t      m42_vm_heap_used(void);
+size_t      m42_vm_heap_peak(void);
+size_t      m42_vm_heap_limit(void);
+/* 마지막 프레임의 Lua 명령 수 (1000 단위로 셈, 성능 예산 추정용). */
+uint32_t    m42_vm_instr(void);
+/* load 이후 지난 프레임 수 (time() 의 바탕). */
+uint32_t    m42_vm_frames(void);
+/* 초당 프레임 (time() 계산용, 기본 30). */
+void        m42_vm_set_fps(int fps);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* M42_H_ */

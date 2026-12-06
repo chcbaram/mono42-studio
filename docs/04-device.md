@@ -1,0 +1,69 @@
+# 04. 기기 쪽 구조 (안)
+
+기기(PCB)는 아트웍 중이고 펌웨어는 아직 없다. 여기는 지금까지 정한 방향과, 런타임이 들어갈 자리다.
+
+## 펌웨어 구조: rp2350-pico2 그대로
+
+경로: `/Users/hancheol/hdd/git/rp2350-pico2/firmware/rp2350-pico2-fw`
+
+| 항목 | 내용 |
+|---|---|
+| 빌드 | pico-sdk CMake. `GLOB_RECURSE ap/*.c ap/*.cpp common/*.c hw/*.c` — **폴더 안 .c 는 모두 빌드** |
+| 계층 | `bsp` → `hw` (driver, `hw_def.h` 의 `_USE_HW_xxx` 로 켜고 끔) → `ap` (응용) · `common` |
+| 진입 | `main()` → `hwInit()` → `apInit()` → `apMain()` |
+| 이름 | 모듈 접두 camelCase (`cliOpen`, `ledToggle`, `millis`) |
+| 옵션 | C11, `-Wall -Wno-format -Wno-unused-function -Wno-maybe-uninitialized` |
+
+같은 구조의 다른 예: nu40dk-kit `firmware/11_game/nu40dk-kit-game` (Zephyr 빌드, 계층 · 이름 규칙 같음, `GLOB_RECURSE src/ap/modules/*.c`).
+
+## 앱 구조: 런처 + 앱 (11_game 방식)
+
+```
+ap/modules/
+ ├─ launcher/      MAIN / EMUL / GAMES / SETTINGS / INFO, 게임 중 PAUSE
+ ├─ emul/gb/       Game Boy 에뮬레이터 (11_game 것 이식)
+ └─ game/
+     ├─ app_api.h  런처 ↔ 앱 경계 app_api_t (MONO42 판)
+     ├─ m42_app.c  Lua 카트 실행기 = app_def_t 하나
+     ├─ m42/       ← mono42-studio runtime/ 폴더째
+     └─ <네이티브 C 게임>  app_def_t
+```
+
+### 11_game 의 경계 (`app_api.h`)
+
+- 런처가 앱에 `app_api_t` 구조체(함수 포인터 표)를 넘기고, 앱은 펌웨어 함수를 직접 부르지 않는다. 경계가 이것뿐이라 나중에 앱을 별도 바이너리로 떼기 쉽다.
+- 들어 있는 것: 화면 크기 · `fb`(1bpp, **비트 1 = 흰색**) · `scratch` RAM, 키 읽기, 화면 갱신(e-paper 모드), 사각형 · 글자 출력, beep · 음성 WAV, millis · delay · log.
+- 앱 정의: `app_def_t { name, main(api) }` — `main` 이 끝나면 런처로 돌아온다. 런처는 `app_list[]` 에서 골라 `runApp()`.
+
+### Lua 카트 실행기 `m42_app.c` (만들 것)
+
+```
+main(api):
+  SD /games/<id>/cart.json 읽기 → main.lua 읽기
+  m42_vm_load(src)                         (힙은 m42_config.h 의 PSRAM 할당기)
+  loop (cart.json 의 fps):
+    api 버튼 8개 → m42_btn_set(mask)
+    m42_vm_frame()                          (update · draw)
+    m42_fb() → api->fb → api->refresh()
+    m42_log_pop → api->log
+    PAUSE 조합키면 런처 메뉴 (RESUME / QUIT …)
+  m42_vm_close() → return (런처로)
+```
+
+- GAMES 목록 = 펌웨어에 들어간 네이티브 앱 + SD 의 Lua 카트(`/games/*/cart.json`).
+- 시뮬레이터는 `m42_app.c` 몫(프레임 돌리기)만 Rust(`sim.rs`)로 하고, 런타임은 같은 소스.
+- 런타임은 `ap/modules/game/m42/` 에 폴더째 넣는다. 펌웨어 쪽 `m42_config.h` 를 include 경로에 두면 할당기 · 버퍼 크기가 바뀐다 (02 문서).
+
+## 맞출 것
+
+| 항목 | 지금 | 할 일 |
+|---|---|---|
+| **fb 비트 뜻** | runtime 1 = 검정, app_api 1 = 흰색 | 하나로 (추천: runtime 을 app_api 쪽으로. Lua 색 값 0 흰 / 1 검정은 그대로) |
+| **app_api_t MONO42 판** | 키 OK / BACK 두 개, e-paper 갱신 모드 | 버튼 8개 (up down left right a b start select), RLCD 일반 갱신 · TE 동기, 진동 · IMU · 소리 믹서 |
+| **PAUSE** | 11_game: Xbox 버튼 / BTN4 길게 | MONO42 는 메뉴 버튼이 없음 → Select+Start 길게 등 조합키, 런처가 맡음 |
+| **Lua 숫자** | 64비트 정수 · double | `LUA_32BITS` 검토 (M33 FPU 는 single 만). 바꾸면 시뮬레이터도 같이 |
+| **메모리** | 런타임 고정 RAM 약 64 KB, Lua 힙 256 KB | 화면 버퍼는 SRAM, Lua 힙 · 큰 에셋은 PSRAM (00-handoff 8절) |
+
+## 기기 하드웨어 (00-handoff 3절 요약)
+
+RP2350B (M33 ×2, 150 MHz, SRAM 520 KB) · 플래시 16 MB · PSRAM 8 MB · RLCD ST7305 400×300 1비트 (SPI1, TE GPIO35) · 버튼 8개 · MAX98357A I2S · 진동 · IMU · RTC · 연료 게이지 · microSD (PIO 4비트) · nRF52840 · USB-C CDC.

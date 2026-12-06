@@ -1,0 +1,11 @@
+[package]
+name = "mono42-proto"
+description = "MONO42 USB CDC CLI protocol (ls / put / get / run / stop / shot / log)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+# 규칙: 의존성을 추가하지 않는다 (펌웨어 쪽 도구에서도 쓸 수 있게 no_std 유지).
+[dependencies]

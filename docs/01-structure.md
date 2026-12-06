@@ -1,0 +1,67 @@
+# 01. 저장소 구조 · 빌드
+
+## 폴더
+
+```
+mono42-studio/
+├─ Cargo.toml              Rust 워크스페이스 (크레이트 4개)
+├─ rust-toolchain.toml     stable + clippy · rustfmt
+├─ rustfmt.toml            max_width 120 (baram-can-studio 와 같게)
+├─ crates/
+│  ├─ app/                 mono42-studio 실행 파일 (egui · eframe 0.37)
+│  │  ├─ src/
+│  │  │  ├─ main.rs        진입점. `icon DIR` 하위 명령, 창 아이콘
+│  │  │  ├─ app.rs         STUDIO 화면: 메뉴 · 상태 줄 · 3단 배치 · 편집기 · 콘솔 · STATS
+│  │  │  ├─ sim.rs         시뮬레이터: 런타임을 30 fps 로 돌리고 기록 · 오류 · 통계를 모음
+│  │  │  ├─ shell.rs       시뮬레이터 본체 모양 (노란 MONO42) · 화면 버튼 입력 · 키보드 배치
+│  │  │  ├─ icon.rs        앱 아이콘을 코드로 그림 (PNG · .icns · .ico)
+│  │  │  ├─ theme.rs       레트로 테마 (baram-can-studio 에서 복사)
+│  │  │  └─ dev.rs         개발용 화면 캡처 (MONO42_SCREENSHOT)
+│  │  └─ assets/
+│  │     ├─ fonts/         BaramCanMono (D2Coding 기반, OFL)
+│  │     └─ sample/main.lua  처음 열 때 편집기에 들어가는 예시 게임
+│  ├─ runtime-sys/         /runtime 의 C 소스 + Lua 를 cc 로 빌드해 링크, 안전한 감싸기 `Vm`
+│  ├─ mcp/                 MCP 서버 (로드맵 4단계, 지금은 도구 이름 목록만)
+│  └─ proto/               USB CDC 프로토콜 (no_std, 지금은 화면 크기 · CRC32 만)
+├─ runtime/                게임 런타임 C 소스 한 벌 — 펌웨어와 시뮬레이터가 같이 쓴다 (02 문서)
+│  ├─ include/m42.h        공개 헤더
+│  ├─ src/                 엔진 (그리기 · 글자 · 스프라이트 · 버튼 · 기록 · Lua 바인딩)
+│  └─ lua/                 Lua 5.4.9 원본 (쓰지 않는 파일만 뺌, VERSION.md)
+├─ tools/
+│  └─ arm-check.sh         runtime/ 을 Cortex-M33 으로 컴파일만 해 보고 크기를 보임
+└─ docs/
+```
+
+## 크레이트 관계
+
+```
+mono42-studio (app) ──► mono42-runtime-sys ──► runtime/ (C) + runtime/lua/src (Lua)
+                         (cc 로 정적 라이브러리 두 개: m42lua · mono42runtime)
+mono42-mcp, mono42-proto  아직 app 이 쓰지 않음 (4단계 · USB 단계에서 연결)
+```
+
+- `runtime-sys/build.rs` 는 `runtime/lua/src/*.c` 와 `runtime/src/*.c` 를 **폴더째 모두** 빌드한다.
+  펌웨어도 같은 폴더를 GLOB 으로 모두 빌드하므로, 두 쪽 빌드 목록이 저절로 같다 (04 문서).
+- Lua 는 경고를 끄고(남의 코드, 수정하지 않음), 런타임은 경고를 켜고(`-Wall -Wextra`) 빌드한다.
+
+## 실행 · 시험
+
+| 할 일 | 명령 |
+|---|---|
+| 앱 실행 | `cargo run` (빠르게: `cargo run --release`) |
+| 전체 시험 | `cargo test` — runtime-sys 10개 (그리기 · 한글 · 스프라이트 · 버튼 · 오류 · 무한 반복 · 힙 한도 · 난수), app 5개 (예시 게임 · 오류 · 버튼 판정 · 아이콘), proto 2개 |
+| 정적 검사 | `cargo clippy --all-targets` (경고 0 유지) |
+| 서식 | `cargo fmt` |
+| 기기용 컴파일 확인 | `tools/arm-check.sh` — arm-none-eabi-gcc, Cortex-M33, 펌웨어와 같은 `-Wall`. 링크는 안 함 |
+| 배포용 아이콘 | `cargo run -- icon dist/icons` → `mono42-studio.png`(1024) · `.icns` · `.ico` |
+| 개발용 캡처 | `MONO42_SCREENSHOT=out.png cargo run` (03 문서) |
+
+## 재사용한 것
+
+| 가져온 곳 | 무엇 | 어디로 |
+|---|---|---|
+| baram-can-studio `crates/app/src/theme.rs` | 레트로 테마 · 메뉴 · 구역 제목 · 대화상자 | `crates/app/src/theme.rs` (복사, 공통 크레이트 분리는 미결정) |
+| baram-can-studio `crates/app/assets/fonts/` | BaramCanMono 글꼴 | `crates/app/assets/fonts/` |
+| baram-can-studio `icon.rs` · `dev.rs` | 아이콘을 코드로 그리는 방식 · 캡처 방식 | `icon.rs` · `dev.rs` (그림은 새로) |
+| nu40dk-kit `11_game` `hw/driver/hangul` | 16×16 조합형 한글 · 8×16 영문 글꼴 | `runtime/src/m42_font_data.h` (UTF-8 경로 표만) |
+| lua.org | Lua 5.4.9 | `runtime/lua/src` |

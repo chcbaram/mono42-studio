@@ -1,0 +1,13 @@
+[package]
+name = "mono42-studio"
+description = "MONO42 Studio: make, simulate, push and manage games for the MONO42 handheld"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+mono42-runtime-sys.workspace = true
+eframe = { version = "0.37", features = ["persistence"] }
+png = "0.18"

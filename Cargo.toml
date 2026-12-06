@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/app", "crates/runtime-sys", "crates/mcp", "crates/proto"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Hancheol Cho"]
+rust-version = "1.85"
+
+[workspace.dependencies]
+mono42-runtime-sys = { path = "crates/runtime-sys" }
+# app 이 쓰기 시작하면 추가: mono42-mcp (crates/mcp), mono42-proto (crates/proto)
+
+[profile.release]
+lto = "thin"
+opt-level = 3

@@ -1,0 +1,276 @@
+//! 공유 게임 런타임(`/runtime`, C + Lua 5.4)의 FFI 와 안전한 감싸기 [`Vm`]. 헤더: `runtime/include/m42.h`.
+//!
+//! 런타임은 전역 상태 하나뿐이라, [`Vm::lock`] 이 잠금을 쥔 손잡이를 준다 (여러 스레드 · 테스트가 동시에 못 쓰게).
+
+use std::ffi::{c_char, c_int, CStr};
+use std::sync::{Mutex, MutexGuard};
+
+pub const SCREEN_W: usize = 400;
+pub const SCREEN_H: usize = 300;
+/// 1비트 프레임버퍼 한 줄 바이트 수.
+pub const FB_STRIDE: usize = SCREEN_W / 8;
+pub const FB_BYTES: usize = FB_STRIDE * SCREEN_H;
+/// 기본 Lua 힙 한도 (`M42_HEAP_LIMIT_DEFAULT`).
+pub const HEAP_LIMIT_DEFAULT: usize = 256 * 1024;
+
+pub mod ffi {
+    use std::ffi::{c_char, c_int};
+
+    unsafe extern "C" {
+        pub fn m42_api_version() -> u32;
+        pub fn m42_fb() -> *mut u8;
+        pub fn m42_cls(c: c_int);
+        pub fn m42_pset(x: c_int, y: c_int, c: c_int);
+        pub fn m42_text(x: c_int, y: c_int, s: *const c_char, c: c_int) -> c_int;
+        pub fn m42_btn_set(mask: u8);
+        pub fn m42_log_pop(buf: *mut c_char, size: c_int) -> c_int;
+        pub fn m42_vm_load(src: *const c_char, len: usize, name: *const c_char) -> c_int;
+        pub fn m42_vm_frame() -> c_int;
+        pub fn m42_vm_close();
+        pub fn m42_vm_running() -> c_int;
+        pub fn m42_vm_error() -> *const c_char;
+        pub fn m42_vm_set_heap_limit(bytes: usize);
+        pub fn m42_vm_heap_used() -> usize;
+        pub fn m42_vm_heap_peak() -> usize;
+        pub fn m42_vm_heap_limit() -> usize;
+        pub fn m42_vm_instr() -> u32;
+        pub fn m42_vm_frames() -> u32;
+        pub fn m42_vm_set_fps(fps: c_int);
+    }
+}
+
+/// 런타임 판 (`M42_API_VERSION`).
+pub fn api_version() -> u32 {
+    unsafe { ffi::m42_api_version() }
+}
+
+static LOCK: Mutex<()> = Mutex::new(());
+
+/// 게임 런타임 손잡이. 쥐고 있는 동안 다른 곳은 런타임을 못 쓴다.
+pub struct Vm {
+    _guard: MutexGuard<'static, ()>,
+}
+
+impl Vm {
+    /// 런타임을 잡는다 (다른 곳이 쥐고 있으면 기다린다).
+    pub fn lock() -> Self {
+        Self { _guard: LOCK.lock().unwrap_or_else(|e| e.into_inner()) }
+    }
+
+    /// 게임 스크립트를 불러 `init()` 까지 부른다. 이전 게임 · 스프라이트는 지운다.
+    pub fn load(&mut self, src: &str, name: &str) -> Result<(), String> {
+        let name = std::ffi::CString::new(name.replace('\0', "")).unwrap_or_default();
+        let r = unsafe { ffi::m42_vm_load(src.as_ptr() as *const c_char, src.len(), name.as_ptr()) };
+        if r == 0 {
+            Ok(())
+        } else {
+            Err(self.error())
+        }
+    }
+
+    /// 버튼 상태(비트 k = up down left right a b start select)를 넣고 `update()` · `draw()` 한 번.
+    pub fn frame(&mut self, buttons: u8) -> Result<(), String> {
+        unsafe { ffi::m42_btn_set(buttons) };
+        if !self.running() {
+            return Err(self.error());
+        }
+        if unsafe { ffi::m42_vm_frame() } == 0 {
+            Ok(())
+        } else {
+            Err(self.error())
+        }
+    }
+
+    pub fn close(&mut self) {
+        unsafe { ffi::m42_vm_close() }
+    }
+
+    pub fn running(&self) -> bool {
+        unsafe { ffi::m42_vm_running() != 0 }
+    }
+
+    /// 마지막 오류 (없으면 빈 문자열).
+    pub fn error(&self) -> String {
+        unsafe { CStr::from_ptr(ffi::m42_vm_error()) }.to_string_lossy().into_owned()
+    }
+
+    pub fn set_heap_limit(&mut self, bytes: usize) {
+        unsafe { ffi::m42_vm_set_heap_limit(bytes) }
+    }
+    pub fn heap_used(&self) -> usize {
+        unsafe { ffi::m42_vm_heap_used() }
+    }
+    pub fn heap_peak(&self) -> usize {
+        unsafe { ffi::m42_vm_heap_peak() }
+    }
+    pub fn heap_limit(&self) -> usize {
+        unsafe { ffi::m42_vm_heap_limit() }
+    }
+    /// 마지막 프레임의 Lua 명령 수 (1000 단위).
+    pub fn instr(&self) -> u32 {
+        unsafe { ffi::m42_vm_instr() }
+    }
+    /// 불러온 뒤 지난 프레임 수.
+    pub fn frames(&self) -> u32 {
+        unsafe { ffi::m42_vm_frames() }
+    }
+    pub fn set_fps(&mut self, fps: u32) {
+        unsafe { ffi::m42_vm_set_fps(fps as c_int) }
+    }
+
+    /// 프레임버퍼 (FB_BYTES 바이트, 한 줄 = FB_STRIDE, MSB 가 왼쪽 픽셀, 1 = 검정).
+    pub fn framebuffer(&self) -> &[u8] {
+        unsafe { std::slice::from_raw_parts(ffi::m42_fb(), FB_BYTES) }
+    }
+
+    /// 점 하나 (0 흰색 / 1 검정). 화면 밖은 0.
+    pub fn pixel(&self, x: usize, y: usize) -> u8 {
+        if x >= SCREEN_W || y >= SCREEN_H {
+            return 0;
+        }
+        (self.framebuffer()[y * FB_STRIDE + x / 8] >> (7 - x % 8)) & 1
+    }
+
+    /// 쌓인 기록 줄(log · print · 오류)을 모두 꺼낸다.
+    pub fn drain_log(&mut self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut buf = [0 as c_char; 256];
+        while unsafe { ffi::m42_log_pop(buf.as_mut_ptr(), buf.len() as c_int) } >= 0 {
+            out.push(unsafe { CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned());
+        }
+        out
+    }
+
+    /// 화면에 직접 그리기 (스크립트 없을 때의 안내 화면 등).
+    pub fn cls(&mut self, c: u8) {
+        unsafe { ffi::m42_cls(c as c_int) }
+    }
+    pub fn text(&mut self, x: i32, y: i32, s: &str, c: u8) -> i32 {
+        let s = std::ffi::CString::new(s.replace('\0', "")).unwrap_or_default();
+        unsafe { ffi::m42_text(x, y, s.as_ptr(), c as c_int) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn black(vm: &Vm) -> usize {
+        vm.framebuffer().iter().map(|b| b.count_ones() as usize).sum()
+    }
+
+    #[test]
+    fn api_version_is_1() {
+        assert_eq!(api_version(), 1);
+    }
+
+    #[test]
+    fn draws_from_lua() {
+        let mut vm = Vm::lock();
+        vm.load("function draw() cls(0) pset(0,0) pset(399,299) end", "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        assert_eq!(vm.framebuffer()[0], 0x80);
+        assert_eq!(vm.framebuffer()[FB_BYTES - 1], 0x01);
+        assert_eq!(black(&vm), 2);
+    }
+
+    #[test]
+    fn rect_circle_line() {
+        let mut vm = Vm::lock();
+        vm.load("function draw() cls() rect(10,10,4,3,1,true) end", "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        assert_eq!(black(&vm), 12);
+        vm.load("function draw() cls() rect(10,10,4,3) end", "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        assert_eq!(black(&vm), 10); // 둘레만
+        vm.load("function draw() cls() line(0,0,9,0) circ(100,100,5,1,true) end", "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        assert!(vm.pixel(9, 0) == 1 && vm.pixel(100, 100) == 1 && vm.pixel(100, 106) == 0);
+    }
+
+    #[test]
+    fn hangul_and_ascii_text() {
+        let mut vm = Vm::lock();
+        vm.load("function draw() cls() w = text(0,0,'A한글') end", "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        // 'A' 8 px + 한글 두 자 16 px 씩
+        let ink = |x0: usize, x1: usize| {
+            (0..16).flat_map(|y| (x0..x1).map(move |x| (x, y))).any(|(x, y)| vm.pixel(x, y) == 1)
+        };
+        assert!(ink(0, 8) && ink(8, 24) && ink(24, 40));
+        assert!(!ink(40, 80));
+        let mut vm2 = vm;
+        vm2.load("log(text_width('A한글'))", "t.lua").unwrap();
+        assert_eq!(vm2.drain_log(), vec!["40"]);
+    }
+
+    #[test]
+    fn sprites_flip_and_transparency() {
+        let mut vm = Vm::lock();
+        let src = r##"
+            sprite("p", { "#.", "o#" })
+            function draw() cls(1) spr("p", 0, 0) spr("p", 10, 0, {flip=true}) spr("p", 20, 0, {scale=2}) end
+        "##;
+        vm.load(src, "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        // 바탕이 검정: '.' 투명은 검정 그대로, 'o' 는 흰색
+        assert_eq!((vm.pixel(0, 0), vm.pixel(1, 0), vm.pixel(0, 1), vm.pixel(1, 1)), (1, 1, 0, 1));
+        assert_eq!((vm.pixel(10, 1), vm.pixel(11, 1)), (1, 0)); // 좌우 뒤집힘
+        assert_eq!((vm.pixel(20, 2), vm.pixel(21, 3)), (0, 0)); // 2배: 'o' 가 2x2
+    }
+
+    #[test]
+    fn buttons_btn_and_btnp() {
+        let mut vm = Vm::lock();
+        let src = "function update() log('%s %s', tostring(btn('a')), tostring(btnp('a'))) end";
+        vm.load(src, "t.lua").unwrap();
+        vm.drain_log();
+        vm.frame(1 << 4).unwrap();
+        vm.frame(1 << 4).unwrap();
+        vm.frame(0).unwrap();
+        assert_eq!(vm.drain_log(), vec!["true true", "true false", "false false"]);
+    }
+
+    #[test]
+    fn errors_report_line_and_stop() {
+        let mut vm = Vm::lock();
+        let e = vm.load("function init()\n  nope()\nend", "main.lua").unwrap_err();
+        assert!(e.contains("main.lua:2"), "{e}");
+        assert!(!vm.running());
+        assert!(vm.frame(0).is_err());
+        let e = vm.load("x = = 1", "main.lua").unwrap_err();
+        assert!(e.contains("main.lua:1"), "{e}");
+        // 파일 · OS 라이브러리는 없다
+        let e = vm.load("io.open('x')", "main.lua").unwrap_err();
+        assert!(e.contains("io"), "{e}");
+    }
+
+    #[test]
+    fn endless_loop_is_stopped() {
+        let mut vm = Vm::lock();
+        vm.load("function update() while true do end end", "t.lua").unwrap();
+        let e = vm.frame(0).unwrap_err();
+        assert!(e.contains("frame too long"), "{e}");
+    }
+
+    #[test]
+    fn heap_limit_is_enforced() {
+        let mut vm = Vm::lock();
+        vm.set_heap_limit(128 * 1024);
+        let e = vm.load("t = {} for i = 1, 1e6 do t[i] = i end", "t.lua").unwrap_err();
+        assert!(e.contains("memory"), "{e}");
+        vm.set_heap_limit(HEAP_LIMIT_DEFAULT);
+        vm.load("x = 1", "t.lua").unwrap();
+        assert!(vm.heap_used() > 0 && vm.heap_used() <= HEAP_LIMIT_DEFAULT);
+    }
+
+    #[test]
+    fn rnd_is_repeatable_after_load() {
+        let mut vm = Vm::lock();
+        let src = "log(rnd(1000)) log(rnd(1000))";
+        vm.load(src, "t.lua").unwrap();
+        let a = vm.drain_log();
+        vm.load(src, "t.lua").unwrap();
+        assert_eq!(a, vm.drain_log());
+    }
+}
