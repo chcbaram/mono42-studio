@@ -210,6 +210,7 @@ L.append('')
 L.append('return {')
 L.append('  title = "바람의 펌웨어 수련기",')
 L.append('  tile = 32, scale = 2,          -- 16×16 그림을 2 배, 12×8 칸 방')
+L.append('  walk = 8,                      -- 한 칸에 8 프레임 (약 0.27초, 원본과 비슷하게). 작을수록 빠르다')
 L.append('  hero = { name = "바람", spr = "hero", hp = 20, grow = 3 },   -- 이길 때마다 레벨 업, 최대 HP +3')
 L.append('  faces = { ["바람"] = "p_baram" },')
 r0, sx, sy = S.START

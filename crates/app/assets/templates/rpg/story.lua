@@ -14,6 +14,7 @@
 return {
   title = "{{TITLE}}",
 
+  walk = 6,   -- 이동 속도: 한 칸에 걸리는 프레임 (클수록 느리다)
   hero = { name = "바람", spr = "hero", hp = 20 },
   start = { room = "village", at = "@" },   -- 방 하나를 바로 시험하려면 { room = "cave", x = 3, y = 7 } 처럼 칸 번호로
 

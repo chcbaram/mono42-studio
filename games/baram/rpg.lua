@@ -15,7 +15,7 @@ collectgarbage("incremental", 110)
 local T, SCALE = 20, 2          -- 칸 크기 px · 그림 배율 (story.tile · story.scale 로 바꾼다)
 local TOP = 20                  -- 위 상태 줄 높이 (맵은 그 아래 400×280)
 local VIEW_W, VIEW_H = 400, 300 - TOP
-local STEP = 4                  -- 한 칸 가는 데 걸리는 프레임
+local STEP = 6                  -- 한 칸 가는 데 걸리는 프레임 (story.walk 로 바꾼다. 30 fps 라 6 = 0.2초)
 local FONT = "galmuri11"
 local LH = 16                   -- galmuri11 줄 높이 (메뉴 자리 계산)
 local TX = { font = FONT }      -- 글자 옵션 (프레임마다 새 표를 만들지 않게 한 번만)
@@ -764,6 +764,7 @@ end
 function M.start(story, art)
   S, A = story, art
   T, SCALE = S.tile or T, S.scale or SCALE
+  STEP = math.max(1, S.walk or STEP)
   W = {}
   for k, v in pairs(WORDS) do W[k] = v end
   for k, v in pairs(S.words or {}) do W[k] = v end

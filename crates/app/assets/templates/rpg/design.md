@@ -97,6 +97,7 @@ enemies = { keybug = { name = "키 씹힘 벌레", spr = "keybug", hp = 18, atk 
 ```lua
 title = "…",
 tile = 20, scale = 2,                -- 칸 px · 그림 배율 (16×16 그림이면 tile = 32)
+walk = 6,                            -- 이동 속도: 한 칸에 걸리는 프레임 (30 fps, 기본 6 = 0.2초). 클수록 느리다
 hero  = { name = "바람", spr = "hero", hp = 20, grow = 3 },   -- grow: 이길 때마다 레벨 업, 최대 HP +grow
 faces = { ["바람"] = "p_baram" },   -- 이 이름이 말하면 대화창에 초상화
 run_chance = 70,                     -- 도망 성공 % (기본 70)
