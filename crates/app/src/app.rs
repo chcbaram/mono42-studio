@@ -80,6 +80,8 @@ pub struct App {
     /// 키보드로 누른 버튼 · 본체를 마우스로 누른 버튼.
     keys: Buttons,
     mouse: Buttons,
+    /// 마우스로 LCD 화면을 누르고 있는 자리 (화면 픽셀) = 터치.
+    touch: Option<(i32, i32)>,
     show_left: bool,
     show_right: bool,
     show_console: bool,
@@ -149,6 +151,7 @@ impl App {
             audio: crate::audio::Audio::new(),
             keys: Buttons::default(),
             mouse: Buttons::default(),
+            touch: None,
             show_left: true,
             show_right: true,
             show_console: true,
@@ -624,6 +627,31 @@ impl App {
         }
     }
 
+    /// File > Save copy as: 새 폴더 이름을 받아 지금 파일을 복사하고 그 폴더를 연다.
+    fn copy_dialog(&mut self, ctx: &egui::Context) {
+        let Some(dir) = rfd::FileDialog::new()
+            .set_directory(&self.projects_root)
+            .set_file_name(&self.project.cart.id)
+            .set_title("Save copy as (new folder)")
+            .save_file()
+        else {
+            return;
+        };
+        self.save_current();
+        let pending = self.sim.flush_save();
+        self.write_save(pending);
+        match self.project.copy_to(&dir) {
+            Ok(p) => {
+                if let Some(parent) = dir.parent() {
+                    self.projects_root = parent.to_path_buf();
+                }
+                self.set_project(p, ctx);
+                self.sim.note(format!("{} 에 복사해 열었다", dir.display()), false);
+            }
+            Err(e) => self.sim.note(format!("복사 실패: {e}"), true),
+        }
+    }
+
     fn new_dialog(&mut self) {
         let templates = project::all_templates();
         // 기본: 지금 프로젝트의 틀 (같은 흐름으로 하나 더), 없으면 첫 번째
@@ -847,9 +875,10 @@ impl App {
                 let before = self.sim.pushed;
                 let mut ran = 0;
                 while ran < n && self.sim.error.is_none() {
-                    self.sim.frame(crate::cli::held(&press, ran));
+                    press.step(&mut self.sim, ran);
                     ran += 1;
                 }
+                self.sim.set_touch(self.touch); // 다시 창의 마우스로
                 let new = (self.sim.pushed - before) as usize;
                 let lines: Vec<&str> =
                     self.sim.log.iter().skip(self.sim.log.len().saturating_sub(new)).map(|l| l.text.as_str()).collect();
@@ -1139,6 +1168,36 @@ impl App {
                 if ui.button(m.item("Save                ⌘S")).clicked() {
                     self.save_and_run(ui.ctx());
                 }
+                if ui
+                    .button(m.item("Save copy as…"))
+                    .on_hover_text("지금 프로젝트를 새 폴더로 복사해 연다 (예제를 고쳐 남길 때)")
+                    .clicked()
+                {
+                    self.copy_dialog(ui.ctx());
+                }
+                theme::menu_sep(ui);
+                m.sub(ui, "Examples", false, |ui, m| {
+                    // 누르면 메모리 프로젝트로 바로 연다 (폴더 없음 — 남기려면 Save copy as)
+                    let mut open = None;
+                    for t in project::examples() {
+                        if ui.button(m.item(&t.info.title)).on_hover_text(&t.info.description).clicked() {
+                            open = Some(Project::example(&t));
+                        }
+                    }
+                    theme::menu_sep(ui);
+                    for t in project::builtin_templates() {
+                        let label = format!("{}  (template)", t.info.title);
+                        if ui.button(m.item(&label)).on_hover_text(&t.info.description).clicked() {
+                            open = Some(Project::scratch(&t));
+                        }
+                    }
+                    if let Some(p) = open {
+                        let title = p.cart.title.clone();
+                        self.set_project(p, ui.ctx());
+                        self.sim.note(format!("예제 {title} (메모리) — 남기려면 File > Save copy as"), false);
+                        ui.close();
+                    }
+                });
                 theme::menu_sep(ui);
                 if ui.button(m.item("Save as template…")).clicked() {
                     self.template_dialog();
@@ -1442,15 +1501,17 @@ impl App {
             ui.vertical_centered(|ui| {
                 if frame {
                     let px = fit(shell::BODY_W).max(ppp.ceil()) / ppp;
-                    self.mouse = shell::show(ui, t, px, self.keys, egui::Vec2::ZERO);
+                    (self.mouse, self.touch) = shell::show(ui, t, px, self.keys, egui::Vec2::ZERO);
                 } else {
                     self.mouse = Buttons::default();
                     let px = fit(rt::SCREEN_W as f32).max(ppp.ceil()) / ppp;
                     let size = egui::vec2(rt::SCREEN_W as f32, rt::SCREEN_H as f32) * px;
-                    let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    let (r, resp) = ui.allocate_exact_size(size, egui::Sense::drag());
                     let r = egui::Rect::from_min_size(shell::snap(ui, r.min), size);
                     let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
                     ui.painter().image(t, r, uv, Color32::WHITE);
+                    self.touch = shell::touch_at(ui, &resp, r, px);
+                    shell::touch_cursor(ui, &resp, r);
                 }
             });
         }
@@ -1470,6 +1531,12 @@ impl App {
             ui.end_row();
             theme::field(ui, "api");
             ui.label(format!("v{}", rt::api_version()));
+            ui.end_row();
+            theme::field(ui, "touch");
+            ui.label(match self.touch {
+                Some((x, y)) => theme::text(ui, format!("{x}, {y}"), Tone::Info),
+                None => theme::text(ui, "--", Tone::Dim),
+            });
             ui.end_row();
             theme::field(ui, "buttons");
             let held = self.keys | self.mouse;
@@ -1745,6 +1812,7 @@ impl eframe::App for App {
             self.sim.paused = !self.sim.paused;
         }
         self.keys = shell::keyboard(ctx) | self.shot.as_ref().map_or(Buttons::default(), |s| s.hold);
+        self.sim.set_touch(self.touch);
         if f10 {
             self.sim.paused = true;
             self.sim.frame(self.keys | self.mouse);
@@ -1799,7 +1867,10 @@ impl eframe::App for App {
                 .default_size(min_w)
                 .min_size(min_w)
                 .frame(frame)
-                .show(ui, |ui| self.right_panel(ui));
+                .show(ui, |ui| {
+                    // 시뮬레이터를 크게 하면 STATS 가 패널 아래로 넘친다
+                    egui::ScrollArea::vertical().id_salt("right").auto_shrink([false, false]).show(ui, |ui| self.right_panel(ui));
+                });
         }
         egui::CentralPanel::default().frame(central).show(ui, |ui| self.center(ui));
 

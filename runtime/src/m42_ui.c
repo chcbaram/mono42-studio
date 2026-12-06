@@ -47,6 +47,7 @@ static struct
   int  menu;
   int  items, nitems, sel, top, cancel;
   int  mx, my;              /* -1 = 저절로 */
+  int  hx, hy, hw, hlh;     /* 마지막으로 그린 메뉴 칸 (터치로 고르기). hw = 0 이면 아직 안 그림 */
   /* 결과 · 기다리기 */
   int  done;                /* 닫힐 때 부를 함수 ref */
   int  wait;                /* ui.wait 남은 프레임 */
@@ -186,6 +187,7 @@ static void draw_menu(lua_State *l)
     }
   }
   box(x, y, w, h);
+  ui.hx = x, ui.hy = y + PAD, ui.hw = w, ui.hlh = lh;
   for (int i = ui.top; i < ui.top + vis; i++)
   {
     int ry = y + PAD + (i - ui.top) * lh;
@@ -338,12 +340,20 @@ int m42_ui_frame(lua_State *l)
   {
     if (m42_btnp(M42_BTN_UP)) ui.sel = (ui.sel + ui.nitems - 1) % ui.nitems;
     if (m42_btnp(M42_BTN_DOWN)) ui.sel = (ui.sel + 1) % ui.nitems;
-    if (m42_btnp(M42_BTN_A)) r = finish_menu(l, ui.sel + 1);
+    int tx, ty, row = -1;
+    /* 터치: 보이는 항목을 톡 = 그것을 고름 */
+    if (ui.hw && m42_touchp(&tx, &ty) && tx >= ui.hx && tx < ui.hx + ui.hw && ty >= ui.hy)
+    {
+      int i = ui.top + (ty - ui.hy) / ui.hlh;
+      if (i < ui.nitems && (ty - ui.hy) / ui.hlh < (M42_SCREEN_H - 16 - 2 * PAD) / ui.hlh) row = i;
+    }
+    if (row >= 0) r = finish_menu(l, (ui.sel = row) + 1);
+    else if (m42_btnp(M42_BTN_A)) r = finish_menu(l, ui.sel + 1);
     else if (ui.cancel && m42_btnp(M42_BTN_B)) r = finish_menu(l, 0);
   }
   else if (ui.dlg)
   {
-    if (m42_btnp(M42_BTN_A))
+    if (m42_btnp(M42_BTN_A) || m42_touchp(NULL, NULL)) /* 화면 어디든 톡 = A */
     {
       if (ui.page < ui.npages)
       {
@@ -458,6 +468,7 @@ static void open_menu(lua_State *l, int items, int opt)
   ui.top    = 0;
   ui.cancel = 1;
   ui.mx = ui.my = -1;
+  ui.hw = 0;
   if (lua_istable(l, opt))
   {
     if (lua_getfield(l, opt, "index") != LUA_TNIL)

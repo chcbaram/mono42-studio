@@ -12,6 +12,7 @@
  *   font([name]) -> 이전 이름   font_height() -> 줄 높이
  *   sprite(name, {"..##..", ...} 또는 [[ 줄들 ]]) -> w, h   spr(name,x,y,[{flip=bool, flipy=bool, scale=n}])
  *   btn(k)  btnp(k)        k = "up" "down" "left" "right" "a" "b" "start" "select" (또는 0..7)
+ *   touch() touchp() touchr() -> x, y (닿아 있음 · 막 닿음 · 막 뗌) 아니면 nil
  *   time()  frame()  rnd([n])  log(fmt, ...)  print(...)
  *   require(name) -> 모듈 값  ("story" → story.lua, "data.items" → data/items.lua. 호스트 m42_vm_set_reader 가 읽음)
  *   save.set(k, v)  save.get(k, [기본값])  save.keys()  save.clear()   (m42_save.c, 파일 M42_SAVE_FILE)
@@ -299,6 +300,17 @@ static int l_spr(lua_State *l)
 
 static int l_btn(lua_State *l)  { lua_pushboolean(l, m42_btn(check_btn(l, 1))); return 1; }
 static int l_btnp(lua_State *l) { lua_pushboolean(l, m42_btnp(check_btn(l, 1))); return 1; }
+static int push_touch(lua_State *l, int (*f)(int *, int *))
+{
+  int x, y;
+  if (!f(&x, &y)) { lua_pushnil(l); return 1; }
+  lua_pushinteger(l, x);
+  lua_pushinteger(l, y);
+  return 2;
+}
+static int l_touch(lua_State *l)  { return push_touch(l, m42_touch); }
+static int l_touchp(lua_State *l) { return push_touch(l, m42_touchp); }
+static int l_touchr(lua_State *l) { return push_touch(l, m42_touchr); }
 static int l_time(lua_State *l) { lua_pushnumber(l, (lua_Number)frames / (lua_Number)fps); return 1; }
 static int l_frame(lua_State *l) { lua_pushinteger(l, frames); return 1; }
 
@@ -421,6 +433,7 @@ static const luaL_Reg api[] = {
   { "cls", l_cls },       { "pset", l_pset },   { "pget", l_pget },   { "line", l_line },
   { "rect", l_rect },     { "circ", l_circ },   { "text", l_text },   { "text_width", l_text_width },
   { "sprite", l_sprite }, { "spr", l_spr },     { "btn", l_btn },     { "btnp", l_btnp },
+  { "touch", l_touch }, { "touchp", l_touchp }, { "touchr", l_touchr },
   { "time", l_time },     { "frame", l_frame }, { "rnd", l_rnd },     { "log", l_logf },
   { "print", l_print },   { "gray", l_gray },   { "font", l_font },   { "font_height", l_font_height },
   { "require", l_require },

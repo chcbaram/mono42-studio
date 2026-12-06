@@ -35,7 +35,7 @@ MCP 가 없으면 같은 일을 명령으로 (그림은 PNG 파일을 열어 본
 | 옵션 | 뜻 |
 |---|---|
 | `--frames N` | N 프레임 돌린다 (30 fps, 기본 120) |
-| `--press SPEC` | 누를 버튼. `프레임:버튼` 또는 `시작-끝:버튼`, 쉼표로 여럿, `+` 로 동시에 (예: `0-30:right+a,45:start`). 버튼: up down left right a b start select |
+| `--press SPEC` | 누를 버튼. `프레임:버튼` 또는 `시작-끝:버튼`, 쉼표로 여럿, `+` 로 동시에 (예: `0-30:right+a,45:start`). 버튼: up down left right a b start select. 터치: `@XxY` (예: `60-62:@120x80`) |
 | `--png FILE` | 마지막 화면을 PNG 로 (기본 2배). `--scale N` |
 | `--wav FILE` | 난 소리를 WAV 로 (16 kHz 모노). 소리가 났으면 출력에 `-- sound: …` 줄 |
 
@@ -67,6 +67,7 @@ MCP 가 없으면 같은 일을 명령으로 (그림은 PNG 파일을 열어 본
 | `sprite(name, rows)` → w, h | 스프라이트 정의. `rows` = 같은 길이 문자열 목록, 또는 줄바꿈으로 나눈 글 하나 (`[[` … `]]`, 줄 앞뒤 빈칸 · 빈 줄은 무시). `#` 검정, `o` 흰색, `:` 회색 25%, `+` 50%, `%` 75%, `.` 투명. 최대 128×128, 128개 |
 | `spr(name, x, y, [{flip=, flipy=, scale=}])` | 스프라이트 그리기 (좌우 · 상하 뒤집기, 정수 배) |
 | `btn(k)` / `btnp(k)` | 누르고 있음 / 이번 프레임에 막 눌림. `k` = `"up" "down" "left" "right" "a" "b" "start" "select"` |
+| `touch()` / `touchp()` / `touchr()` → x, y | LCD 터치 (한 점, 화면 픽셀): 닿아 있음 / 이번 프레임에 막 닿음 (톡) / 막 뗌 (마지막 자리). 아니면 `nil` — `local x, y = touchp() if x then … end`. 시뮬레이터에서는 화면을 마우스로 누른다. 대화창은 화면 어디든 톡 = A, 메뉴는 항목을 톡 = 고름 (런타임이 해 준다) |
 | `time()` / `frame()` | 불러온 뒤 지난 초 / 프레임 수 |
 | `rnd([n])` | `n` 이 있으면 0 ~ n-1 정수, 없으면 0 ≤ x < 1 |
 | `log(fmt, ...)` / `print(...)` | Studio 콘솔 · 시험 명령 출력에 기록. `log` 는 인자가 둘 이상이면 `string.format` |

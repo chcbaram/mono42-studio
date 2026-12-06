@@ -35,6 +35,7 @@ pub mod ffi {
         pub fn m42_text(x: c_int, y: c_int, s: *const c_char, c: c_int) -> c_int;
         pub fn m42_font_add(name: *const c_char, data: *const u8, len: usize) -> c_int;
         pub fn m42_btn_set(mask: u8);
+        pub fn m42_touch_set(down: c_int, x: c_int, y: c_int);
         pub fn m42_log_pop(buf: *mut c_char, size: c_int) -> c_int;
         pub fn m42_vm_load(src: *const c_char, len: usize, name: *const c_char) -> c_int;
         pub fn m42_vm_frame() -> c_int;
@@ -188,6 +189,8 @@ fn register_builtin_fonts() {
 /// 게임 런타임 손잡이. 쥐고 있는 동안 다른 곳은 런타임을 못 쓴다.
 pub struct Vm {
     _guard: MutexGuard<'static, ()>,
+    /// 다음 프레임에 넣을 터치 자리 (화면 픽셀). [`Vm::set_touch`]
+    touch: Option<(i32, i32)>,
 }
 
 impl Vm {
@@ -195,7 +198,7 @@ impl Vm {
     pub fn lock() -> Self {
         let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         register_builtin_fonts();
-        Self { _guard: guard }
+        Self { _guard: guard, touch: None }
     }
 
     /// 게임 스크립트를 불러 `init()` 까지 부른다. 이전 게임 · 스프라이트는 지운다.
@@ -245,9 +248,18 @@ impl Vm {
         unsafe { ffi::m42_vm_save_flush() };
     }
 
+    /// 터치 자리 (화면 픽셀, 안 닿았으면 None). 바꿀 때까지 프레임마다 그대로 넣는다.
+    pub fn set_touch(&mut self, t: Option<(i32, i32)>) {
+        self.touch = t;
+    }
+
     /// 버튼 상태(비트 k = up down left right a b start select)를 넣고 `update()` · `draw()` 한 번.
     pub fn frame(&mut self, buttons: u8) -> Result<(), String> {
-        unsafe { ffi::m42_btn_set(buttons) };
+        let (down, x, y) = self.touch.map_or((0, 0, 0), |(x, y)| (1, x, y));
+        unsafe {
+            ffi::m42_btn_set(buttons);
+            ffi::m42_touch_set(down, x, y);
+        }
         if !self.running() {
             return Err(self.error());
         }
@@ -839,6 +851,68 @@ mod tests {
         vm.load("log(snd.busy('voice'))", "t.lua").unwrap();
         assert_eq!(vm.drain_log(), vec!["false"]);
         vm.set_files(BTreeMap::new());
+    }
+
+    #[test]
+    fn touch_api_and_ui() {
+        let mut vm = Vm::lock();
+        vm.set_save(None);
+        vm.load(
+            r#"
+            local function s(x, y) return x and (x .. "," .. y) or "-" end
+            function update() log("%s %s %s", s(touch()), s(touchp()), s(touchr())) end
+            "#,
+            "main.lua",
+        )
+        .unwrap();
+        for t in [None, Some((10, 20)), Some((15, 25)), None, Some((-5, 999))] {
+            vm.set_touch(t);
+            vm.frame(0).unwrap();
+        }
+        assert_eq!(
+            vm.drain_log(),
+            vec!["- - -", "10,20 10,20 -", "15,25 - -", "- - 15,25", "0,299 0,299 -"],
+            "held · just touched · just released (last spot) · clamped to the screen"
+        );
+
+        // 대화창: 화면 어디든 톡 = A. 메뉴: 항목을 톡 = 그것을 고름 (그린 뒤부터)
+        vm.load(
+            r#"
+            ui.run(function()
+              ui.dialog(nil, {"one", "two"})
+              log("dialog closed")
+              log("menu %s", tostring(ui.menu({"a", "b", "c"}, { x = 10, y = 10 })))
+              log("lh %d", font_height())
+            end)
+            "#,
+            "main.lua",
+        )
+        .unwrap();
+        for t in [None, Some((200, 100)), None, Some((5, 5)), None] {
+            vm.set_touch(t);
+            vm.frame(0).unwrap();
+        }
+        assert_eq!(vm.drain_log(), vec!["dialog closed"], "two taps close two pages");
+        vm.set_touch(Some((1, 1))); // 메뉴 밖: 아무 일 없음
+        vm.frame(0).unwrap();
+        vm.set_touch(None);
+        vm.frame(0).unwrap();
+        assert!(vm.drain_log().is_empty());
+        vm.load("log('%d', font_height())", "t.lua").unwrap();
+        let lh: i32 = vm.drain_log()[0].parse().unwrap();
+        vm.load(
+            r#"ui.run(function() log("menu %s", tostring(ui.menu({"a", "b", "c"}, { x = 10, y = 10 }))) end)"#,
+            "main.lua",
+        )
+        .unwrap();
+        vm.set_touch(Some((30, 10 + 8 + lh + 2))); // 아직 안 그렸다: 무시
+        vm.frame(0).unwrap();
+        vm.set_touch(None);
+        vm.frame(0).unwrap();
+        vm.set_touch(Some((30, 10 + 8 + lh + 2))); // 둘째 줄
+        vm.frame(0).unwrap();
+        assert_eq!(vm.drain_log(), vec!["menu 2"]);
+        vm.set_touch(None);
     }
 
     #[test]

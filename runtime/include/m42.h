@@ -122,6 +122,14 @@ void m42_btn_set(uint8_t mask);
 int  m42_btn(int k);   /* 누르고 있음 */
 int  m42_btnp(int k);  /* 이번 프레임에 막 눌림 */
 
+/* ── 터치 (m42_btn.c) ──────────────────────────────────────
+ * LCD 터치 한 점. 자리는 화면 픽셀 (0..M42_SCREEN_W-1, 0..M42_SCREEN_H-1 로 자름).
+ * 프레임마다 한 번 (m42_btn_set 과 함께, m42_vm_frame 앞에). 안 닿았으면 down = 0. */
+void m42_touch_set(int down, int x, int y);
+int  m42_touch(int *x, int *y);   /* 닿아 있으면 1 + 자리 */
+int  m42_touchp(int *x, int *y);  /* 이번 프레임에 막 닿음 */
+int  m42_touchr(int *x, int *y);  /* 이번 프레임에 막 뗌 (자리 = 마지막으로 닿은 곳) */
+
 /* ── 난수 (m42_btn.c) ──────────────────────────────────────
  * 기기 · 시뮬레이터에서 같은 순서가 나오게 자체 xorshift32. 게임을 불러올 때 같은 씨앗으로 다시 시작한다
  * (입력 기록 재생 · 자동 시험이 같은 결과를 내도록). */

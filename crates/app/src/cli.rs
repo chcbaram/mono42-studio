@@ -50,9 +50,16 @@ pub fn new_cmd(args: &[String]) -> Result<String, String> {
     Ok(format!("created {} from '{}': {}", dir.display(), t.info.name, p.list().join(" ")))
 }
 
-/// `0-30:right+a,45:start` → (시작, 끝, 버튼). 끝 포함.
-pub fn parse_press(spec: &str) -> Result<Vec<(u32, u32, Buttons)>, String> {
-    let mut out = Vec::new();
+/// 입력 기록: 버튼 (시작, 끝, 버튼) · 터치 (시작, 끝, x, y). 끝 포함.
+#[derive(Debug, Default, Clone)]
+pub struct Press {
+    pub keys: Vec<(u32, u32, Buttons)>,
+    pub touch: Vec<(u32, u32, i32, i32)>,
+}
+
+/// `0-30:right+a,45:start,60-62:@120x80` → [`Press`]. `@XxY` = 그 프레임들 동안 화면 (X, Y) 를 터치.
+pub fn parse_press(spec: &str) -> Result<Press, String> {
+    let mut out = Press::default();
     for part in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         let (range, btns) = part.split_once(':').ok_or_else(|| format!("bad press '{part}' (FRAME:BUTTON)"))?;
         let num = |s: &str| s.trim().parse::<u32>().map_err(|_| format!("bad frame '{s}' in '{part}'"));
@@ -62,19 +69,42 @@ pub fn parse_press(spec: &str) -> Result<Vec<(u32, u32, Buttons)>, String> {
         };
         let mut mask = Buttons::default();
         for n in btns.split('+').map(str::trim) {
+            if let Some(xy) = n.strip_prefix('@') {
+                let bad = || format!("bad touch '{n}' in '{part}' (like @120x80)");
+                let (x, y) = xy.split_once(['x', 'X']).ok_or_else(bad)?;
+                let (x, y) = (x.trim().parse().map_err(|_| bad())?, y.trim().parse().map_err(|_| bad())?);
+                out.touch.push((a, b, x, y));
+                continue;
+            }
             let i = shell::BTN_NAMES
                 .iter()
                 .position(|x| x.eq_ignore_ascii_case(n))
                 .ok_or_else(|| format!("bad button '{n}' in '{part}' ({})", shell::BTN_NAMES.join(" ")))?;
             mask.set(shell::BTN_ALL[i], true);
         }
-        out.push((a, b, mask));
+        if mask != Buttons::default() {
+            out.keys.push((a, b, mask));
+        }
     }
     Ok(out)
 }
 
-pub fn held(press: &[(u32, u32, Buttons)], f: u32) -> Buttons {
-    press.iter().filter(|(a, b, _)| (*a..=*b).contains(&f)).fold(Buttons::default(), |m, (_, _, b)| m | *b)
+impl Press {
+    /// 프레임 `f` 에 누르고 있는 버튼.
+    pub fn held(&self, f: u32) -> Buttons {
+        self.keys.iter().filter(|(a, b, _)| (*a..=*b).contains(&f)).fold(Buttons::default(), |m, (_, _, b)| m | *b)
+    }
+
+    /// 프레임 `f` 의 터치 자리 (여럿이면 나중 것).
+    pub fn touch_at(&self, f: u32) -> Option<(i32, i32)> {
+        self.touch.iter().rev().find(|(a, b, _, _)| (*a..=*b).contains(&f)).map(|&(_, _, x, y)| (x, y))
+    }
+
+    /// 프레임 `f` 의 입력을 넣고 한 프레임.
+    pub fn step(&self, sim: &mut Sim, f: u32) {
+        sim.set_touch(self.touch_at(f));
+        sim.frame(self.held(f));
+    }
 }
 
 /// 프로젝트를 Sim 에 불러온다 (require 용 파일 묶음 + 첫 파일). 앱과 `run` 이 같이 쓴다.
@@ -178,7 +208,7 @@ pub const OPS_BUDGET: u32 = 150_000;
 pub fn run_project(
     p: &Project,
     frames: u32,
-    press: &[(u32, u32, Buttons)],
+    press: &Press,
     shots: &[u32],
     shot_last: bool,
 ) -> RunReport {
@@ -189,7 +219,7 @@ pub fn run_project(
     let mut ops_max = sim.vm().instr();
     let mut audio = Vec::new();
     while ran < frames && sim.error.is_none() {
-        sim.frame(held(press, ran));
+        press.step(&mut sim, ran);
         audio.extend(sim.take_audio(usize::MAX));
         ops_max = ops_max.max(sim.vm().instr());
         if shots.contains(&ran) && sim.error.is_none() {
@@ -306,11 +336,15 @@ mod tests {
     #[test]
     fn press_spec() {
         let p = parse_press("0-2:right+a, 5:start").unwrap();
-        assert_eq!(p.len(), 2);
-        assert!(held(&p, 1).get(shell::Btn::Right) && held(&p, 1).get(shell::Btn::A));
-        assert!(!held(&p, 3).get(shell::Btn::Right));
-        assert!(held(&p, 5).get(shell::Btn::Start));
+        assert_eq!(p.keys.len(), 2);
+        assert!(p.held(1).get(shell::Btn::Right) && p.held(1).get(shell::Btn::A));
+        assert!(!p.held(3).get(shell::Btn::Right));
+        assert!(p.held(5).get(shell::Btn::Start));
         assert!(parse_press("x:right").is_err() && parse_press("1:jump").is_err());
+        let t = parse_press("3-4:@120x80, 4:a+@7X9").unwrap();
+        assert_eq!((t.touch_at(2), t.touch_at(3), t.touch_at(4)), (None, Some((120, 80)), Some((7, 9))));
+        assert!(t.held(4).get(shell::Btn::A));
+        assert!(parse_press("1:@12").is_err() && parse_press("1:@ax3").is_err());
     }
 
     /// 틀마다: 만들고 → 창 없이 돌려서 오류가 없다 (모으기는 대화를 넘기고 움직여 본다).

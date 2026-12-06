@@ -55,7 +55,7 @@ impl Handler for Tools {
                     "properties": {
                         "project": project_prop(),
                         "frames": { "type": "integer", "description": "돌릴 프레임 수 (30 fps, 기본 120, 최대 3600)" },
-                        "press": { "type": "string", "description": "버튼 입력. '프레임:버튼' 또는 '시작-끝:버튼'(끝 포함), 쉼표로 여럿, '+' 로 동시에. 프레임은 0부터. 예: '0-40:right,60:a,90-100:left+b'. 버튼: up down left right a b start select" },
+                        "press": { "type": "string", "description": "버튼 입력. '프레임:버튼' 또는 '시작-끝:버튼'(끝 포함), 쉼표로 여럿, '+' 로 동시에. 프레임은 0부터. 예: '0-40:right,60:a,90-100:left+b'. 버튼: up down left right a b start select. 터치는 '@X x Y' (화면 픽셀, 띄어 쓰지 않음): '30-32:@120x80'" },
                         "shots": { "type": "array", "items": { "type": "integer" }, "description": "화면을 찍을 프레임 번호들 (최대 4). 생략하면 마지막 프레임만" },
                         "scale": { "type": "integer", "description": "그림 배율 1~3 (기본 2)" }
                     }
@@ -92,7 +92,7 @@ impl Handler for Tools {
                 input_schema: json!({
                     "type": "object",
                     "properties": {
-                        "press": { "type": "string", "description": "예: '0-20:right,30:a'" },
+                        "press": { "type": "string", "description": "예: '0-20:right,30:a,40:@120x80' (@ = 터치)" },
                         "frames": { "type": "integer", "description": "몇 프레임 (기본 30, 최대 900)" },
                         "scale": { "type": "integer", "description": "그림 배율 1~3 (기본 2)" }
                     }
@@ -269,7 +269,7 @@ fn sim_run(args: &Value) -> Result<ToolResult, String> {
     Ok(out)
 }
 
-fn run_project(p: &Project, frames: u32, press: &[(u32, u32, Buttons)], shots: &[u32]) -> RunReport {
+fn run_project(p: &Project, frames: u32, press: &cli::Press, shots: &[u32]) -> RunReport {
     cli::run_project(p, frames, press, shots, shots.is_empty())
 }
 
@@ -347,7 +347,7 @@ fn sim_explore(args: &Value) -> Result<ToolResult, String> {
     let mut limit = 0;
     for run in 0..runs {
         let press = random_press(&mut rng, frames);
-        let r = run_project(&p, frames, &press, &[]);
+        let r = run_project(&p, frames, &cli::Press { keys: press.clone(), touch: Vec::new() }, &[]);
         heap = heap.max(r.heap_peak);
         ops = ops.max(r.ops_max);
         limit = r.heap_limit;

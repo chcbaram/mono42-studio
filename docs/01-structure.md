@@ -46,7 +46,9 @@ mono42-studio/
 │  ├─ gen-fonts.sh         Galmuri 원본을 받아(체크섬 확인) runtime/fonts/*.m42f 를 다시 만듦
 │  └─ port-baram.py        「바람의 펌웨어 수련기」(nu40dk-kit) story.py · 그림 → games/baram/*.lua (한 번 옮길 때 쓴 것)
 ├─ games/
-│  └─ baram/               「바람의 펌웨어 수련기」 RPG 킷 판 (게임 폴더 — Studio 에서 열면 플레이, 10 문서)
+│  ├─ baram/               「바람의 펌웨어 수련기」 RPG 킷 판 (게임 폴더 — Studio 에서 열면 플레이, 10 문서)
+│  └─ bugtap/              버그 잡기 — 터치 API 예제 (02 문서 "터치")
+│                          둘 다 앱에 넣어 File > Examples 로 바로 연다 (project.rs EXAMPLES)
 └─ docs/                  문서 (목차 README.md), images/ 는 블록도 SVG
 ```
 

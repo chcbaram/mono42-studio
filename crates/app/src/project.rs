@@ -95,6 +95,45 @@ const BUILTIN: &[Builtin] = &[
 
 const CLAUDE_TEMPLATE: &str = include_str!("../assets/project/CLAUDE.md");
 
+/// 예제 (File > Examples): 저장소 `games/` 의 게임을 파일 그대로 넣어 둔 것. 메모리 프로젝트로 바로 연다.
+macro_rules! example {
+    ($name:literal, $desc:literal, [$($file:literal),*]) => {
+        (
+            $name,
+            $desc,
+            &[$(($file, include_bytes!(concat!("../../../games/", $name, "/", $file)) as &[u8])),*]
+                as &[(&str, &[u8])],
+        )
+    };
+}
+
+/// (이름, 설명, [(파일, 내용)]). 제목은 cart.json 에서.
+type Example = (&'static str, &'static str, &'static [(&'static str, &'static [u8])]);
+
+const EXAMPLES: &[Example] = &[
+    example!(
+        "baram",
+        "RPG 킷으로 옮긴 「바람의 펌웨어 수련기」 전체 (방 13 · 스승 7 · 버그 14). 대사 음성은 빠져 있다",
+        ["cart.json", "main.lua", "rpg.lua", "story.lua", "art.lua", "design.md"]
+    ),
+    example!("bugtap", "터치 API 예제 — 구멍에서 나오는 버그를 톡 눌러 잡는다", ["cart.json", "main.lua", "design.md"]),
+];
+
+pub fn examples() -> Vec<Template> {
+    EXAMPLES
+        .iter()
+        .map(|(name, desc, files)| {
+            let cart = files.iter().find(|(p, _)| *p == CART).expect("example cart.json");
+            let cart: Cart = serde_json::from_slice(cart.1).expect("example cart.json");
+            Template {
+                info: TemplateInfo { name: name.to_string(), title: cart.title, description: desc.to_string() },
+                dir: None,
+                files: files.iter().map(|(p, d)| (p.to_string(), d.to_vec())).collect(),
+            }
+        })
+        .collect()
+}
+
 pub fn builtin_templates() -> Vec<Template> {
     BUILTIN
         .iter()
@@ -270,6 +309,35 @@ impl Project {
         let mem = instantiate(t, "example", "예시").expect("built-in template");
         let cart = serde_json::from_slice(&mem[CART]).expect("cart");
         Self { dir: None, cart, mem }
+    }
+
+    /// 예제를 그대로 (cart.json 의 제목 · 틀 유지) 메모리 프로젝트로.
+    pub fn example(t: &Template) -> Self {
+        let mut mem: BTreeMap<String, Vec<u8>> = t.files.iter().cloned().collect();
+        let cart: Cart = serde_json::from_slice(&mem[CART]).expect("example cart.json");
+        mem.insert(CLAUDE_MD.into(), claude_md(&cart).into_bytes());
+        mem.insert(MCP_JSON.into(), mcp_json());
+        Self { dir: None, cart, mem }
+    }
+
+    /// 지금 파일을 새 폴더 `dir` 로 복사하고 그 폴더를 연다 (메모리 예제를 고쳐 남길 때).
+    /// 폴더가 있고 비어 있지 않으면 실패. 플레이 기록 (save.m42) 은 빼고 새 게임으로.
+    pub fn copy_to(&self, dir: &Path) -> Result<Self, String> {
+        if dir.exists() && std::fs::read_dir(dir).map_err(|e| e.to_string())?.next().is_some() {
+            return Err(format!("{} 이 비어 있지 않습니다", dir.display()));
+        }
+        for rel in self.list() {
+            if rel == mono42_runtime_sys::SAVE_FILE {
+                continue;
+            }
+            let Some(data) = self.read(&rel) else { continue };
+            let p = dir.join(&rel);
+            if let Some(parent) = p.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+            }
+            std::fs::write(&p, data).map_err(|e| format!("{}: {e}", p.display()))?;
+        }
+        Self::open(dir)
     }
 
     /// 틀에서 새 폴더를 만든다. 폴더가 있고 비어 있지 않으면 실패.
@@ -514,5 +582,26 @@ mod tests {
                 assert!(CLAUDE_TEMPLATE.contains(&format!("`{prefix}{n}(")), "CLAUDE.md 에 `{prefix}{n}(` 가 없다");
             }
         }
+    }
+
+    #[test]
+    fn examples_open_run_and_copy() {
+        let ex = examples();
+        assert!(ex.iter().any(|t| t.info.name == "baram") && ex.iter().any(|t| t.info.name == "bugtap"));
+        for t in &ex {
+            let p = Project::example(t);
+            assert_eq!(p.cart.id, t.info.name, "cart.json 그대로 (제목 · 틀 유지)");
+            assert!(p.list().contains(&CLAUDE_MD.to_string()));
+            // 제목에서 A 로 시작해 조금 돌려도 오류가 없다
+            let press = crate::cli::parse_press("5:a,20:a,30-60:down,70:@200x150").unwrap();
+            let r = crate::cli::run_project(&p, 90, &press, &[], false);
+            assert!(r.error.is_none(), "{}: {:?}", t.info.name, r.error);
+        }
+        let d = tmp("copy");
+        let p = Project::example(&ex[1]).copy_to(&d).unwrap();
+        assert_eq!(p.dir.as_deref(), Some(d.as_path()));
+        assert_eq!(p.read_string("main.lua"), Project::example(&ex[1]).read_string("main.lua"));
+        assert!(Project::example(&ex[1]).copy_to(&d).is_err(), "not empty");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

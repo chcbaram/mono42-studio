@@ -96,6 +96,11 @@ impl Sim {
         self.audio_peak = 0;
     }
 
+    /// 터치 자리 (화면 픽셀, 안 닿았으면 None). 바꿀 때까지 프레임마다 그대로.
+    pub fn set_touch(&mut self, t: Option<(i32, i32)>) {
+        self.vm.set_touch(t);
+    }
+
     /// `snd.voice` 가 읽을 프로젝트 폴더 (None = 불러온 파일 묶음에서만).
     pub fn set_sound_root(&mut self, dir: Option<std::path::PathBuf>) {
         self.vm.set_sound_root(dir);

@@ -111,7 +111,28 @@ pub fn snap(ui: &egui::Ui, p: Pos2) -> Pos2 {
     Pos2::new((p.x * ppp).round() / ppp, (p.y * ppp).round() / ppp)
 }
 
-pub fn show(ui: &mut egui::Ui, screen: TextureId, px: f32, held: Buttons, shake: Vec2) -> Buttons {
+/// LCD 화면을 마우스로 누르고 있으면 그 자리 (화면 픽셀) = 터치. 누르기 시작한 곳이 화면 안일 때만
+/// (단추를 누른 채 화면으로 끌어와도 터치가 아니다). 누른 채 화면 밖으로 나가면 가장자리로 자른다.
+pub fn touch_at(ui: &egui::Ui, resp: &egui::Response, scr: Rect, px: f32) -> Option<(i32, i32)> {
+    if !resp.is_pointer_button_down_on() {
+        return None;
+    }
+    let (origin, p) = ui.input(|i| (i.pointer.press_origin(), i.pointer.interact_pos()));
+    if !scr.contains(origin?) {
+        return None;
+    }
+    let u = (p? - scr.min) / px;
+    Some((u.x.floor() as i32, u.y.floor() as i32))
+}
+
+/// 화면 위에서는 십자 모양 (누르면 터치).
+pub fn touch_cursor(ui: &egui::Ui, resp: &egui::Response, scr: Rect) {
+    if resp.hover_pos().is_some_and(|p| scr.contains(p)) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+    }
+}
+
+pub fn show(ui: &mut egui::Ui, screen: TextureId, px: f32, held: Buttons, shake: Vec2) -> (Buttons, Option<(i32, i32)>) {
     let (outer, resp) = ui.allocate_exact_size(Vec2::new(BODY_W, BODY_H) * px, egui::Sense::drag());
     let o = outer.min + shake * px;
     let at = |p: Pos2| o + p.to_vec2() * px;
@@ -136,6 +157,8 @@ pub fn show(ui: &mut egui::Ui, screen: TextureId, px: f32, held: Buttons, shake:
     painter.rect_filled(rect(BEZEL), r(BEZEL_R), BEZEL_COL);
     let scr = Rect::from_min_size(snap(ui, at(SCREEN_AT)), Vec2::new(400.0, 300.0) * px);
     painter.image(screen, scr, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+    let touch = touch_at(ui, &resp, scr, px);
+    touch_cursor(ui, &resp, scr);
 
     // D-pad: 십자 바탕 + 눌린 팔만 어둡게 + 화살표
     let arm = |b: Btn| -> Rect {
@@ -195,7 +218,7 @@ pub fn show(ui: &mut egui::Ui, screen: TextureId, px: f32, held: Buttons, shake:
     {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    mouse
+    (mouse, touch)
 }
 
 /// 본체 좌표(LCD 픽셀 단위) `u` 에 있는 버튼. 누르기 쉽게 그린 모양보다 조금 넓게 잡는다.
