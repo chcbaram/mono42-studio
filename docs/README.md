@@ -12,6 +12,7 @@ MONO42(RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트)용 게임을 �
 | [05-fonts.md](05-fonts.md) | 글꼴: 내장 글꼴, Lua 에서 쓰기 (배율 · 테두리 · 줄바꿈), `.m42f` 형식, 변환 명령 · 부분 집합 |
 | [06-projects.md](06-projects.md) | 프로젝트 폴더 · 틀(템플릿) · 파일 감시 · 창 없이 시험(`run`) · Claude Code 로 만들기 |
 | [07-mcp.md](07-mcp.md) | MCP 서버: Claude Code 연결 (`.mcp.json`), 도구 `sim_run` (화면 그림) · `sim_explore` (무작위 시험) 등, 예산 경고 |
+| [08-terminal.md](08-terminal.md) | Studio 안 터미널: Claude Code 를 TERMINAL 탭에서, 키 · 한글 IME · 복사 · 붙여넣기, 구조 |
 
 ## 지금 상태 (2026-12-06)
 
@@ -24,5 +25,5 @@ MONO42(RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트)용 게임을 �
 | AI 제작 1단계: 프로젝트 폴더 · 틀 · 파일 감시 · `CLAUDE.md` · `run` | 완료 — Claude Code 가 폴더에서 고치면 시뮬레이터에 바로 |
 | AI 제작 2단계: MCP 서버 | 완료 — Claude Code 가 직접 돌려 보고 화면을 본다 |
 | 9절 4번 API v1 · RPG 킷 데이터 형식 문서 | 다음 (00-handoff 6절 6~8번을 먼저 정한다) |
-| 9절 5번 한글 IME 확인 | 아직 |
+| 9절 5번 한글 IME 확인 | Studio 안 터미널에 IME 연결 (08 문서). 실제 타이핑 확인은 사용자 |
 | 기기 | PCB 아트웍 중. 런타임은 arm 컴파일만 확인 (`tools/arm-check.sh`) |

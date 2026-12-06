@@ -1,6 +1,6 @@
 # {{TITLE}} — MONO42 게임 프로젝트
 
-> 이 파일은 MONO42 Studio 가 만든다 (Project > Update CLAUDE.md 로 다시 씀). 고치지 말고, 메모 · 결정은 `design.md` 에.
+> 이 파일은 MONO42 Studio 가 만든다 (AI > Update CLAUDE.md 로 다시 씀). 고치지 말고, 메모 · 결정은 `design.md` 에.
 
 MONO42 는 휴대용 게임기다: 4.2″ 반사형 LCD **400×300, 1비트(흑백)**, 버튼 8개 (상하좌우 · A · B · START · SELECT).
 게임은 **Lua 5.4** 스크립트로 쓰고, 그리기 · 글꼴 · 스프라이트는 C 런타임이 한다. Studio 시뮬레이터와 기기가 같은 런타임을 쓴다.

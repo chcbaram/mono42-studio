@@ -53,10 +53,11 @@ robo-star/
 | File > Save (⌘S) | 편집기 파일 저장 + 다시 실행 |
 | File > Save as template… | 지금 프로젝트를 내 틀로 |
 | Project > Open design.md | 설계서를 편집기에 |
-| Project > Update CLAUDE.md · .mcp.json | 안내 · MCP 설정을 지금 Studio 판으로 다시 씀 (API 가 늘었거나 실행 파일을 옮겼을 때) |
-| Project > Open Claude Code in terminal | 터미널 창을 띄워 이 폴더에서 `claude` 를 켠다 |
-| Project > Ask Claude Code… | 만들고 싶은 게임(장르 · 스토리 · 캐릭터)을 적으면, 그 글을 첫 요청으로 `claude` 를 켠다 |
-| Project > Copy Claude Code command | `cd "<폴더>" && claude` 를 클립보드에 |
+| AI > Update CLAUDE.md · .mcp.json | 안내 · MCP 설정을 지금 Studio 판으로 다시 씀 (API 가 늘었거나 실행 파일을 옮겼을 때) |
+| AI > Claude Code in Studio | Studio 안 터미널(오른쪽 패널 또는 아래 탭)에서 `claude` 를 켠다 (08 문서) |
+| AI > Open in terminal window | 터미널 창을 띄워 이 폴더에서 `claude` 를 켠다 |
+| AI > Ask Claude Code… | 만들고 싶은 게임(장르 · 스토리 · 캐릭터)을 적으면, 그 글을 첫 요청으로 `claude` 를 켠다 |
+| AI > Copy command | `cd "<폴더>" && claude` 를 클립보드에 |
 | AI > Terminal app (macOS) | Terminal / iTerm |
 
 - PROJECT 구역: 제목 · 폴더 · 틀 · 파일 목록. 파일을 누르면 편집기로 (고친 것이 있으면 먼저 저장). 글자 파일(`.lua .json .md .txt`)만 연다.
@@ -95,7 +96,7 @@ mono42-studio run DIR [--frames 120] [--press "0-40:right,60:a"] [--png shot.png
 ## Claude Code 로 만들기 (지금 되는 흐름)
 
 1. Studio: File > New project… (틀: 모으기 또는 빈 틀)
-2. Project > **Ask Claude Code…** 에 "우주 고양이가 생선을 모으는 게임. 엔딩은 …" 을 적고 Open in terminal
+2. AI > **Ask Claude Code…** 에 "우주 고양이가 생선을 모으는 게임. 엔딩은 …" 을 적고 Open in terminal
    (또는 Open Claude Code in terminal 로 켜서 거기에 말한다)
 3. 처음이면 Claude Code 가 MCP 서버(mono42)를 쓸지 묻는다 → 승인
 4. Claude 는 `CLAUDE.md` 를 따라 `design.md` → `story.lua` (필요하면 `main.lua`) → MCP `sim_run` 으로 시험 · 화면 확인 (MCP 가 없으면 `run` 명령 + PNG)

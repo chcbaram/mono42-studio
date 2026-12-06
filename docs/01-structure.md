@@ -15,6 +15,7 @@ mono42-studio/
 │  │  │  ├─ project.rs     프로젝트 폴더 · 틀 · 파일 감시 상태 · CLAUDE.md (06 문서)
 │  │  │  ├─ mcp_tools.rs   MCP 도구 (sim_run · sim_explore · api_reference · template_list · project_new), `mcp` 하위 명령
 │  │  │  ├─ link.rs        Studio 창 ↔ MCP 프로세스 연결 (127.0.0.1 + token, studio_* 도구)
+│  │  │  ├─ term.rs        Studio 안 터미널 (portable-pty + vt100 + egui 그리기, 키 · IME · 복사, 08 문서)
 │  │  │  ├─ terminal.rs    바깥 터미널 창에서 Claude Code 켜기 (macOS .command · Windows wt · Linux)
 │  │  │  ├─ cli.rs         창 없이: new (틀에서 만들기) · run (돌려서 기록 · 오류 · PNG)
 │  │  │  ├─ sim.rs         시뮬레이터: 런타임을 30 fps 로 돌리고 기록 · 오류 · 통계를 모음

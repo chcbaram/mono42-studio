@@ -19,6 +19,7 @@ const KEY_FRAME: &str = "device_frame";
 const KEY_PROJECT: &str = "project_dir";
 const KEY_ROOT: &str = "projects_root";
 const KEY_TERM: &str = "terminal_app";
+const KEY_TERM_POS: &str = "terminal_pos";
 /// 프로젝트 폴더를 훑어 바뀐 파일을 찾는 간격.
 const WATCH_EVERY: Duration = Duration::from_millis(500);
 /// 편집기에서 여는 파일 (글자 파일).
@@ -79,6 +80,13 @@ pub struct App {
     ask: Option<String>,
     /// macOS 터미널 앱 (terminal::MAC_APPS).
     term_app: String,
+    /// Studio 안 터미널 (아래 패널 TERMINAL 탭) 과 그 탭을 보고 있는지.
+    term: Option<crate::term::Term>,
+    bottom_term: bool,
+    /// 터미널 자리: 오른쪽 끝 패널 (VS Code 의 Claude Code 처럼) / 아래 패널 탭. View > Terminal position.
+    term_right: bool,
+    /// 오른쪽 터미널 패널을 보이나.
+    show_term_right: bool,
     /// Studio 창 ↔ MCP 프로세스 연결 (studio_* 도구). 열지 못하면 None.
     link: Option<(crate::link::Link, std::sync::mpsc::Receiver<crate::link::Req>)>,
     shot: Option<crate::dev::Shot>,
@@ -128,6 +136,14 @@ impl App {
             about: false,
             mcp_dlg: false,
             ask: None,
+            term: None,
+            bottom_term: false,
+            // MONO42_TERM_POS=bottom|right 는 개발 · 캡처용
+            term_right: std::env::var("MONO42_TERM_POS")
+                .ok()
+                .or_else(|| get(KEY_TERM_POS))
+                .is_none_or(|s| s == "right"),
+            show_term_right: false,
             term_app: get(KEY_TERM).unwrap_or_else(|| crate::terminal::MAC_APPS[0].to_string()),
             link: crate::link::link_file().and_then(|f| {
                 let ctx = cc.egui_ctx.clone();
@@ -136,6 +152,10 @@ impl App {
             shot: crate::dev::Shot::from_env(),
         };
         app.after_open(&cc.egui_ctx);
+        // 개발 · 캡처용: MONO42_TERM_START=1 이면 터미널을 바로 켠다
+        if std::env::var_os("MONO42_TERM_START").is_some() {
+            app.start_term(&cc.egui_ctx, None);
+        }
         if let Some(e) = open_err {
             app.sim.note(format!("지난 프로젝트를 열지 못함: {e}"), true);
         }
@@ -541,15 +561,122 @@ impl App {
         }
     }
 
+    /// Studio 안 터미널에서 Claude Code 를 켠다 (있던 것은 끝낸다).
+    fn start_term(&mut self, ctx: &egui::Context, prompt: Option<&str>) {
+        let Some(dir) = self.project.dir.clone() else {
+            self.sim.note("메모리 예시는 폴더가 없다 — File > New project 로 먼저 만든다", true);
+            return;
+        };
+        self.save_current();
+        if !self.project.has_mcp_json() {
+            if let Err(e) = self.project.write_claude_files() {
+                self.sim.note(format!(".mcp.json: {e}"), true);
+            }
+        }
+        self.term = None;
+        match crate::term::Term::spawn(&dir, prompt, ctx.clone(), 24, 80) {
+            Ok(t) => {
+                self.term = Some(t);
+                if self.term_right {
+                    self.show_term_right = true;
+                } else {
+                    self.show_console = true;
+                    self.bottom_term = true;
+                }
+                ctx.memory_mut(|m| m.request_focus(term_id()));
+            }
+            Err(e) => self.sim.note(format!("터미널을 켜지 못함: {e}"), true),
+        }
+    }
+
+    /// 아래 패널 머리: CONSOLE | TERMINAL 탭, 터미널이면 켜기 · 끄기.
+    /// 아래 패널 머리: 다른 패널과 같은 구역 제목 막대. 터미널이 아래에 있으면 막대 안에 CONSOLE | TERMINAL 탭.
+    fn bottom_tabs(&mut self, ui: &mut egui::Ui) {
+        if self.term_right {
+            theme::section(ui, "Console");
+            return;
+        }
+        let bar = theme::section(ui, "");
+        let mut start = false;
+        in_bar(ui, bar, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            for (term, name) in [(false, "CONSOLE"), (true, "TERMINAL")] {
+                let on = self.bottom_term == term;
+                let t = theme::text(ui, name, if on { Tone::Head } else { Tone::Dim });
+                if ui.add(egui::Button::new(t).frame(on).selected(on)).clicked() {
+                    self.bottom_term = term;
+                }
+            }
+        });
+        if self.bottom_term {
+            in_bar(ui, bar, egui::Layout::right_to_left(egui::Align::Center), |ui| start = self.term_controls(ui));
+        }
+        if start {
+            self.start_term(ui.ctx(), None);
+        }
+    }
+
+    /// 터미널 머리 오른쪽 (오른쪽에서 왼쪽으로): Stop · Start / Restart · 상태 · 폴더. 켜기를 눌렀으면 true.
+    fn term_controls(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut start = false;
+        let exited = self.term.as_mut().is_some_and(|t| t.exited());
+        let has_dir = self.project.dir.is_some();
+        if self.term.is_some() && !exited && ui.button("Stop").clicked() {
+            self.term = None;
+        }
+        let l = if self.term.is_some() { "Restart" } else { "Start Claude Code" };
+        if ui.add_enabled(has_dir, egui::Button::new(l)).clicked() {
+            start = true;
+        }
+        if let Some(t) = &self.term {
+            let (st, tone) = if exited { ("끝남", Tone::Warn) } else { ("● 실행 중", Tone::Ok) };
+            ui.add(egui::Label::new(theme::text(ui, st, tone)).selectable(false));
+            let name = t.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let title = t.title();
+            let s = if title.is_empty() { name } else { format!("{name} — {title}") };
+            ui.add(egui::Label::new(theme::text(ui, s, Tone::Dim)).truncate().selectable(false));
+        }
+        start
+    }
+
+    /// 터미널 본문 (아래 탭 · 오른쪽 패널 같이).
+    fn term_body(&mut self, ui: &mut egui::Ui) {
+        match &mut self.term {
+            Some(t) => t.ui(ui, term_id()),
+            None => {
+                theme::inset(ui, |ui| {
+                    let msg = if self.project.dir.is_some() {
+                        "Start Claude Code 를 누르면 이 프로젝트 폴더에서 Claude Code 가 켜진다. 터미널을 눌러 키보드를 잡는다 (한글 입력 됨)."
+                    } else {
+                        "메모리 예시는 폴더가 없다 — File > New project 로 먼저 만든다."
+                    };
+                    ui.add(egui::Label::new(theme::text(ui, msg, Tone::Dim)).wrap());
+                });
+            }
+        }
+    }
+
+    /// 오른쪽 끝 터미널 패널 (View > Terminal position > Right). 제목 막대는 다른 패널과 같은 구역 제목.
+    fn term_right_panel(&mut self, ui: &mut egui::Ui) {
+        let bar = theme::section(ui, "Terminal");
+        let mut start = false;
+        in_bar(ui, bar, egui::Layout::right_to_left(egui::Align::Center), |ui| start = self.term_controls(ui));
+        ui.add_space(4.0);
+        self.term_body(ui);
+        if start {
+            self.start_term(ui.ctx(), None);
+        }
+    }
+
     fn ask_dialog_ui(&mut self, ctx: &egui::Context) {
         let Some(mut text) = self.ask.take() else { return };
         let mut open = true;
         let mut go = false;
+        let mut go_studio = false;
         let mut cancel = false;
         theme::window_centered(ctx, "Ask Claude Code", &mut open, [560.0, 360.0], false, [true, false], |ui| {
             ui.label(theme::text(
                 ui,
-                "만들고 싶은 게임을 적는다 (장르 · 스토리 · 캐릭터 · 규칙). 터미널에서 Claude Code 가 이 프로젝트 폴더로 켜지고 이 글을 첫 요청으로 받는다.",
+                "만들고 싶은 게임을 적는다 (장르 · 스토리 · 캐릭터 · 규칙). Claude Code 가 이 프로젝트 폴더에서 켜지고 이 글을 첫 요청으로 받는다 (Studio 안 터미널 또는 터미널 창).",
                 Tone::Dim,
             ));
             ui.add_space(6.0);
@@ -561,7 +688,11 @@ impl App {
             );
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.add_enabled(!text.trim().is_empty(), egui::Button::new("Open in terminal")).clicked() {
+                let ok = !text.trim().is_empty();
+                if ui.add_enabled(ok, egui::Button::new("Open in Studio")).clicked() {
+                    go_studio = true;
+                }
+                if ui.add_enabled(ok, egui::Button::new("Open in terminal window")).clicked() {
                     go = true;
                 }
                 if ui.button("Cancel").clicked() {
@@ -571,6 +702,10 @@ impl App {
         });
         if go {
             self.open_terminal(Some(&text));
+            return;
+        }
+        if go_studio {
+            self.start_term(ctx, Some(&text));
             return;
         }
         if open && !cancel {
@@ -684,29 +819,6 @@ impl App {
                 if ui.button(m.item("Open design.md")).clicked() {
                     self.open_in_editor(project::DESIGN_MD);
                 }
-                if ui
-                    .add_enabled(self.project.dir.is_some(), egui::Button::new(m.item("Update CLAUDE.md · .mcp.json")))
-                    .clicked()
-                {
-                    match self.project.write_claude_files() {
-                        Ok(()) => self.sim.note("CLAUDE.md · .mcp.json 을 다시 씀", false),
-                        Err(e) => self.sim.note(format!("CLAUDE.md: {e}"), true),
-                    }
-                }
-                let has_dir = self.project.dir.is_some();
-                if ui.add_enabled(has_dir, egui::Button::new(m.item("Open Claude Code in terminal"))).clicked() {
-                    self.open_terminal(None);
-                }
-                if ui.add_enabled(has_dir, egui::Button::new(m.item("Ask Claude Code…"))).clicked() {
-                    self.ask = Some(String::new());
-                }
-                if let Some(d) = self.project.dir.clone() {
-                    if ui.button(m.item("Copy Claude Code command")).clicked() {
-                        ui.ctx().copy_text(format!("cd \"{}\" && claude", d.display()));
-                        self.sim.note("복사함: 터미널에 붙여 넣으면 이 프로젝트에서 Claude Code 가 열린다", false);
-                    }
-                }
-                theme::menu_sep(ui);
                 let _ = ui.button(m.item("Check assets"));
             });
             theme::menu_top(ui, "Run", false, false, |ui, m| {
@@ -732,6 +844,30 @@ impl App {
                 let _ = ui.button(m.item("Screenshot"));
             });
             theme::menu_top(ui, "AI", false, false, |ui, m| {
+                // Claude Code 켜기 (자주 쓰는 순서)
+                let has_dir = self.project.dir.is_some();
+                if ui.add_enabled(has_dir, egui::Button::new(m.item("Claude Code in Studio"))).clicked() {
+                    self.start_term(ui.ctx(), None);
+                }
+                if ui.add_enabled(has_dir, egui::Button::new(m.item("Ask Claude Code…"))).clicked() {
+                    self.ask = Some(String::new());
+                }
+                if ui.add_enabled(has_dir, egui::Button::new(m.item("Open in terminal window"))).clicked() {
+                    self.open_terminal(None);
+                }
+                if let Some(d) = self.project.dir.clone() {
+                    if ui.button(m.item("Copy command")).clicked() {
+                        ui.ctx().copy_text(format!("cd \"{}\" && claude", d.display()));
+                        self.sim.note("복사함: 터미널에 붙여 넣으면 이 프로젝트에서 Claude Code 가 열린다", false);
+                    }
+                }
+                theme::menu_sep(ui);
+                if ui.add_enabled(has_dir, egui::Button::new(m.item("Update CLAUDE.md · .mcp.json"))).clicked() {
+                    match self.project.write_claude_files() {
+                        Ok(()) => self.sim.note("CLAUDE.md · .mcp.json 을 다시 씀", false),
+                        Err(e) => self.sim.note(format!("CLAUDE.md: {e}"), true),
+                    }
+                }
                 if ui.button(m.item("MCP server settings…")).clicked() {
                     self.mcp_dlg = true;
                 }
@@ -751,6 +887,25 @@ impl App {
                 m.check(ui, &mut self.show_left, "Project panel");
                 m.check(ui, &mut self.show_console, "Console");
                 m.check(ui, &mut self.show_right, "Simulator");
+                if self.term_right {
+                    m.check(ui, &mut self.show_term_right, "Terminal");
+                }
+                m.sub(ui, "Terminal position", true, |ui, m| {
+                    let mut cur = self.term_right;
+                    if m.radio(ui, &mut cur, true, "Right (VS Code 처럼)").clicked() {
+                        self.term_right = true;
+                        self.show_term_right = self.show_term_right || self.term.is_some() || self.bottom_term;
+                        self.bottom_term = false;
+                    }
+                    if m.radio(ui, &mut cur, false, "Bottom (Console 옆 탭)").clicked() {
+                        self.term_right = false;
+                        if self.show_term_right || self.term.is_some() {
+                            self.show_console = true;
+                            self.bottom_term = true;
+                        }
+                        self.show_term_right = false;
+                    }
+                });
                 m.check(ui, &mut self.rlcd_view, "RLCD look");
                 m.check(ui, &mut self.device_frame, "Device frame");
                 theme::menu_sep(ui);
@@ -947,10 +1102,17 @@ impl App {
 
     fn center(&mut self, ui: &mut egui::Ui) {
         if self.show_console {
-            egui::Panel::bottom("console").resizable(true).default_size(160.0).frame(theme::panel_frame(ui)).show(
-                ui,
-                |ui| {
-                    theme::section(ui, "Console");
+            // 탭마다 높이를 따로 기억한다 (터미널은 크게)
+            if self.term_right {
+                self.bottom_term = false;
+            }
+            let (id, h) = if self.bottom_term { ("bottom_term", 380.0) } else { ("console", 160.0) };
+            egui::Panel::bottom(id).resizable(true).default_size(h).frame(theme::panel_frame(ui)).show(ui, |ui| {
+                self.bottom_tabs(ui);
+                ui.add_space(2.0);
+                if self.bottom_term {
+                    self.term_body(ui);
+                } else {
                     egui::ScrollArea::both().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
                         theme::inset(ui, |ui| {
                             for l in &self.sim.log {
@@ -959,8 +1121,8 @@ impl App {
                             }
                         });
                     });
-                },
-            );
+                }
+            });
         }
         let title = if self.dirty() {
             format!("Editor — {}  * (⌘S save · F5 run)", self.open_file)
@@ -980,6 +1142,22 @@ impl App {
     }
 }
 
+/// 구역 제목 막대(`theme::section`) 안에 작은 단추 · 글자를 얹는다. 막대 높이에 맞게 단추 여백을 줄인다.
+fn in_bar(ui: &mut egui::Ui, bar: egui::Rect, layout: egui::Layout, add: impl FnOnce(&mut egui::Ui)) {
+    // 왼쪽은 제목 글자 자리를 비운다 (탭이면 표시 막대 바로 옆부터)
+    let inner = egui::Rect::from_min_max(bar.min + egui::vec2(theme::TEXT_INSET, 1.0), bar.max - egui::vec2(3.0, 1.0));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(layout), |ui| {
+        ui.spacing_mut().button_padding = egui::vec2(6.0, 0.0);
+        ui.spacing_mut().interact_size.y = inner.height();
+        ui.spacing_mut().item_spacing.x = 6.0;
+        add(ui);
+    });
+}
+
+fn term_id() -> egui::Id {
+    egui::Id::unique("studio_terminal")
+}
+
 fn editor_id() -> egui::Id {
     egui::Id::unique("editor")
 }
@@ -997,6 +1175,9 @@ impl eframe::App for App {
         }
         storage.set_string(KEY_ROOT, self.projects_root.display().to_string());
         storage.set_string(KEY_TERM, self.term_app.clone());
+        if std::env::var_os("MONO42_TERM_POS").is_none() {
+            storage.set_string(KEY_TERM_POS, if self.term_right { "right" } else { "bottom" }.to_string());
+        }
     }
 
     fn on_exit(&mut self) {
@@ -1046,6 +1227,15 @@ impl eframe::App for App {
                 .default_size(220.0)
                 .frame(frame)
                 .show(ui, |ui| self.left_panel(ui));
+        }
+        // 오른쪽 끝 터미널: 시뮬레이터 패널보다 먼저 넣어 창 가장 오른쪽에 (VS Code 의 Claude Code 자리)
+        if self.term_right && self.show_term_right {
+            egui::Panel::right("term_right")
+                .resizable(true)
+                .default_size(560.0)
+                .min_size(320.0)
+                .frame(frame)
+                .show(ui, |ui| self.term_right_panel(ui));
         }
         if self.show_right {
             // 최소 폭: LCD 픽셀 하나가 1pt 이상 (Retina 에서 실제 2배) 으로 들어가게. 패널 안쪽 여백 · 스크롤바 몫 30.

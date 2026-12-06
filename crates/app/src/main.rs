@@ -12,6 +12,7 @@ mod mcp_tools;
 mod project;
 mod shell;
 mod sim;
+mod term;
 mod terminal;
 mod theme;
 

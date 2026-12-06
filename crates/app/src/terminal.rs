@@ -1,4 +1,4 @@
-//! 바깥 터미널 창에서 Claude Code 를 프로젝트 폴더로 켠다 (Project > Open Claude Code in terminal · Ask Claude Code…).
+//! 바깥 터미널 창에서 Claude Code 를 프로젝트 폴더로 켠다 (AI > Open in terminal window · Ask Claude Code…).
 //!
 //! - macOS: 실행 스크립트(`.command`)를 임시 폴더에 쓰고 `open -a <Terminal|iTerm>` 으로 연다.
 //!   GUI 앱은 PATH 가 짧아서, 스크립트가 사용자 셸(로그인 · 대화형)에게 `claude` 위치를 묻는다.
@@ -52,11 +52,11 @@ exec "${{SHELL:-/bin/zsh}}" -l
     )
 }
 
-/// 터미널 창을 띄운다. `mac_app` 은 macOS 에서만 쓴다 (MAC_APPS).
-pub fn open_claude(dir: &Path, prompt: Option<&str>, mac_app: &str) -> Result<(), String> {
+/// 임시 폴더 · 시각 표 · 첫 요청 파일 (있으면).
+fn prepare(prompt: Option<&str>) -> Result<(PathBuf, u128, Option<PathBuf>), String> {
     let work = work_dir();
     std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let prompt_file = match prompt.map(str::trim).filter(|p| !p.is_empty()) {
         Some(p) => {
             let f = work.join(format!("prompt-{stamp}.txt"));
@@ -65,7 +65,38 @@ pub fn open_claude(dir: &Path, prompt: Option<&str>, mac_app: &str) -> Result<()
         }
         None => None,
     };
+    Ok((work, stamp, prompt_file))
+}
+
+/// 터미널 창을 띄운다. `mac_app` 은 macOS 에서만 쓴다 (MAC_APPS).
+pub fn open_claude(dir: &Path, prompt: Option<&str>, mac_app: &str) -> Result<(), String> {
+    let (work, stamp, prompt_file) = prepare(prompt)?;
     launch(dir, prompt_file.as_deref(), &work, stamp, mac_app)
+}
+
+/// Studio 안 터미널(PTY)에서 돌릴 명령: 창을 띄우는 것과 같은 스크립트.
+#[cfg(unix)]
+pub fn pty_command(_dir: &Path, prompt: Option<&str>) -> Result<portable_pty::CommandBuilder, String> {
+    let (work, stamp, prompt_file) = prepare(prompt)?;
+    let f = work.join(format!("claude-{stamp}.sh"));
+    write_exec(&f, &script(_dir, prompt_file.as_deref()))?;
+    let mut c = portable_pty::CommandBuilder::new("/bin/bash");
+    c.arg(f);
+    Ok(c)
+}
+
+#[cfg(windows)]
+pub fn pty_command(_dir: &Path, prompt: Option<&str>) -> Result<portable_pty::CommandBuilder, String> {
+    let (_, _, prompt_file) = prepare(prompt)?;
+    let mut c = portable_pty::CommandBuilder::new("powershell");
+    c.args(["-NoLogo", "-NoExit", "-Command"]);
+    c.arg(match prompt_file {
+        Some(p) => {
+            format!("claude (Get-Content -Raw -Encoding UTF8 '{}')", p.display().to_string().replace('\'', "''"))
+        }
+        None => "claude".to_string(),
+    });
+    Ok(c)
 }
 
 #[cfg(target_os = "macos")]

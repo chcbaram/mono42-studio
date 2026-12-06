@@ -18,7 +18,7 @@ Claude Code ──(stdio JSON-RPC)──► mono42-studio mcp ──► 런타�
 |---|---|
 | **프로젝트마다 (기본)** | 새 프로젝트를 만들면 `.mcp.json` 이 같이 생긴다. 그 폴더에서 `claude` 를 켜면 처음에 쓸지 묻는다 → 승인 |
 | 모든 폴더에서 | `claude mcp add --scope user mono42 -- "<mono42-studio 경로>" mcp` (AI > MCP server settings 에서 복사) |
-| 다시 쓰기 | Project > Update CLAUDE.md · .mcp.json (실행 파일을 옮겼을 때 — `.mcp.json` 에 절대 경로가 들어 있다) |
+| 다시 쓰기 | AI > Update CLAUDE.md · .mcp.json (실행 파일을 옮겼을 때 — `.mcp.json` 에 절대 경로가 들어 있다) |
 
 `.mcp.json`:
 

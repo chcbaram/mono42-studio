@@ -253,4 +253,12 @@ ap/modules/
   - 실제 Studio 창에 MCP 로 버튼을 넣어 창 화면이 같이 바뀌는 것 확인. 시험 app 17
 - **2026-12-06 — 터미널에서 Claude Code 켜기** (06-projects.md): Project > Open Claude Code in terminal · **Ask Claude Code…** (Studio 에서 장르 · 스토리를 적으면 그 글을 첫 요청으로 `claude` 시작). macOS Terminal / iTerm (AI > Terminal app), Windows wt · Linux 는 코드만 (실기 확인 전)
   - 다음 후보: Studio 안 터미널 패널 (PTY + vt100 + egui, 한글 IME 확인 = 9절 5번과 같이)
+- **2026-12-06 — Studio 안 터미널 패널** (08-terminal.md): 아래 패널 CONSOLE | TERMINAL 탭. Project > Claude Code in Studio, Ask Claude Code > Open in Studio
+  - `portable-pty` + `vt100` + egui 직접 그리기. 색 (16 · 256 · truecolor), 넓은 글자(한글 두 칸), 상자 선은 선으로, 스크롤 기록 5000, 끌어 고르기 · 복사, bracketed paste
+  - 키 → xterm 순서열, **한글 IME** (조합 중 글자 밑줄 표시, 확정되면 보냄, `IMEPurpose::Terminal`) — 9절 5번. 실제 타이핑 확인은 사용자
+  - Claude Code 가 묻는 커서 위치 · 장치 속성 · 배경색에 답한다. 실제 Claude Code 첫 화면이 패널에 그려지는 것 캡처로 확인
+  - 시험: 실제 PTY 로 한글 출력 · 입력 왕복. app 22. Windows ConPTY · Linux 는 실기 확인 전
+  - 자리: **오른쪽 끝 패널 (기본, VS Code 처럼)** 또는 아래 탭 (View > Terminal position). 제목 막대는 다른 패널과 같은 구역 제목 스타일, 단추는 막대 안 오른쪽
+  - 메뉴 정리: Claude 관련 항목을 **AI 메뉴로 모음** (Claude Code in Studio · Ask Claude Code… · Open in terminal window · Copy command · Update CLAUDE.md · .mcp.json · MCP server settings · Terminal app). Project 메뉴는 Open design.md · Check assets 만. 나중에 다른 도구(Codex 등)가 붙으면 AI > 도구별 서브메뉴로
+  - 고침: 터미널을 눌러도 글자가 안 들어가던 문제 — 초점 id 와 위젯 id 가 달라 egui 가 초점을 풀었다. 실제 창에서 눌러 입력 → 프로그램이 받는 것 확인
 
