@@ -1,5 +1,5 @@
 /*
- * 대화창 · 메뉴: ui.dialog · ui.menu · ui.ask · ui.run · ui.wait · ui.busy · ui.close.
+ * 대화창 · 메뉴: ui.dialog · ui.menu · ui.ask · ui.run · ui.wait · ui.busy · ui.close · ui.font.
  *
  * 런타임이 입력과 그리기를 맡는다. 열려 있는 동안은 게임의 update() 를 부르지 않고 (draw() 는 부른다),
  * draw() 뒤에 그 위로 그린다. 그래서 대화를 닫은 A 가 게임에 다시 들어가지 않는다.
@@ -24,11 +24,14 @@
 #include "lauxlib.h"
 #include "lua.h"
 
-#define UI_FONT   "galmuri11"
+#define UI_FONT   "galmuri11" /* 기본. ui.font(name) 으로 바꾼다 */
+#define FONT_MAX  31
 #define PAD       8
 #define LINES     3
 #define CURSOR_W  14
 #define WHO_MAX   63
+
+static char ui_font[FONT_MAX + 1] = UI_FONT; /* 대화창 · 메뉴 글꼴 */
 
 static struct
 {
@@ -91,7 +94,7 @@ static void font_push(char *prev, size_t n)
 {
   strncpy(prev, m42_font_current(), n - 1);
   prev[n - 1] = '\0';
-  m42_font_use(UI_FONT); /* 없으면 지금 글꼴 그대로 */
+  m42_font_use(ui_font); /* 없으면 지금 글꼴 그대로 */
 }
 
 /* 대화창 자리 */
@@ -533,14 +536,32 @@ static int l_close(lua_State *l)
   return 0;
 }
 
+/* ui.font([name]) → 이전 이름 — 대화창 · 메뉴 글꼴 ("default" · "galmuri11" · "galmuri9") */
+static int l_ui_font(lua_State *l)
+{
+  lua_pushstring(l, ui_font);
+  if (!lua_isnoneornil(l, 1))
+  {
+    const char *name = luaL_checkstring(l, 1);
+    char        prev[FONT_MAX + 1];
+    strncpy(prev, m42_font_current(), FONT_MAX);
+    prev[FONT_MAX] = '\0';
+    if (strlen(name) > FONT_MAX || m42_font_use(name) != 0) return luaL_error(l, "ui.font: no font '%s'", name);
+    m42_font_use(prev);
+    strcpy(ui_font, name);
+  }
+  return 1;
+}
+
 void m42_ui_open(lua_State *l)
 {
   memset(&ui, 0, sizeof(ui));
+  strcpy(ui_font, UI_FONT);
   ui.pages = ui.items = ui.done = ui.co = LUA_NOREF;
   ui.portrait = -1;
   static const luaL_Reg fns[] = {
     { "dialog", l_dialog }, { "menu", l_menu }, { "ask", l_ask },     { "run", l_run },
-    { "wait", l_wait },     { "busy", l_busy }, { "close", l_close }, { NULL, NULL },
+    { "wait", l_wait },     { "busy", l_busy }, { "close", l_close }, { "font", l_ui_font }, { NULL, NULL },
   };
   luaL_newlib(l, fns);
   lua_setglobal(l, "ui");

@@ -3,6 +3,7 @@
  *
  * 글꼴 두 종류
  *   - "default": 내장 16px. 영문 8x16 · 한글 음절 16x16 조합형 (nu40dk-kit han.c 의 UTF-8 경로를 옮김).
+ *     그 밖의 글자 (· × → ★ …) 는 등록된 galmuri11 (없으면 다른 글꼴) 에서 빌린다.
  *   - .m42f 덩어리 (호스트가 m42_font_add 로 등록, 형식은 docs/05-fonts.md · crates/assets/src/m42f.rs).
  */
 #include <string.h>
@@ -198,7 +199,14 @@ static int m42f_glyph(const font_t *f, uint32_t cp, glyph_t *g)
 
 static int lookup(uint32_t cp, glyph_t *g)
 {
-  return cur < 0 ? default_glyph(cp, g) : m42f_glyph(&fonts[cur], cp, g);
+  if (cur >= 0) return m42f_glyph(&fonts[cur], cp, g);
+  if (default_glyph(cp, g)) return 1;
+  /* default 는 영문 · 한글 음절뿐이다. · × → ★ 같은 기호는 galmuri11 (없으면 다른 글꼴) 에서 빌린다 */
+  int fb = find_font("galmuri11");
+  if (fb >= 0 && m42f_glyph(&fonts[fb], cp, g)) return 1;
+  for (int i = 0; i < font_count; i++)
+    if (i != fb && m42f_glyph(&fonts[i], cp, g)) return 1;
+  return 0;
 }
 
 /* 글자를 찾는다. 없으면 '?', 그것도 없으면 빈 상자. */

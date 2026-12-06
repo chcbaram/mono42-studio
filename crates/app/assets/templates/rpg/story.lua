@@ -14,7 +14,11 @@
 return {
   title = "{{TITLE}}",
 
-  walk = 6,   -- 이동 속도: 한 칸에 걸리는 프레임 (클수록 느리다)
+  font = "default",  -- 글꼴: "default" 16×16 한글 (원본 게임기) · "galmuri11" · "galmuri9" — 대화창 · 메뉴도 같이
+  move = "grid",  -- 걷기: "grid" = 칸 이동 (톡 = 한 번, 누르고 있으면 이어 걷기) · "free" = px 이동 (떼면 그 자리)
+  walk = 4,       -- 한 칸 거리를 가는 프레임 (클수록 느리다)
+  step = 1,       -- (grid) 한 번에 가는 칸: 1 = 한 칸, 0.5 = 반 칸
+  hold = 6,       -- (grid) 이만큼 (프레임) 누르고 있어야 이어 걷는다
   hero = { name = "바람", spr = "hero", hp = 20 },
   start = { room = "village", at = "@" },   -- 방 하나를 바로 시험하려면 { room = "cave", x = 3, y = 7 } 처럼 칸 번호로
 

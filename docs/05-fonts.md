@@ -16,6 +16,9 @@ Galmuri9.bdf ──(mono42-studio font)──► galmuri9.m42f ──(m42_font_a
 | `galmuri11` | Galmuri11 v2.40.4 | 12,257 (한국어 세트) | 16 | 408 KB | 보통, 비례폭. 대사 · 제목 |
 
 - `default` 는 늘 있고, 게임을 불러올 때마다 `default` 로 돌아간다.
+- `default` 한글은 둥근모꼴 모양이다 (Neo둥근모 v1.601 을 16px 로 그려 보니 음절 비트맵이 같았다). 그래서 Neo둥근모를 따로 넣지 않았다 — 같은 글자에 플래시만 약 440 KB 더 든다.
+- `default` 에 없는 글자 (· × → 「」 ★ …) 는 등록된 `galmuri11` (없으면 다른 글꼴) 에서 빌려 그린다. 그래서 `default` 로도 기호가 `?` 로 깨지지 않는다.
+- 대화창 · 메뉴 (`ui.*`) 글꼴은 따로 `ui.font(name)` 으로 정한다 (기본 `galmuri11`). RPG 킷은 `story.font` (기본 `default`) 로 둘을 맞춘다.
 - Galmuri: SIL OFL 1.1, 예약된 글꼴 이름(RFN) 없음. `runtime/fonts/OFL-Galmuri.txt` 를 같이 배포한다.
 - 파일 · 출처 · 체크섬: [`runtime/fonts/README.md`](../runtime/fonts/README.md). 다시 만들기: `tools/gen-fonts.sh`.
 
@@ -115,3 +118,14 @@ mono42-studio font IN.bdf OUT.m42f [--set ko|ascii|all] [--chars FILE...]
 - **Studio 화면**: 글꼴 미리보기 · 부분 집합 만들기 버튼 (ASSETS 구역)
 - **카트 글꼴**: 카트 `fonts/` 폴더의 `.m42f` 를 불러올 때 등록 (`cart.json` 에 이름). 지금은 내장 글꼴만
 - 기기에서 한국어 세트 두 개(약 740 KB)를 플래시에 둘지, 카트마다 부분 집합으로 할지 — 플래시 16 MB 라 둘 다 가능
+
+## 벡터 글꼴을 1비트로 (비교)
+
+![글꼴 비교](images/font-compare.png)
+
+둥근모 · galmuri11 은 런타임으로, 나눔고딕 · Noto Sans KR (둘 다 OFL) 은 FreeType 으로 안티에일리어싱 없이 그린 것 (기기에 넣으면 이렇게 보인다). 2 배 확대.
+
+- 16px 대사: 둥근모 · galmuri11 이 가장 안정적. 나눔고딕은 힌팅이 좋아 쓸 만하지만 가늘다. Noto Sans KR 은 획 굵기가 들쭉날쭉하고 Bold 는 받침이 뭉개진다.
+- 12px 이하: 픽셀 글꼴만 (나눔고딕 12px 은 `뷁똠햏` 이 안 읽힌다).
+- 24px 넘는 제목 · 큰 숫자: 벡터 글꼴을 미리 비트맵으로 바꿔 넣는 것이 좋다 (32px 은 픽셀 글꼴 2 배보다 매끈).
+- 기기에서 벡터를 직접 그리지 않는다 — 결과는 미리 바꾼 것과 같고 CPU · 메모리만 쓴다.

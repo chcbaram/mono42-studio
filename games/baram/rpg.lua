@@ -15,9 +15,16 @@ collectgarbage("incremental", 110)
 local T, SCALE = 20, 2          -- 칸 크기 px · 그림 배율 (story.tile · story.scale 로 바꾼다)
 local TOP = 20                  -- 위 상태 줄 높이 (맵은 그 아래 400×280)
 local VIEW_W, VIEW_H = 400, 300 - TOP
-local STEP = 6                  -- 한 칸 가는 데 걸리는 프레임 (story.walk 로 바꾼다. 30 fps 라 6 = 0.2초)
-local FONT = "galmuri11"
-local LH = 16                   -- galmuri11 줄 높이 (메뉴 자리 계산)
+-- 걷기 (story.move): "grid" = 칸 이동 (톡 = step 칸, 누르고 있으면 이어 걷기, 떼면 가던 칸 끝에서 멈춤)
+--                    "free" = px 이동 (처음 느리게 → 빨라짐, 떼면 그 자리에서 멈춤)
+local GRID = true
+local WALK = 4                  -- (공통) 한 칸 (T px) 거리를 가는 프레임 (story.walk. 30 fps 라 4 = 0.13초)
+local STEPC = 1                 -- (grid) 한 번에 가는 칸 (story.step. 1 = 한 칸, 0.5 = 반 칸)
+local HOLD = 6                  -- (grid) 이만큼 (프레임) 누르고 있어야 이어 걷는다 (story.hold). 톡 누르면 한 번만
+local SLOW = 16                 -- (free) 처음 누를 때 속도: 한 칸 거리 프레임 (story.slow)
+local RAMP = 10                 -- (free) 최고 속도까지 걸리는 프레임 (story.ramp)
+local FONT = "default"          -- 글꼴 (story.font): "default" = 16×16 한글 (원본 게임기 글꼴) · "galmuri11" · "galmuri9"
+local LH = 16                   -- 그 글꼴 줄 높이 (메뉴 자리 계산, 시작할 때 잰다)
 local TX = { font = FONT }      -- 글자 옵션 (프레임마다 새 표를 만들지 않게 한 번만)
 local TX0 = { font = FONT, c = 0 }
 local TX2 = { font = FONT, scale = 2 }
@@ -53,7 +60,12 @@ local W                         -- 문구 (WORDS + story.words)
 local G                         -- 저장되는 진행 상태 (아래 new_game)
 local cur                       -- 지금 방 { id, def, map, things }
 local mode = "title"            -- title · field · battle · end
-local mv                        -- 걷는 중 { dx, dy, t }
+local SPEED, SPEED0             -- (free) 프레임당 px: 최고 (T / WALK) · 처음 (T / SLOW)
+local GSTEP, GN                 -- (grid) 한 번에 가는 px · 그만큼 가는 프레임
+local mv                        -- (grid) 걷는 중 { x, y, dx, dy, t }
+local hold = {}                 -- (grid) 누르고 있는 방향 { dir, t = 누른 프레임, steps = 그동안 간 번 }
+local walk = { carry = 0, dist = 0, moving = false, held = 0 }   -- 소수 px 나머지 · 걸음 그림용 거리 · 이번 프레임에 움직였나
+local bumped                    -- 지금 밀고 있는 사람 / 적 (계속 밀어도 다시 걸지 않는다)
 local bt                        -- 전투 중 { e, hp, flash, shake }
 local size = {}                 -- 그림 이름 → { w, h } (그림 칸 수)
 local g = {}                    -- 스크립트에 넘기는 도구 모음
@@ -193,10 +205,12 @@ local function thing_at(cx, cy)
   end
 end
 
-local function enter_room(id, x, y)
+local function enter_room(id, x, y, px, py)
   cur = build_room(id)
   G.room, G.x, G.y = id, x, y
-  mv = nil
+  if GRID and px and (px % GSTEP ~= 0 or py % GSTEP ~= 0) then px, py = nil, nil end   -- 칸 이동은 줄에 맞춘다
+  G.px, G.py = px or x * T, py or y * T    -- 주인공 그림 왼쪽 위 (맵 안 px). G.x, G.y = 가운데가 있는 칸
+  walk.carry, walk.moving, walk.held, bumped, mv = 0, false, 0, nil, nil
   local r = cur.def.rest            -- 쉼터: 쓰러지면 여기서 다시 (true = 들어온 자리, { x =, y = } = 그 칸)
   if r then
     G.rest = { room = id, x = type(r) == "table" and r.x or x, y = type(r) == "table" and r.y or y }
@@ -219,6 +233,7 @@ end
 local function fix(s)          -- 예전 판 저장에 없던 칸 채우기
   s.flags, s.items, s.skills = s.flags or {}, s.items or {}, s.skills or {}
   s.max, s.lv, s.step = s.max or S.hero.hp, s.lv or 1, s.step or 0
+  if s.x and not s.px then s.px, s.py = s.x * T, s.y * T end
   return s
 end
 
@@ -226,7 +241,7 @@ local function restore()
   local s = save.get("game")
   if not s or not S.rooms[s.room] then return false end
   G = fix(s)
-  enter_room(G.room, G.x, G.y)
+  enter_room(G.room, G.x, G.y, s.px, s.py)
   mode = "field"
   return true
 end
@@ -556,56 +571,199 @@ end
 
 local EDGE = { left = "west", right = "east", up = "north", down = "south" }
 
-local function leave(dir, dx, dy)
+local function leave(dir)
   local to = cur.def[EDGE[dir]]
-  if not to then return end
   local r = build_room(to)
-  local x, y = G.x, G.y
-  if dx > 0 then x = 0 elseif dx < 0 then x = r.map.w - 1 end
-  if dy > 0 then y = 0 elseif dy < 0 then y = r.map.h - 1 end
-  x = math.max(0, math.min(r.map.w - 1, x))
-  y = math.max(0, math.min(r.map.h - 1, y))
-  enter_room(to, x, y)
+  local mw, mh = (r.map.w - 1) * T, (r.map.h - 1) * T
+  local px, py = G.px, G.py                       -- 옆으로는 같은 자리 그대로
+  if dir == "right" then px = 0 elseif dir == "left" then px = mw end
+  if dir == "down" then py = 0 elseif dir == "up" then py = mh end
+  px, py = math.max(0, math.min(mw, px)), math.max(0, math.min(mh, py))
+  local held = walk.held
+  enter_room(to, (px + T // 2) // T, (py + T // 2) // T, px, py)
+  walk.held = held                                -- 걸어서 넘어가면 빠르기는 그대로
   if cur.def.enter then run(cur.def.enter) else save_game() end
 end
 
-local function field_update()
-  local walking = false          -- 이번 프레임에 한 칸을 막 다 걸었다 (누르고 이어 걷는 중)
+-- 주인공 몸 (그림보다 조금 작은 상자: 나무 사이 · 모서리를 덜 걸린다)
+local function body(px, py)
+  local m = T // 5
+  return px + m, py + m, T - 2 * m, T - 2 * m
+end
+
+local function thing_in(x, y, w, h)               -- 이 상자에 닿는 사람 · 물건
+  for _, th in ipairs(cur.things) do
+    local tx, ty = th.cx * T, th.cy * T
+    if x < tx + T and tx < x + w and y < ty + T and ty < y + h and shown(th) then return th end
+  end
+end
+
+-- (px, py) 에 설 수 있나. 못 서면 false, 막은 것 (사람 · 물건 · "edge" · nil = 지형)
+local function free(px, py)
+  local x, y, w, h = body(px, py)
+  if x < 0 or y < 0 or x + w > cur.map.w * T or y + h > cur.map.h * T then return false, "edge" end
+  if cur.map:hit(x, y, w, h) then return false end
+  local th = thing_in(x, y, w, h)
+  if th then return false, th end
+  return true
+end
+
+local function touchable(th)
+  return th.def.touch or (th.def.foe and th.def.touch ~= false)
+end
+
+-- 1 px 가기. 막히면 옆으로 칸 줄에 맞춰 1 px 비껴 (모서리에 걸려 멈추지 않게). 막은 것을 돌려준다
+local function step1(dx, dy)
+  local ok, why = free(G.px + dx, G.py + dy)
+  if ok then G.px, G.py = G.px + dx, G.py + dy return end
+  if why == "edge" then return why end
+  -- 줄에서 반 칸 안쪽으로만 비껴 준다: 가장 가까운 칸 줄 쪽으로
+  local p = dx ~= 0 and G.py or G.px
+  local a = (p + T // 2) // T * T
+  if a ~= p then
+    local s = a > p and 1 or -1
+    local nx, ny = dx ~= 0 and G.px or G.px + s, dx ~= 0 and G.py + s or G.py
+    local fx, fy = dx ~= 0 and nx + dx or a + dx, dx ~= 0 and a + dy or ny + dy
+    if free(nx, ny) and free(fx, fy) then G.px, G.py = nx, ny return end
+  end
+  return why or true
+end
+
+-- B · START 메뉴, A 말 걸기. 했으면 true
+local function menu_or_talk()
+  if btnp("b") or btnp("start") then run(field_menu) return true end
+  if btnp("a") then
+    -- 바라보는 쪽 앞 (가운데에서 0.75 칸)의 칸
+    local d = DIRS[G.dir]
+    local cx, cy = G.px + T // 2 + d[1] * (T * 3 // 4), G.py + T // 2 + d[2] * (T * 3 // 4)
+    local th = thing_at(cx // T, cy // T)
+    if th then run(interact, th) return true end
+  end
+end
+
+local function held_dir()
+  for _, d in ipairs(ORDER) do
+    if btn(d) then return d end
+  end
+end
+
+-- 가운데가 새 칸에 들어가면: 문 칸이면 그 방으로 (갔으면 true)
+local function new_cell()
+  local cx, cy = (G.px + T // 2) // T, (G.py + T // 2) // T
+  if cx ~= G.x or cy ~= G.y then
+    G.x, G.y = cx, cy
+    return arrived()
+  end
+end
+
+-- (grid) 그림 칸 전체 (px, py, T, T) 가 설 수 있나. 못 서면 false, 막은 것 (사람 · 물건 · "edge" · nil = 지형)
+local function box_free(px, py)
+  if px < 0 or py < 0 or px + T > cur.map.w * T or py + T > cur.map.h * T then return false, "edge" end
+  if cur.map:hit(px, py, T, T) then return false end
+  local th = thing_in(px, py, T, T)
+  if th then return false, th end
+  return true
+end
+
+local function grid_update()
+  walk.moving = false
   if mv then
     mv.t = mv.t + 1
-    if mv.t < STEP then return end
-    G.x, G.y = G.x + mv.dx, G.y + mv.dy
-    mv = nil
-    if arrived() then return end
-    walking = true
-    -- 같은 프레임에 다음 칸으로 (누르고 있으면 멈칫하지 않고 이어 걷는다)
-  end
-  if btnp("b") or btnp("start") then return run(field_menu) end
-  if btnp("a") then
-    local d = DIRS[G.dir]
-    local th = thing_at(G.x + d[1], G.y + d[2])
-    if th then return run(interact, th) end
-  end
-  for _, dir in ipairs(ORDER) do
-    if btn(dir) then
-      G.dir = dir
-      local dx, dy = DIRS[dir][1], DIRS[dir][2]
-      local nx, ny = G.x + dx, G.y + dy
-      if nx < 0 or ny < 0 or nx >= cur.map.w or ny >= cur.map.h then
-        leave(dir, dx, dy)
-      else
-        local th = thing_at(nx, ny)
-        if th then
-          -- 적에게 걸어 들어가면 싸운다 (touch = false 면 A 로만)
-          if (btnp(dir) or walking) and (th.def.touch or (th.def.foe and th.def.touch ~= false)) then return run(interact, th) end
-        elseif not cur.map:solid(nx, ny) then
-          mv = { dx = dx, dy = dy, t = 0 }
-          G.step = G.step + 1
-        end
-      end
+    walk.moving, walk.bob = true, mv.t % 2 == 1
+    if mv.t < GN then
+      G.px, G.py = mv.x + mv.dx * (GSTEP * mv.t // GN), mv.y + mv.dy * (GSTEP * mv.t // GN)
       return
     end
+    G.px, G.py = mv.x + mv.dx * GSTEP, mv.y + mv.dy * GSTEP
+    mv = nil
+    if new_cell() then return end
+    -- 같은 프레임에 다음 걸음으로 (멈칫하지 않게)
   end
+  if menu_or_talk() then return end
+  local dir = held_dir()
+  if not dir then hold.dir, bumped = nil, nil return end   -- 떼면 지금 자리 (칸 · 반 칸 줄)에서 멈춘다
+  if dir ~= hold.dir then hold.dir, hold.t, hold.steps = dir, frame(), 0 end
+  G.dir = dir
+  local dx, dy = DIRS[dir][1], DIRS[dir][2]
+  local ok, why = box_free(G.px + dx * GSTEP, G.py + dy * GSTEP)
+  -- 적 (touch 인 것)에게 걸어 들어가면 한 번 건다. 계속 밀고 있으면 다시 걸지 않는다 (떼었다 다시 밀면 다시)
+  local th = type(why) == "table" and why or nil
+  if th and th ~= bumped and touchable(th) then
+    bumped = th
+    return run(interact, th)
+  end
+  bumped = th
+  -- 첫 걸음은 바로, 그다음은 HOLD 프레임 넘게 누르고 있을 때만 (톡 눌렀는데 두 번 가지 않게)
+  if hold.steps > 0 and frame() - hold.t < HOLD then return end
+  if ok then
+    mv = { x = G.px, y = G.py, dx = dx, dy = dy, t = 0 }
+    G.step = G.step + 1
+    hold.steps = hold.steps + 1
+  elseif why == "edge" then
+    if cur.def[EDGE[dir]] then hold.steps = hold.steps + 1 return leave(dir) end
+  else
+    -- 칸 줄에서 한 걸음 (반 칸) 비껴 있어 막혔으면: 옆으로 한 걸음 맞춰서 들어간다 (가까운 쪽 · 앞이 빈 쪽)
+    local p = dx ~= 0 and G.py or G.px
+    local off = p % T
+    if off ~= 0 then
+      for _, a in ipairs(off <= T // 2 and { p - off, p - off + T } or { p - off + T, p - off }) do
+        if math.abs(a - p) == GSTEP then
+          local sx, sy = dx ~= 0 and G.px or a, dx ~= 0 and a or G.py
+          if box_free(sx, sy) and box_free(sx + dx * GSTEP, sy + dy * GSTEP) then
+            local s = a > p and 1 or -1
+            mv = { x = G.px, y = G.py, dx = dx ~= 0 and 0 or s, dy = dx ~= 0 and s or 0, t = 0 }
+            G.step = G.step + 1
+            hold.steps = hold.steps + 1
+            return
+          end
+        end
+      end
+    end
+  end
+end
+
+local function free_update()
+  walk.moving = false
+  if menu_or_talk() then return end
+  local dir = held_dir()
+  if not dir then walk.carry, walk.held, bumped = 0, 0, nil return end   -- 떼면 그 자리에서 바로 멈춘다
+  G.dir = dir
+  local dx, dy = DIRS[dir][1], DIRS[dir][2]
+  -- 처음엔 느리게 (미세 조정), 누르고 있으면 RAMP 프레임에 걸쳐 최고 속도로
+  local k = RAMP > 0 and math.min(1, walk.held / RAMP) or 1
+  walk.held = walk.held + 1
+  walk.carry = walk.carry + SPEED0 + (SPEED - SPEED0) * k
+  local n = walk.carry // 1
+  walk.carry = walk.carry - n
+  local x0, y0, hit = G.px, G.py, nil
+  for _ = 1, n do
+    hit = step1(dx, dy)
+    if hit then break end
+  end
+  local moved = math.abs(G.px - x0) + math.abs(G.py - y0)
+  if moved > 0 then
+    walk.moving = true
+    walk.dist = walk.dist + moved
+    if walk.dist >= T // 2 then walk.dist = walk.dist - T // 2; G.step = G.step + 1 end
+    walk.bob = G.step % 2 == 1
+  end
+  if new_cell() then return end
+  if hit == "edge" then
+    if cur.def[EDGE[dir]] then return leave(dir) end
+    hit = nil
+  end
+  local th = type(hit) == "table" and hit or nil
+  -- 적 (touch 인 것)에게 걸어 들어가면 한 번 건다. 계속 밀고 있으면 다시 걸지 않는다
+  if th and th ~= bumped and touchable(th) then
+    bumped = th
+    return run(interact, th)
+  end
+  bumped = th
+end
+
+local function field_update()
+  if GRID then return grid_update() end
+  return free_update()
 end
 
 -- ── 그리기 ──
@@ -618,8 +776,7 @@ end
 
 local function camera()
   local mw, mh = cur.map.w * T, cur.map.h * T
-  local hx, hy = G.x * T, G.y * T
-  if mv then hx, hy = hx + mv.dx * mv.t * T // STEP, hy + mv.dy * mv.t * T // STEP end
+  local hx, hy = G.px // 1, G.py // 1
   local cx = mw <= VIEW_W and -(VIEW_W - mw) // 2 or math.max(0, math.min(mw - VIEW_W, hx - VIEW_W // 2 + T // 2))
   local cy = mh <= VIEW_H and -(VIEW_H - mh) // 2 or math.max(0, math.min(mh - VIEW_H, hy - VIEW_H // 2 + T // 2))
   return -cx, TOP - cy, hx, hy
@@ -661,7 +818,7 @@ local function draw_field()
   end
   local s, flip = hero_sprite(G.dir, G.step)
   local frames = size[s .. "2"] or s:sub(-1) == "2"       -- 걸음 그림이 있으면 통통 튀지 않는다
-  local bob = (mv and mv.t % 2 == 1 and not frames) and -1 or 0
+  local bob = (walk.moving and walk.bob and not frames) and -1 or 0
   spr(s, ox + hx, oy + hy + bob, { scale = SCALE, flip = flip })
 
   rect(0, 0, 400, TOP, 1, true)
@@ -764,7 +921,23 @@ end
 function M.start(story, art)
   S, A = story, art
   T, SCALE = S.tile or T, S.scale or SCALE
-  STEP = math.max(1, S.walk or STEP)
+  FONT = S.font or FONT
+  TX.font, TX0.font, TX2.font = FONT, FONT, FONT
+  ui.font(FONT)                                   -- 대화창 · 메뉴도 같은 글꼴로
+  local prev = font(FONT)
+  LH = font_height()
+  font(prev)
+  local mode_ = S.move or "grid"
+  if mode_ ~= "grid" and mode_ ~= "free" then fail("story.lua: move must be \"grid\" or \"free\" (got %s)", tostring(mode_)) end
+  GRID = mode_ == "grid"
+  WALK = math.max(1, S.walk or WALK)
+  STEPC = S.step or STEPC
+  HOLD = math.max(0, S.hold or HOLD)
+  SLOW = math.max(WALK, S.slow or SLOW)
+  RAMP = math.max(0, S.ramp or RAMP)
+  SPEED, SPEED0 = T / WALK, T / SLOW
+  GSTEP = math.max(1, math.floor(T * STEPC + 0.5))
+  GN = math.max(1, math.floor(WALK * GSTEP / T + 0.5))
   W = {}
   for k, v in pairs(WORDS) do W[k] = v end
   for k, v in pairs(S.words or {}) do W[k] = v end
@@ -777,7 +950,7 @@ function M.start(story, art)
 
   function init()
     mode = "title"
-    G, cur, mv, bt = nil, nil, nil, nil
+    G, cur, bt, bumped, mv = nil, nil, nil, nil, nil
   end
 
   function update()

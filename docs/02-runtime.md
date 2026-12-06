@@ -62,7 +62,7 @@ m42_lua.c                    Lua VM · API 바인딩 · 힙 한도 · 명령 수
 | `circ(x, y, r, [c], [fill])` | 원 |
 | `text(x, y, s, [c 또는 opt])` → 폭 | 글자 (바탕 투명). `opt` = `{c=, font=, scale=, outline=, wrap=}`. 가장 긴 줄의 폭(px)을 돌려줌 |
 | `text_width(s, [opt])` → 폭, 높이 | 그리지 않고 크기만 |
-| `font([name])` → 이전 이름 | 글꼴 바꾸기: `"default"` (16px) · `"galmuri9"` (12px) · `"galmuri11"` (16px). 자세한 것은 [05-fonts.md](05-fonts.md) |
+| `font([name])` → 이전 이름 | 글꼴 바꾸기: `"default"` (16px) · `"galmuri9"` (12px) · `"galmuri11"` (16px). `"default"` 에 없는 기호 (· × → …) 는 galmuri11 에서 빌린다. 자세한 것은 [05-fonts.md](05-fonts.md) |
 | `font_height()` → px | 지금 글꼴의 줄 높이 |
 | `map.new(rows, legend, [opt])` → 맵 | 글자 줄로 그린 타일 맵. `m:draw` · `m:hit` · `m:get` · `m:set` … (아래 "타일 맵") |
 | `ui.dialog` · `ui.menu` · `ui.ask` · `ui.run` · `ui.wait` · `ui.busy` · `ui.close` | 대화창 · 메뉴 (아래 "대화창 · 메뉴") |
@@ -141,6 +141,7 @@ end)
 | `ui.ask(who, text, items, [done 또는 opt])` → 번호, 글 | 대화창에 물음, 그 위 오른쪽에 메뉴 |
 | `ui.run(fn)` | `fn` 을 코루틴으로. 안에서 받을 함수 없이 부른 `ui.dialog` · `ui.menu` · `ui.ask` 는 닫힐 때까지 기다리고 결과를 돌려준다 |
 | `ui.wait(n)` | `ui.run` 안에서 n 프레임 쉬기 (컷신) |
+| `ui.font([name])` → 이전 이름 | 대화창 · 메뉴 글꼴 (기본 `"galmuri11"`, 불러올 때마다 처음으로). 없는 이름이면 오류 |
 | `ui.busy()` / `ui.close()` | 무엇이 열려 있나 / 모두 닫기 (받을 함수 부르지 않음, `ui.run` 도 끝) |
 
 - **열려 있는 동안 런타임이 입력을 맡고 `update()` 를 부르지 않는다.** `draw()` 는 부르고 그 뒤에 대화창 · 메뉴를 그린다. 닫힌 프레임에도 `update()` 를 건너뛰므로, 대화를 닫은 A 가 게임에서 다시 "말 걸기" 가 되지 않는다.

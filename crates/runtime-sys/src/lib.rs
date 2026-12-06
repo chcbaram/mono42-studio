@@ -465,6 +465,16 @@ mod tests {
         vm.load("log(font())", "t.lua").unwrap();
         assert_eq!(vm.drain_log(), vec!["default"]);
         assert!(vm.load("font('nope')", "t.lua").is_err());
+        // default 에 없는 기호는 galmuri11 에서 빌린다 ('?' 폭 8 이 아니라 그 글자 폭)
+        let x = size(&mut vm, "'×'");
+        let x11 = size(&mut vm, "'×', {font='galmuri11'}");
+        assert_eq!(x, x11);
+        // ui.font: 대화창 · 메뉴 글꼴. 이전 이름을 돌려주고, 지금 글꼴은 건드리지 않는다
+        vm.load("log(ui.font('default')) log(ui.font()) log(font())", "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["galmuri11", "default", "default"]);
+        assert!(vm.load("ui.font('nope')", "t.lua").is_err());
+        vm.load("log(ui.font())", "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["galmuri11"], "불러올 때마다 처음으로");
     }
 
     #[test]
