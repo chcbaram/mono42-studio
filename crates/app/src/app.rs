@@ -82,6 +82,8 @@ pub struct App {
     mouse: Buttons,
     /// 마우스로 LCD 화면을 누르고 있는 자리 (화면 픽셀) = 터치.
     touch: Option<(i32, i32)>,
+    /// 기울기 (g, STATS 의 패드로 정함). 놓은 판 = (0, 0).
+    tilt: (f32, f32),
     show_left: bool,
     show_right: bool,
     show_console: bool,
@@ -152,6 +154,7 @@ impl App {
             keys: Buttons::default(),
             mouse: Buttons::default(),
             touch: None,
+            tilt: (0.0, 0.0),
             show_left: true,
             show_right: true,
             show_console: true,
@@ -878,7 +881,8 @@ impl App {
                     press.step(&mut self.sim, ran);
                     ran += 1;
                 }
-                self.sim.set_touch(self.touch); // 다시 창의 마우스로
+                self.sim.set_touch(self.touch); // 다시 창의 마우스 · 패드로
+                self.sim.set_tilt(self.tilt.0, self.tilt.1);
                 let new = (self.sim.pushed - before) as usize;
                 let lines: Vec<&str> =
                     self.sim.log.iter().skip(self.sim.log.len().saturating_sub(new)).map(|l| l.text.as_str()).collect();
@@ -1498,16 +1502,25 @@ impl App {
             // 실제 픽셀 배율. 1pt 보다 작게는 줄이지 않는다 (Retina 에서 1배 = 반 크기라 너무 작다).
             let fit = |w: f32| ((avail * ppp) / w).floor().min(3.0 * ppp.ceil());
             let frame = self.device_frame && fit(shell::BODY_W) >= ppp.ceil();
+            // 진동: 본체를 프레임마다 조금씩 흔든다 (LCD 픽셀, 세기만큼)
+            let vibe = self.sim.vm().vibe();
+            let shake = if vibe > 0 {
+                let f = self.sim.vm().frames() as i32;
+                let k = 0.5 + 1.5 * vibe as f32 / 255.0;
+                egui::vec2(((f * 7) % 3 - 1) as f32, ((f * 5 + 1) % 3 - 1) as f32) * k
+            } else {
+                egui::Vec2::ZERO
+            };
             ui.vertical_centered(|ui| {
                 if frame {
                     let px = fit(shell::BODY_W).max(ppp.ceil()) / ppp;
-                    (self.mouse, self.touch) = shell::show(ui, t, px, self.keys, egui::Vec2::ZERO);
+                    (self.mouse, self.touch) = shell::show(ui, t, px, self.keys, shake);
                 } else {
                     self.mouse = Buttons::default();
                     let px = fit(rt::SCREEN_W as f32).max(ppp.ceil()) / ppp;
                     let size = egui::vec2(rt::SCREEN_W as f32, rt::SCREEN_H as f32) * px;
                     let (r, resp) = ui.allocate_exact_size(size, egui::Sense::drag());
-                    let r = egui::Rect::from_min_size(shell::snap(ui, r.min), size);
+                    let r = egui::Rect::from_min_size(shell::snap(ui, r.min + shake * px), size);
                     let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
                     ui.painter().image(t, r, uv, Color32::WHITE);
                     self.touch = shell::touch_at(ui, &resp, r, px);
@@ -1536,6 +1549,22 @@ impl App {
             ui.label(match self.touch {
                 Some((x, y)) => theme::text(ui, format!("{x}, {y}"), Tone::Info),
                 None => theme::text(ui, "--", Tone::Dim),
+            });
+            ui.end_row();
+            theme::field(ui, "tilt");
+            ui.horizontal(|ui| {
+                tilt_pad(ui, &mut self.tilt);
+                let (x, y) = self.tilt;
+                let t = if x == 0.0 && y == 0.0 { Tone::Dim } else { Tone::Info };
+                ui.label(theme::text(ui, format!("x {x:+.2}\ny {y:+.2}"), t));
+            });
+            ui.end_row();
+            theme::field(ui, "vibrate");
+            let v = self.sim.vm().vibe();
+            ui.label(if v > 0 {
+                theme::text(ui, format!("on  {:.0}%", v as f32 * 100.0 / 255.0), Tone::Warn)
+            } else {
+                theme::text(ui, "--", Tone::Dim)
             });
             ui.end_row();
             theme::field(ui, "buttons");
@@ -1813,6 +1842,7 @@ impl eframe::App for App {
         }
         self.keys = shell::keyboard(ctx) | self.shot.as_ref().map_or(Buttons::default(), |s| s.hold);
         self.sim.set_touch(self.touch);
+        self.sim.set_tilt(self.tilt.0, self.tilt.1);
         if f10 {
             self.sim.paused = true;
             self.sim.frame(self.keys | self.mouse);
@@ -2028,4 +2058,34 @@ fn short_path(ui: &egui::Ui, dir: &std::path::Path, width: f32) -> String {
         }
     }
     format!("…/{}", parts.last().copied().unwrap_or_default())
+}
+
+/// 기울기 패드: 점을 끌어 기울인다 (원 안 = -1 ~ 1 g, 오른쪽 · 아래로 끌면 그쪽이 내려감). 두 번 누르면 평평하게.
+fn tilt_pad(ui: &mut egui::Ui, tilt: &mut (f32, f32)) {
+    use egui::{pos2, vec2, Stroke};
+    let p = theme::pal(ui);
+    let s = 2.0 * ui.spacing().interact_size.y;
+    let (rect, resp) = ui.allocate_exact_size(vec2(s, s), egui::Sense::click_and_drag());
+    let c = rect.center();
+    let r = s / 2.0 - 4.0;
+    if resp.double_clicked() {
+        *tilt = (0.0, 0.0);
+    } else if resp.dragged() || resp.is_pointer_button_down_on() {
+        if let Some(m) = resp.interact_pointer_pos() {
+            let mut d = (m - c) / r;
+            if d.length() > 1.0 {
+                d = d.normalized();
+            }
+            *tilt = ((d.x * 100.0).round() / 100.0, (d.y * 100.0).round() / 100.0);
+        }
+    }
+    let painter = ui.painter();
+    painter.rect_filled(rect, 0.0, p.input_bg);
+    painter.circle_stroke(c, r, Stroke::new(1.0, p.border));
+    painter.line_segment([pos2(c.x - r, c.y), pos2(c.x + r, c.y)], Stroke::new(1.0, p.line));
+    painter.line_segment([pos2(c.x, c.y - r), pos2(c.x, c.y + r)], Stroke::new(1.0, p.line));
+    let dot = c + vec2(tilt.0, tilt.1) * r;
+    let col = if *tilt == (0.0, 0.0) { theme::tone(ui, Tone::Dim) } else { p.info };
+    painter.circle_filled(dot, 4.0, col);
+    resp.on_hover_text("끌어서 기울이기 (오른쪽 · 아래로 끌면 그쪽이 내려감) · 두 번 누르면 평평하게");
 }

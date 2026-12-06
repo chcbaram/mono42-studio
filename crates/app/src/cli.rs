@@ -50,14 +50,16 @@ pub fn new_cmd(args: &[String]) -> Result<String, String> {
     Ok(format!("created {} from '{}': {}", dir.display(), t.info.name, p.list().join(" ")))
 }
 
-/// 입력 기록: 버튼 (시작, 끝, 버튼) · 터치 (시작, 끝, x, y). 끝 포함.
+/// 입력 기록: 버튼 (시작, 끝, 버튼) · 터치 (시작, 끝, x, y) · 기울기 (시작, 끝, x, y g). 끝 포함.
 #[derive(Debug, Default, Clone)]
 pub struct Press {
     pub keys: Vec<(u32, u32, Buttons)>,
     pub touch: Vec<(u32, u32, i32, i32)>,
+    pub tilt: Vec<(u32, u32, f32, f32)>,
 }
 
-/// `0-30:right+a,45:start,60-62:@120x80` → [`Press`]. `@XxY` = 그 프레임들 동안 화면 (X, Y) 를 터치.
+/// `0-30:right+a,45:start,60-62:@120x80,70-90:^0.5x-0.3` → [`Press`].
+/// `@XxY` = 그 프레임들 동안 화면 (X, Y) 를 터치, `^XxY` = 기울기 (g, 그 밖의 프레임은 놓은 판).
 pub fn parse_press(spec: &str) -> Result<Press, String> {
     let mut out = Press::default();
     for part in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
@@ -69,6 +71,16 @@ pub fn parse_press(spec: &str) -> Result<Press, String> {
         };
         let mut mask = Buttons::default();
         for n in btns.split('+').map(str::trim) {
+            if let Some(xy) = n.strip_prefix('^') {
+                let bad = || format!("bad tilt '{n}' in '{part}' (like ^0.5x-0.3)");
+                let (x, y) = xy.split_once(['x', 'X']).ok_or_else(bad)?;
+                let (x, y): (f32, f32) = (x.trim().parse().map_err(|_| bad())?, y.trim().parse().map_err(|_| bad())?);
+                if !(x.is_finite() && y.is_finite() && x.abs() <= 1.0 && y.abs() <= 1.0) {
+                    return Err(bad());
+                }
+                out.tilt.push((a, b, x, y));
+                continue;
+            }
             if let Some(xy) = n.strip_prefix('@') {
                 let bad = || format!("bad touch '{n}' in '{part}' (like @120x80)");
                 let (x, y) = xy.split_once(['x', 'X']).ok_or_else(bad)?;
@@ -100,9 +112,16 @@ impl Press {
         self.touch.iter().rev().find(|(a, b, _, _)| (*a..=*b).contains(&f)).map(|&(_, _, x, y)| (x, y))
     }
 
+    /// 프레임 `f` 의 기울기 (없으면 놓은 판).
+    pub fn tilt_at(&self, f: u32) -> (f32, f32) {
+        self.tilt.iter().rev().find(|(a, b, _, _)| (*a..=*b).contains(&f)).map_or((0.0, 0.0), |&(_, _, x, y)| (x, y))
+    }
+
     /// 프레임 `f` 의 입력을 넣고 한 프레임.
     pub fn step(&self, sim: &mut Sim, f: u32) {
         sim.set_touch(self.touch_at(f));
+        let (x, y) = self.tilt_at(f);
+        sim.set_tilt(x, y);
         sim.frame(self.held(f));
     }
 }
@@ -148,6 +167,8 @@ pub struct RunReport {
     pub shots: Vec<(u32, Vec<u8>)>,
     /// 만든 소리 전부 (SND_RATE, 모노 16비트). `run --wav` 가 파일로.
     pub audio: Vec<i16>,
+    /// 진동이 켜져 있던 프레임 수.
+    pub vibe_frames: u32,
 }
 
 impl RunReport {
@@ -164,6 +185,15 @@ impl RunReport {
     }
 
     /// 소리가 났으면 한 줄: 길이 · 가장 큰 값 (없으면 None).
+    /// 소리 · 진동 요약 줄 (난 것만).
+    pub fn extra_lines(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.sound_line().into_iter().collect();
+        if self.vibe_frames > 0 {
+            v.push(format!("-- vibrate: {} frames", self.vibe_frames));
+        }
+        v
+    }
+
     pub fn sound_line(&self) -> Option<String> {
         let sr = mono42_runtime_sys::SND_RATE as usize;
         let on = self.audio.iter().filter(|&&s| s != 0).count();
@@ -218,9 +248,11 @@ pub fn run_project(
     let mut ran = 0;
     let mut ops_max = sim.vm().instr();
     let mut audio = Vec::new();
+    let mut vibe_frames = 0;
     while ran < frames && sim.error.is_none() {
         press.step(&mut sim, ran);
         audio.extend(sim.take_audio(usize::MAX));
+        vibe_frames += u32::from(sim.vm().vibe() > 0);
         ops_max = ops_max.max(sim.vm().instr());
         if shots.contains(&ran) && sim.error.is_none() {
             shot_v.push((ran, sim.vm().framebuffer().to_vec()));
@@ -242,6 +274,7 @@ pub fn run_project(
         ops_max,
         shots: shot_v,
         audio,
+        vibe_frames,
     }
 }
 
@@ -264,7 +297,7 @@ pub fn run_cmd(args: &[String]) -> Result<(String, bool), String> {
     for n in r.budget_notes() {
         out.push_str(&format!("-- {n}\n"));
     }
-    if let Some(l) = r.sound_line() {
+    for l in r.extra_lines() {
         out.push_str(&l);
         out.push('\n');
     }
@@ -345,6 +378,9 @@ mod tests {
         assert_eq!((t.touch_at(2), t.touch_at(3), t.touch_at(4)), (None, Some((120, 80)), Some((7, 9))));
         assert!(t.held(4).get(shell::Btn::A));
         assert!(parse_press("1:@12").is_err() && parse_press("1:@ax3").is_err());
+        let g = parse_press("2-3:^0.5x-0.25").unwrap();
+        assert_eq!((g.tilt_at(1), g.tilt_at(2)), ((0.0, 0.0), (0.5, -0.25)));
+        assert!(parse_press("1:^2x0").is_err() && parse_press("1:^0.1").is_err());
     }
 
     /// 틀마다: 만들고 → 창 없이 돌려서 오류가 없다 (모으기는 대화를 넘기고 움직여 본다).

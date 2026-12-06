@@ -116,7 +116,7 @@ rect / line / circ / pset
 btn(k) / btnp(k)       -- up down left right a b start select
 sfx(name) / tone(hz, ms) / voice(text)   -- voice: 글자 CRC32 → WAV  (→ snd.tone · snd.play · snd.voice, 02-runtime.md)
 save.set(k, v) / save.get(k)
-vibrate(ms)  tilt()  time()  rnd(n)
+vibrate(ms)  tilt()  time()  rnd(n)   -- vibrate · vibrating · tilt (02-runtime.md "진동 · 기울기")
 touch()                -- LCD 터치 (I2C1) → touch · touchp · touchr (02-runtime.md)
 ui.dialog(who, pages)  ui.menu(items)   -- 킷 공통 UI
 log(fmt, ...)
@@ -289,3 +289,4 @@ ap/modules/
 - **2026-12-06 — 왼쪽 패널 정돈** (06-projects.md): 제목과 내용의 들여쓰기가 모호하다 (사용자, baram-can-studio 참조) → 프로젝트 정보를 STATS 처럼 `theme::field` 표 (`NAME` · `FOLDER` · `TEMPLATE`), 파일 목록은 따로 `FILES` 구역. 구역 제목 글자 · 이름표 · 파일 아이콘이 모두 `TEXT_INSET` 세로줄, 꺾쇠는 그 왼쪽 여백에. 줄 높이 = 표 한 줄. 파일 나무는 VS Code 탐색기 참조 (사용자): 가는 꺾쇠, 들여쓰기 안내선, 종류별 색 아이콘 (직접 그림, 아이콘 테마 그림은 안 가져옴), 펼친 폴더는 열린 모양
 - **2026-12-06 — Run 메뉴를 열면 Studio 가 꺼지던 것 고침**: 소리 때 넣은 `Run > Sound` 체크 항목이 체크 칸 없는 메뉴 (`menu_top(.., gutter = false, ..)`) 에 있어 `theme.rs` 의 debug_assert 에 걸렸다 (디버그 빌드만). Run 메뉴를 체크 칸 메뉴로. 메뉴를 열린 채로 찍어 확인
 - **2026-12-06 — 터치 API · 예제 바로 열기** (02-runtime.md "터치", 06-projects.md): 런타임 `touch()` · `touchp()` · `touchr()` → x, y (한 점, 화면 픽셀, 호스트가 `m42_touch_set`). 런타임 대화창은 톡 = A, 메뉴는 항목을 톡 = 고름. 시뮬레이터: LCD 화면을 마우스로 누르면 터치 (STATS `TOUCH`), 창 없이 `--press` · MCP 에 `@XxY`. 입력 기록을 `cli::Press` (버튼 + 터치) 로. 예제 게임 `games/bugtap` (버그 잡기: 톡 · 방향키 + A, 최고 기록 저장, 끝 메뉴도 톡). File > Examples ▸ (예제 게임 baram · bugtap 을 앱에 넣어 둠 + 내장 틀, 메모리로 바로 열림) · File > Save copy as… (새 폴더로 복사해 열기). 오른쪽 패널도 스크롤 (시뮬레이터를 크게 하면 STATS 가 넘침, 사용자). 시험 `touch_api_and_ui` · `examples_open_run_and_copy` · press 문법 (runtime-sys 22 · app 39), arm-check 경고 0. 창 없이 확인: 칸마다 톡 → 8 마리, 끝 메뉴 "처음으로" 톡 → 제목. 다음: 진동 · 기울기 (IMU)
+- **2026-12-06 — 진동 · 기울기 API** (02-runtime.md "진동 · 기울기"): 런타임 `m42_io.c` — `vibrate(ms | {켬, 끔, …}, [세기])` · `vibrating()` · `tilt()` → x, y, z (g). 진동 시간은 `m42_vm_frame` 이 프레임마다 줄이고 호스트는 `m42_vibe()` 세기를 읽는다, 기울기는 호스트가 `m42_tilt_set` (mg). Studio: 진동이 나면 본체가 떨림 (원래 있던 `shake` 자리), STATS `TILT` 패드 (끌기 · 두 번 눌러 평평) · `VIBRATE`. 창 없이 `^XxY` · `-- vibrate: N frames`. 예제 `games/tiltball` (공 굴리기: 기울여 별 다섯, 벽 부딪힘 = 빠르기만큼 진동, 구멍 = 무늬, 방향키로도) 를 File > Examples 에. 만들다 걸린 것: `snd.tone(90 + speed * 20, …)` 처럼 소수 Hz 가 오류 → `snd.tone` · `opt` 의 수를 반올림해 받게. 시험 `vibrate_and_tilt` (100 ms = 3 프레임, 무늬, 세기, 멈춤, 16 칸 넘으면 오류, tilt 값) · press `^` 문법 · 예제 셋 (runtime-sys 23 · app 39). 다음: 기기 연결 · 실기기 (보류 중), 여러 점 터치 · 자이로는 필요할 때

@@ -28,5 +28,6 @@ void m42_ui_draw(lua_State *l);
 
 /* ── 소리 (m42_snd.c) ── `snd` 표. 채널 · 음성을 비운다 */
 void m42_snd_open(lua_State *l);
+void m42_io_open(lua_State *l);
 
 #endif /* M42_INTERNAL_H_ */

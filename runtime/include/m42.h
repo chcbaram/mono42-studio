@@ -130,6 +130,17 @@ int  m42_touch(int *x, int *y);   /* 닿아 있으면 1 + 자리 */
 int  m42_touchp(int *x, int *y);  /* 이번 프레임에 막 닿음 */
 int  m42_touchr(int *x, int *y);  /* 이번 프레임에 막 뗌 (자리 = 마지막으로 닿은 곳) */
 
+/* ── 진동 · 기울기 (m42_io.c) ──────────────────────────────
+ * 진동: 프레임마다 m42_vm_frame 뒤에 m42_vibe() 로 세기 (0 = 끔, 255 = 가장 셈) 를 읽어 모터에.
+ * 무늬 ms = {켬, 끔, 켬, …} (16 개까지, 한 칸 최대 5000). 시간은 m42_vm_frame 이 1000/fps ms 씩 줄인다.
+ * 기울기: IMU 가속도 (mg). 놓은 판 = (0, 0, 1000). x + = 오른쪽이 내려감, y + = 아래(사람 쪽)가 내려감. */
+void    m42_vibrate(const uint16_t *ms, int n, uint8_t strength);
+uint8_t m42_vibe(void);
+void    m42_vibe_advance(int ms);
+void    m42_vibe_reset(void);
+void    m42_tilt_set(int x_mg, int y_mg, int z_mg);
+void    m42_tilt(int *x_mg, int *y_mg, int *z_mg);
+
 /* ── 난수 (m42_btn.c) ──────────────────────────────────────
  * 기기 · 시뮬레이터에서 같은 순서가 나오게 자체 xorshift32. 게임을 불러올 때 같은 씨앗으로 다시 시작한다
  * (입력 기록 재생 · 자동 시험이 같은 결과를 내도록). */

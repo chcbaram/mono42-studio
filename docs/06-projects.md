@@ -55,7 +55,7 @@ robo-star/
 | File > Open project… | `cart.json` 이 있는 폴더 |
 | File > Save (⌘S) | 편집기 파일 저장 + 다시 실행 |
 | File > Save copy as… | 지금 파일을 새 폴더로 복사하고 그 폴더를 연다 (메모리 예제를 고쳐 남길 때, `save.m42` 는 빼고) |
-| File > Examples ▸ | 누르면 바로 메모리 프로젝트로 열려 돈다. 예제 게임 (저장소 `games/` 를 앱에 넣어 둠: 바람의 펌웨어 수련기 — 음성 빼고, 버그 잡기 — 터치) + 내장 틀 셋. 폴더가 없으니 남기려면 Save copy as |
+| File > Examples ▸ | 누르면 바로 메모리 프로젝트로 열려 돈다. 예제 게임 (저장소 `games/` 를 앱에 넣어 둠: 바람의 펌웨어 수련기 — 음성 빼고, 버그 잡기 — 터치, 공 굴리기 — 기울기 · 진동) + 내장 틀 셋. 폴더가 없으니 남기려면 Save copy as |
 | File > Save as template… | 지금 프로젝트를 내 틀로 |
 | Project > Open design.md | 설계서를 편집기에 |
 | AI > Update CLAUDE.md · .mcp.json | 안내 · MCP 설정을 지금 Studio 판으로 다시 씀 (API 가 늘었거나 실행 파일을 옮겼을 때) |

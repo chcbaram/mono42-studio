@@ -36,6 +36,8 @@ pub mod ffi {
         pub fn m42_font_add(name: *const c_char, data: *const u8, len: usize) -> c_int;
         pub fn m42_btn_set(mask: u8);
         pub fn m42_touch_set(down: c_int, x: c_int, y: c_int);
+        pub fn m42_vibe() -> u8;
+        pub fn m42_tilt_set(x_mg: c_int, y_mg: c_int, z_mg: c_int);
         pub fn m42_log_pop(buf: *mut c_char, size: c_int) -> c_int;
         pub fn m42_vm_load(src: *const c_char, len: usize, name: *const c_char) -> c_int;
         pub fn m42_vm_frame() -> c_int;
@@ -246,6 +248,18 @@ impl Vm {
     /// 쓰기 간격(`M42_SAVE_EVERY`) 때문에 아직 안 쓴 저장을 지금 쓴다. 그 뒤 [`Vm::take_save`].
     pub fn flush_save(&mut self) {
         unsafe { ffi::m42_vm_save_flush() };
+    }
+
+    /// 지금 진동 세기 (0 = 끔 · 255 = 가장 셈). 프레임 뒤에 읽는다.
+    pub fn vibe(&self) -> u8 {
+        unsafe { ffi::m42_vibe() }
+    }
+
+    /// 기울기 (g, 놓은 판 = 0, 0). x + = 오른쪽이 내려감, y + = 아래가 내려감. z 는 1 g 가 되게 채운다.
+    pub fn set_tilt(&mut self, x: f32, y: f32) {
+        let z = (1.0 - x * x - y * y).max(0.0).sqrt();
+        let mg = |v: f32| (v * 1000.0).round() as c_int;
+        unsafe { ffi::m42_tilt_set(mg(x), mg(y), mg(z)) };
     }
 
     /// 터치 자리 (화면 픽셀, 안 닿았으면 None). 바꿀 때까지 프레임마다 그대로 넣는다.
@@ -851,6 +865,46 @@ mod tests {
         vm.load("log(snd.busy('voice'))", "t.lua").unwrap();
         assert_eq!(vm.drain_log(), vec!["false"]);
         vm.set_files(BTreeMap::new());
+    }
+
+    #[test]
+    fn vibrate_and_tilt() {
+        let mut vm = Vm::lock();
+        vm.set_save(None);
+        vm.set_tilt(0.0, 0.0);
+        vm.load(
+            r#"
+            function update()
+              local f = frame()
+              if f == 1 then vibrate(100) end           -- 30 fps: 3 프레임
+              if f == 10 then vibrate({100, 100, 100}, 0.5) end
+              if f == 20 then vibrate(2000) end
+              if f == 22 then vibrate(0) end
+              log("%d %s", f, tostring(vibrating()))
+            end
+            "#,
+            "main.lua",
+        )
+        .unwrap();
+        let mut on = Vec::new();
+        for _ in 0..24 {
+            vm.frame(0).unwrap();
+            on.push(vm.vibe());
+        }
+        let ix = |v: &[u8]| v.iter().enumerate().filter(|(_, b)| **b > 0).map(|(i, _)| i + 1).collect::<Vec<_>>();
+        // 프레임 1 ~ 3 (100 ms), 무늬 100 켬 · 100 끔 · 100 켬 (반 세기) = 10 ~ 12 · 16 ~ 18, 2000 → 20 · 21 (22 에서 멈춤)
+        assert_eq!(ix(&on), vec![1, 2, 3, 10, 11, 12, 16, 17, 18, 20, 21]);
+        assert_eq!((on[0], on[9]), (255, 128));
+        assert!(vm.drain_log().contains(&"2 true".to_string()));
+        assert!(vm.load("vibrate({1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17})", "t.lua").is_err());
+
+        vm.load("log('%.2f %.2f %.2f', tilt())", "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["0.00 0.00 1.00"]);
+        vm.load("snd.tone(123.6, 40.2, { to = 200.5 })", "t.lua").expect("tone takes fractional hz · ms");
+        vm.set_tilt(0.6, -0.8);
+        vm.load("log('%.2f %.2f %.2f', tilt())", "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["0.60 -0.80 0.00"]);
+        vm.set_tilt(0.0, 0.0);
     }
 
     #[test]

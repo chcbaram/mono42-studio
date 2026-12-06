@@ -372,11 +372,19 @@ static int opt_vol(lua_State *l, int t, const char *k, int def)
   return v;
 }
 
+/* 수 (소수면 반올림 — 계산한 Hz · ms 를 그대로 넘겨도 되게) */
+static lua_Integer check_round(lua_State *l, int i)
+{
+  lua_Number v = luaL_checknumber(l, i);
+  luaL_argcheck(l, v > -1e9 && v < 1e9, i, "number out of range");
+  return (lua_Integer)(v < 0 ? v - 0.5 : v + 0.5);
+}
+
 static lua_Integer opt_int(lua_State *l, int t, const char *k, lua_Integer def)
 {
   if (!lua_istable(l, t)) return def;
   lua_getfield(l, t, k);
-  lua_Integer v = lua_isnil(l, -1) ? def : luaL_checkinteger(l, -1);
+  lua_Integer v = lua_isnil(l, -1) ? def : check_round(l, -1);
   lua_pop(l, 1);
   return v;
 }
@@ -407,7 +415,7 @@ static int opt_ch(lua_State *l, int t)
 /* snd.tone(hz, ms, [opt]) → 채널 */
 static int l_tone(lua_State *l)
 {
-  lua_Integer hz = luaL_checkinteger(l, 1), ms = luaL_checkinteger(l, 2);
+  lua_Integer hz = check_round(l, 1), ms = check_round(l, 2);
   luaL_argcheck(l, hz >= 0, 1, "hz must be >= 0");
   luaL_argcheck(l, ms >= 0, 2, "ms must be >= 0");
   lua_Integer to = opt_int(l, 3, "to", 0);

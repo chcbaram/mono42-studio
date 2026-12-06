@@ -117,6 +117,11 @@ const EXAMPLES: &[Example] = &[
         ["cart.json", "main.lua", "rpg.lua", "story.lua", "art.lua", "design.md"]
     ),
     example!("bugtap", "터치 API 예제 — 구멍에서 나오는 버그를 톡 눌러 잡는다", ["cart.json", "main.lua", "design.md"]),
+    example!(
+        "tiltball",
+        "기울기 · 진동 API 예제 — 기울여 공을 굴려 별을 모은다 (STATS 의 TILT 패드)",
+        ["cart.json", "main.lua", "design.md"]
+    ),
 ];
 
 pub fn examples() -> Vec<Template> {
@@ -587,13 +592,15 @@ mod tests {
     #[test]
     fn examples_open_run_and_copy() {
         let ex = examples();
-        assert!(ex.iter().any(|t| t.info.name == "baram") && ex.iter().any(|t| t.info.name == "bugtap"));
+        for n in ["baram", "bugtap", "tiltball"] {
+            assert!(ex.iter().any(|t| t.info.name == n), "{n}");
+        }
         for t in &ex {
             let p = Project::example(t);
             assert_eq!(p.cart.id, t.info.name, "cart.json 그대로 (제목 · 틀 유지)");
             assert!(p.list().contains(&CLAUDE_MD.to_string()));
             // 제목에서 A 로 시작해 조금 돌려도 오류가 없다
-            let press = crate::cli::parse_press("5:a,20:a,30-60:down,70:@200x150").unwrap();
+            let press = crate::cli::parse_press("5:a,20:a,30-60:down,70:@200x150,75-89:^0.5x0.5").unwrap();
             let r = crate::cli::run_project(&p, 90, &press, &[], false);
             assert!(r.error.is_none(), "{}: {:?}", t.info.name, r.error);
         }

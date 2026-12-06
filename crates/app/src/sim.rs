@@ -96,6 +96,11 @@ impl Sim {
         self.audio_peak = 0;
     }
 
+    /// 기울기 (g, 놓은 판 = 0, 0).
+    pub fn set_tilt(&mut self, x: f32, y: f32) {
+        self.vm.set_tilt(x, y);
+    }
+
     /// 터치 자리 (화면 픽셀, 안 닿았으면 None). 바꿀 때까지 프레임마다 그대로.
     pub fn set_touch(&mut self, t: Option<(i32, i32)>) {
         self.vm.set_touch(t);
