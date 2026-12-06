@@ -13,6 +13,7 @@ mono42-studio/
 │  │  │  ├─ main.rs        진입점. 하위 명령 `new` · `run` · `icon` · `font`, 창 아이콘
 │  │  │  ├─ app.rs         STUDIO 화면: 메뉴 · 상태 줄 · 3단 배치 · 편집기 · 콘솔 · STATS
 │  │  │  ├─ project.rs     프로젝트 폴더 · 틀 · 파일 감시 상태 · CLAUDE.md (06 문서)
+│  │  │  ├─ mcp_tools.rs   MCP 도구 (sim_run · sim_explore · api_reference · template_list · project_new), `mcp` 하위 명령
 │  │  │  ├─ cli.rs         창 없이: new (틀에서 만들기) · run (돌려서 기록 · 오류 · PNG)
 │  │  │  ├─ sim.rs         시뮬레이터: 런타임을 30 fps 로 돌리고 기록 · 오류 · 통계를 모음
 │  │  │  ├─ shell.rs       시뮬레이터 본체 모양 (노란 MONO42) · 화면 버튼 입력 · 키보드 배치
@@ -25,7 +26,7 @@ mono42-studio/
 │  │     └─ project/CLAUDE.md  프로젝트마다 만드는 Claude Code 안내 원본
 │  ├─ runtime-sys/         /runtime 의 C 소스 + Lua 를 cc 로 빌드해 링크, 안전한 감싸기 `Vm`, 내장 글꼴 등록
 │  ├─ assets/              에셋 변환 (의존성 없음): BDF 읽기 · .m42f 쓰기 · 글자 범위 (05 문서)
-│  ├─ mcp/                 MCP 서버 (로드맵 4단계, 지금은 도구 이름 목록만)
+│  ├─ mcp/                 MCP 프로토콜 (JSON-RPC 2.0 stdio, 의존성 serde_json 만). 도구는 app 이 준다 (07 문서)
 │  └─ proto/               USB CDC 프로토콜 (no_std, 지금은 화면 크기 · CRC32 만)
 ├─ runtime/                게임 런타임 C 소스 한 벌 — 펌웨어와 시뮬레이터가 같이 쓴다 (02 문서)
 │  ├─ include/m42.h        공개 헤더
@@ -44,7 +45,8 @@ mono42-studio/
 mono42-studio (app) ──► mono42-assets  (font 하위 명령)
                     ──► mono42-runtime-sys ──► runtime/ (C) + runtime/lua/src (Lua)
                          (cc 로 정적 라이브러리 두 개: m42lua · mono42runtime)
-mono42-mcp, mono42-proto  아직 app 이 쓰지 않음 (4단계 · USB 단계에서 연결)
+                    ──► mono42-mcp     (mcp 하위 명령)
+mono42-proto  아직 app 이 쓰지 않음 (USB 단계에서 연결)
 ```
 
 - `runtime-sys/build.rs` 는 `runtime/lua/src/*.c` 와 `runtime/src/*.c` 를 **폴더째 모두** 빌드한다.
@@ -56,12 +58,13 @@ mono42-mcp, mono42-proto  아직 app 이 쓰지 않음 (4단계 · USB 단계에
 | 할 일 | 명령 |
 |---|---|
 | 앱 실행 | `cargo run` (빠르게: `cargo run --release`) |
-| 전체 시험 | `cargo test` — runtime-sys 15개 (그리기 · 한글 · 스프라이트 · 버튼 · 오류 · 무한 반복 · 힙 한도 · 난수 · 회색 · 글꼴 · require), assets 4개 (BDF · .m42f · 글자 범위), app 11개 (예시 게임 · 오류 · 버튼 판정 · 아이콘 · 프로젝트 만들기 · 감시 · CLAUDE.md API 표 · 모든 내장 틀 실행 · --press), proto 2개 |
+| 전체 시험 | `cargo test` — runtime-sys 15개 (그리기 · 한글 · 스프라이트 · 버튼 · 오류 · 무한 반복 · 힙 한도 · 난수 · 회색 · 글꼴 · require), assets 4개 (BDF · .m42f · 글자 범위), app 16개 (… · MCP 도구 5개), mcp 3개 (프로토콜 · base64), proto 2개 |
 | 정적 검사 | `cargo clippy --all-targets` (경고 0 유지) |
 | 서식 | `cargo fmt` |
 | 기기용 컴파일 확인 | `tools/arm-check.sh` — arm-none-eabi-gcc, Cortex-M33, 펌웨어와 같은 `-Wall`. 링크는 안 함 |
 | 배포용 아이콘 | `cargo run -- icon dist/icons` → `mono42-studio.png`(1024) · `.icns` · `.ico` |
 | 프로젝트 만들기 | `cargo run -- new DIR [--template collect\|blank] [--title T]` (06 문서) |
+| MCP 서버 | `mono42-studio mcp` (Claude Code 가 `.mcp.json` 으로 켬, 07 문서) |
 | 창 없이 돌리기 | `cargo run -- run DIR [--frames N] [--press SPEC] [--png FILE]` |
 | 글꼴 변환 | `cargo run -- font IN.bdf OUT.m42f [--set ko\|ascii\|all] [--chars FILE...]` (05 문서) |
 | 내장 글꼴 다시 만들기 | `tools/gen-fonts.sh` |

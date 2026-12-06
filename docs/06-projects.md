@@ -10,6 +10,7 @@ robo-star/
  ├─ cart.json     이름 · 판 · fps · 첫 파일 · 틀
  ├─ design.md     설계서 (사람과 Claude 가 같이 보는 문서)
  ├─ CLAUDE.md     Claude Code 안내 (Studio 가 만든다, 손으로 고치지 않음)
+ ├─ .mcp.json     Claude Code 가 MONO42 MCP 서버를 붙이는 설정 (07 문서)
  ├─ main.lua      첫 파일 (cart.json 의 entry)
  └─ story.lua     … require 로 읽는 다른 Lua 파일 (하위 폴더도 됨: data/items.lua → require("data.items"))
 ```
@@ -52,7 +53,7 @@ robo-star/
 | File > Save (⌘S) | 편집기 파일 저장 + 다시 실행 |
 | File > Save as template… | 지금 프로젝트를 내 틀로 |
 | Project > Open design.md | 설계서를 편집기에 |
-| Project > Update CLAUDE.md | 안내를 지금 Studio 판으로 다시 씀 (API 가 늘었을 때) |
+| Project > Update CLAUDE.md · .mcp.json | 안내 · MCP 설정을 지금 Studio 판으로 다시 씀 (API 가 늘었거나 실행 파일을 옮겼을 때) |
 | Project > Copy Claude Code command | `cd "<폴더>" && claude` 를 클립보드에 |
 
 - PROJECT 구역: 제목 · 폴더 · 틀 · 파일 목록. 파일을 누르면 편집기로 (고친 것이 있으면 먼저 저장). 글자 파일(`.lua .json .md .txt`)만 연다.
@@ -79,7 +80,7 @@ mono42-studio run DIR [--frames 120] [--press "0-40:right,60:a"] [--png shot.png
 1. Studio: File > New project… (틀: 모으기 또는 빈 틀)
 2. Project > Copy Claude Code command → 터미널에 붙여 넣기
 3. Claude Code 에게: "우주 고양이가 생선을 모으는 게임으로 바꿔 줘. 엔딩은 …"
-4. Claude 는 `CLAUDE.md` 를 따라 `design.md` → `story.lua` (필요하면 `main.lua`) → `run` 으로 시험 · PNG 확인
+4. Claude 는 `CLAUDE.md` 를 따라 `design.md` → `story.lua` (필요하면 `main.lua`) → MCP `sim_run` 으로 시험 · 화면 확인 (MCP 가 없으면 `run` 명령 + PNG)
 5. 저장할 때마다 Studio 시뮬레이터가 다시 실행 → 사람이 플레이
 
 `CLAUDE.md` 내용: 기기 · 화면 · 색, 일하는 순서(설계서 먼저, 데이터 파일 우선), 시험 명령, Lua API 표 전체, 한도, 글 · 대사 요령, 파일 표.

@@ -240,3 +240,12 @@ ap/modules/
   - 시험: runtime-sys 15, app 11 (모든 내장 틀을 만들어 200 프레임 실행 포함). clippy · arm-check 경고 0
   - 다음: MCP 서버 (`sim.run` · `sim.screenshot` …, 2단계), RPG 틀 (9절 4번 뒤)
 - **2026-12-06 — 시뮬레이터 화면 줄무늬 고침**: 작은 배율에서 디더 · 글자가 어색했다 → LCD 화면 시작점을 실제 픽셀 경계에 맞춤 (`shell::snap`, 본체 · 화면만 둘 다)
+- **2026-12-06 — AI 제작 2단계: MCP 서버** (07-mcp.md)
+  - `mono42-studio mcp`: stdio JSON-RPC 2.0 (프로토콜 2025-06-18 등). Claude Code 가 켜는 별도 프로세스 — Studio 창 없이도 동작
+  - 도구: `sim_run` (기록 · 오류 · 통계 + **화면 PNG** 를 Claude 가 바로 봄), `sim_explore` (무작위 입력으로 오류 찾기 + 재현 입력), `api_reference`, `template_list`, `project_new`. 5.5절 초안의 `project.read/write` 는 뺌 (Claude Code 파일 도구 + Studio 파일 감시로 충분)
+  - 새 프로젝트에 `.mcp.json` 자동 생성 → 그 폴더에서 `claude` 를 켜면 승인 한 번으로 연결. `claude mcp list` 로 인식 확인함
+  - AI > MCP server settings: `.mcp.json` 상태 · 쓰기, 사용자 범위 등록 명령 복사, `ANTHROPIC_API_KEY` 경고. 상태 줄 `MCP .mcp.json`
+  - 기기 예산 경고 (추정): Lua 메모리 75%, 프레임당 명령 15만 (`OPS_BUDGET` 가정값, 기기 실측 뒤 조정)
+  - 시험: mcp 3, app 16 (오류를 찾고 재현 입력으로 같은 오류 확인 포함). clippy 경고 0
+  - 다음: Studio 창과 이어지는 도구 (창 화면 · 입력 · 콘솔), `assets_check`, RPG 틀
+

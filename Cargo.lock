@@ -1840,6 +1840,9 @@ version = "0.1.0"
 [[package]]
 name = "mono42-mcp"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "mono42-proto"
@@ -1858,6 +1861,7 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "mono42-assets",
+ "mono42-mcp",
  "mono42-runtime-sys",
  "png",
  "rfd",

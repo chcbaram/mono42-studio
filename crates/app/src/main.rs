@@ -7,6 +7,7 @@ mod app;
 mod cli;
 mod dev;
 mod icon;
+mod mcp_tools;
 mod project;
 mod shell;
 mod sim;
@@ -52,6 +53,15 @@ fn main() -> eframe::Result {
                     eprintln!("new: {e}");
                     std::process::exit(1);
                 }
+            }
+            return Ok(());
+        }
+        // stdio MCP 서버 (Claude Code 가 .mcp.json 으로 켠다). stdout 은 JSON-RPC 만.
+        Some("mcp") => {
+            attach_console();
+            if let Err(e) = mcp_tools::serve() {
+                eprintln!("mcp: {e}");
+                std::process::exit(1);
             }
             return Ok(());
         }

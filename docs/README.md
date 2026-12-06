@@ -11,6 +11,7 @@ MONO42(RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트)용 게임을 �
 | [04-device.md](04-device.md) | 기기 쪽 구조 (안): 펌웨어 구조, 런처 + 앱, 런타임이 들어가는 자리, 맞출 것 |
 | [05-fonts.md](05-fonts.md) | 글꼴: 내장 글꼴, Lua 에서 쓰기 (배율 · 테두리 · 줄바꿈), `.m42f` 형식, 변환 명령 · 부분 집합 |
 | [06-projects.md](06-projects.md) | 프로젝트 폴더 · 틀(템플릿) · 파일 감시 · 창 없이 시험(`run`) · Claude Code 로 만들기 |
+| [07-mcp.md](07-mcp.md) | MCP 서버: Claude Code 연결 (`.mcp.json`), 도구 `sim_run` (화면 그림) · `sim_explore` (무작위 시험) 등, 예산 경고 |
 
 ## 지금 상태 (2026-12-06)
 
@@ -21,7 +22,7 @@ MONO42(RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트)용 게임을 �
 | 9절 3번 PC 쪽 런타임 (C + Lua) · 시뮬레이터 | 완료 — 편집기의 `main.lua` 가 시뮬레이터에서 돈다 |
 | 회색 디더 · 글꼴 | 완료 — `gray(n)` 17단계, Galmuri 9 · 11 + `.m42f` 변환기 |
 | AI 제작 1단계: 프로젝트 폴더 · 틀 · 파일 감시 · `CLAUDE.md` · `run` | 완료 — Claude Code 가 폴더에서 고치면 시뮬레이터에 바로 |
-| AI 제작 2단계: MCP 서버 | 다음 후보 |
+| AI 제작 2단계: MCP 서버 | 완료 — Claude Code 가 직접 돌려 보고 화면을 본다 |
 | 9절 4번 API v1 · RPG 킷 데이터 형식 문서 | 다음 (00-handoff 6절 6~8번을 먼저 정한다) |
 | 9절 5번 한글 IME 확인 | 아직 |
 | 기기 | PCB 아트웍 중. 런타임은 arm 컴파일만 확인 (`tools/arm-check.sh`) |

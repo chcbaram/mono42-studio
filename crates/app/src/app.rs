@@ -73,6 +73,7 @@ pub struct App {
     sim: Sim,
     sim_tex: Option<TextureHandle>,
     about: bool,
+    mcp_dlg: bool,
     shot: Option<crate::dev::Shot>,
 }
 
@@ -118,6 +119,7 @@ impl App {
             sim: Sim::new(),
             sim_tex: None,
             about: false,
+            mcp_dlg: false,
             shot: crate::dev::Shot::from_env(),
         };
         app.after_open(&cc.egui_ctx);
@@ -352,6 +354,59 @@ impl App {
         }
     }
 
+    fn mcp_dialog_ui(&mut self, ctx: &egui::Context) {
+        let mut open = self.mcp_dlg;
+        let mut write = false;
+        let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+        theme::dialog(ctx, "MCP server", &mut open, "Close", |ui| {
+            ui.label("Claude Code 가 MONO42 도구(sim_run · sim_explore · api_reference · template_list · project_new)를 쓰게 한다.");
+            ui.label(theme::text(ui, "서버는 Claude Code 가 켠다 (stdio): Studio 창이 꺼져 있어도 된다.", Tone::Dim));
+            ui.add_space(8.0);
+            theme::head(ui, "이 프로젝트");
+            match &self.project.dir {
+                Some(d) if self.project.has_mcp_json() => {
+                    ui.label(theme::text(ui, format!("✓ {}", d.join(project::MCP_JSON).display()), Tone::Ok));
+                    ui.label(theme::text(ui, "이 폴더에서 claude 를 켜면 붙는다 (처음에 쓸지 묻는다).", Tone::Dim));
+                }
+                Some(_) => {
+                    ui.label(theme::text(ui, ".mcp.json 없음", Tone::Warn));
+                    if ui.button("Write .mcp.json").clicked() {
+                        write = true;
+                    }
+                }
+                None => {
+                    ui.label(theme::text(
+                        ui,
+                        "메모리 예시 — File > New project 로 폴더를 만들면 같이 생긴다.",
+                        Tone::Dim,
+                    ));
+                }
+            }
+            ui.add_space(8.0);
+            theme::head(ui, "모든 폴더에서 (사용자 범위)");
+            let cmd = format!("claude mcp add --scope user mono42 -- \"{exe}\" mcp");
+            ui.label(theme::text(ui, &cmd, Tone::Info));
+            if ui.button("Copy").clicked() {
+                ui.ctx().copy_text(cmd.clone());
+            }
+            if std::env::var_os("ANTHROPIC_API_KEY").is_some() {
+                ui.add_space(8.0);
+                ui.label(theme::text(
+                    ui,
+                    "주의: ANTHROPIC_API_KEY 가 설정돼 있다. Claude Code 가 구독 대신 API 로 과금될 수 있다.",
+                    Tone::Warn,
+                ));
+            }
+        });
+        self.mcp_dlg = open;
+        if write {
+            match self.project.write_claude_files() {
+                Ok(()) => self.sim.note("CLAUDE.md · .mcp.json 을 다시 씀", false),
+                Err(e) => self.sim.note(format!(".mcp.json: {e}"), true),
+            }
+        }
+    }
+
     fn template_dialog(&mut self) {
         let c = &self.project.cart;
         self.tpl_dlg = Some(TplDlg {
@@ -458,9 +513,12 @@ impl App {
                 if ui.button(m.item("Open design.md")).clicked() {
                     self.open_in_editor(project::DESIGN_MD);
                 }
-                if ui.add_enabled(self.project.dir.is_some(), egui::Button::new(m.item("Update CLAUDE.md"))).clicked() {
-                    match self.project.write_claude_md() {
-                        Ok(()) => self.sim.note("CLAUDE.md 를 다시 씀", false),
+                if ui
+                    .add_enabled(self.project.dir.is_some(), egui::Button::new(m.item("Update CLAUDE.md · .mcp.json")))
+                    .clicked()
+                {
+                    match self.project.write_claude_files() {
+                        Ok(()) => self.sim.note("CLAUDE.md · .mcp.json 을 다시 씀", false),
                         Err(e) => self.sim.note(format!("CLAUDE.md: {e}"), true),
                     }
                 }
@@ -496,7 +554,9 @@ impl App {
                 let _ = ui.button(m.item("Screenshot"));
             });
             theme::menu_top(ui, "AI", false, false, |ui, m| {
-                let _ = ui.button(m.item("MCP server settings…"));
+                if ui.button(m.item("MCP server settings…")).clicked() {
+                    self.mcp_dlg = true;
+                }
                 ui.add_enabled(false, egui::Button::new(m.item("Chat (API key) — TODO")));
             });
             theme::menu_top(ui, "View", true, false, |ui, m| {
@@ -554,8 +614,15 @@ impl App {
             theme::sep(ui);
             ui.label(theme::text(ui, format!("LUA {} KB", self.sim.vm().heap_used().div_ceil(1024)), Tone::Normal));
             theme::sep(ui);
-            theme::dot(ui, false, Tone::Dim);
-            ui.label(theme::text(ui, "MCP off", Tone::Dim));
+            // MCP 서버는 Claude Code 가 따로 켜는 프로세스라 연결 여부는 모른다: 이 프로젝트에 설정이 있는지만
+            if self.project.has_mcp_json() {
+                theme::dot(ui, true, Tone::Ok);
+                ui.label(theme::text(ui, "MCP .mcp.json", Tone::Ok))
+                    .on_hover_text("이 폴더에서 Claude Code 를 켜면 MONO42 도구가 붙는다 (AI > MCP server settings)");
+            } else {
+                theme::dot(ui, false, Tone::Dim);
+                ui.label(theme::text(ui, "MCP off", Tone::Dim));
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(theme::text(ui, "F5 run  F8 pause  F10 step  ⌘S save  F6 push", Tone::Dim));
             });
@@ -810,6 +877,7 @@ impl eframe::App for App {
             ui.hyperlink_to(url.trim_start_matches("https://"), url);
         });
         self.about = about;
+        self.mcp_dialog_ui(&ctx);
         self.new_dialog_ui(&ctx);
         self.template_dialog_ui(&ctx);
     }

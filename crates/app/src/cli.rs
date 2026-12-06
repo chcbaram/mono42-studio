@@ -73,7 +73,7 @@ pub fn parse_press(spec: &str) -> Result<Vec<(u32, u32, Buttons)>, String> {
     Ok(out)
 }
 
-fn held(press: &[(u32, u32, Buttons)], f: u32) -> Buttons {
+pub fn held(press: &[(u32, u32, Buttons)], f: u32) -> Buttons {
     press.iter().filter(|(a, b, _)| (*a..=*b).contains(&f)).fold(Buttons::default(), |m, (_, _, b)| m | *b)
 }
 
@@ -94,49 +94,127 @@ pub fn load_project(sim: &mut Sim, p: &Project, override_file: Option<(&str, &st
     }
 }
 
+/// 한 번 돌린 결과 (`run` 명령 · MCP `sim_run` · `sim_explore` 가 같이 쓴다).
+pub struct RunReport {
+    pub log: Vec<String>,
+    pub error: Option<String>,
+    /// 실제로 돈 프레임 수 (오류가 나면 거기서 멈춤).
+    pub frames: u32,
+    pub heap_peak: usize,
+    pub heap_limit: usize,
+    /// 프레임당 Lua 명령 수 (최근 1초 평균, 전체 최대).
+    pub ops_avg: u32,
+    pub ops_max: u32,
+    /// (프레임 번호, 그 프레임이 끝난 뒤의 화면 1비트).
+    pub shots: Vec<(u32, Vec<u8>)>,
+}
+
+impl RunReport {
+    /// 한 줄 요약: `-- N frames, lua heap peak …`.
+    pub fn stats_line(&self) -> String {
+        format!(
+            "-- {} frames, lua heap peak {:.1} KB / {} KB, ops/frame avg {} max {}",
+            self.frames,
+            self.heap_peak as f32 / 1024.0,
+            self.heap_limit / 1024,
+            self.ops_avg,
+            self.ops_max
+        )
+    }
+
+    /// 기기 예산 경고 (추정). 기기 실측 전이라 문턱값은 보수적으로 잡은 가정이다 (docs/07-mcp.md).
+    pub fn budget_notes(&self) -> Vec<String> {
+        let mut v = Vec::new();
+        if self.heap_peak * 4 > self.heap_limit * 3 {
+            v.push(format!(
+                "주의: Lua 메모리 최고 {:.0} KB 가 한도 {} KB 의 75% 를 넘음 — 프레임마다 새 표 · 문자열을 만들지 않는지 확인",
+                self.heap_peak as f32 / 1024.0,
+                self.heap_limit / 1024
+            ));
+        }
+        if self.ops_max > OPS_BUDGET {
+            v.push(format!(
+                "주의: 프레임당 Lua 명령 최대 {} — 기기(150 MHz M33)에서 30 fps 가 빠듯할 수 있음 (추정 예산 {OPS_BUDGET}, 기기 실측 전)",
+                self.ops_max
+            ));
+        }
+        v
+    }
+}
+
+/// 30 fps 한 프레임에 쓸 만한 Lua 명령 수 (추정). 기기가 나오면 실측으로 바꾼다.
+pub const OPS_BUDGET: u32 = 150_000;
+
+/// 프로젝트를 불러 `frames` 프레임 돌린다. `press` 로 버튼, `shots` 의 프레임마다 화면을 남긴다
+/// (마지막 프레임은 `shot_last` 이면 늘). 오류가 나면 그 프레임 화면도 남긴다.
+pub fn run_project(
+    p: &Project,
+    frames: u32,
+    press: &[(u32, u32, Buttons)],
+    shots: &[u32],
+    shot_last: bool,
+) -> RunReport {
+    let mut sim = Sim::new();
+    load_project(&mut sim, p, None);
+    let mut shot_v = Vec::new();
+    let mut ran = 0;
+    let mut ops_max = sim.vm().instr();
+    while ran < frames && sim.error.is_none() {
+        sim.frame(held(press, ran));
+        ops_max = ops_max.max(sim.vm().instr());
+        if shots.contains(&ran) && sim.error.is_none() {
+            shot_v.push((ran, sim.vm().framebuffer().to_vec()));
+        }
+        ran += 1;
+    }
+    let last = ran.saturating_sub(1);
+    if (shot_last || sim.error.is_some()) && !shot_v.iter().any(|(f, _)| *f == last) {
+        shot_v.push((last, sim.vm().framebuffer().to_vec()));
+    }
+    let vm = sim.vm();
+    RunReport {
+        log: sim.log.iter().map(|l| l.text.clone()).collect(),
+        error: sim.error.clone(),
+        frames: vm.frames(),
+        heap_peak: vm.heap_peak(),
+        heap_limit: vm.heap_limit(),
+        ops_avg: sim.ops_stats().map_or(0, |s| s.0),
+        ops_max,
+        shots: shot_v,
+    }
+}
+
 pub fn run_cmd(args: &[String]) -> Result<(String, bool), String> {
     let (dir, o) = opts(args, RUN_USAGE, &["--frames", "--press", "--png", "--scale"])?;
     let frames: u32 = get(&o, "--frames").map_or(Ok(120), |s| s.parse()).map_err(|_| "bad --frames")?;
     let scale: usize = get(&o, "--scale").map_or(Ok(2), |s| s.parse()).map_err(|_| "bad --scale")?;
     let press = parse_press(get(&o, "--press").unwrap_or(""))?;
     let p = Project::open(Path::new(&dir))?;
-
-    let mut sim = Sim::new();
-    load_project(&mut sim, &p, None);
-    let mut ran = 0;
-    while ran < frames && sim.error.is_none() {
-        sim.frame(held(&press, ran));
-        ran += 1;
-    }
+    let png = get(&o, "--png");
+    let r = run_project(&p, frames, &press, &[], png.is_some());
 
     let mut out = String::new();
-    for l in &sim.log {
-        out.push_str(&l.text);
+    for l in &r.log {
+        out.push_str(l);
         out.push('\n');
     }
-    let vm = sim.vm();
-    let (avg, max) = sim.ops_stats().unwrap_or((0, 0));
-    out.push_str(&format!(
-        "-- {} frames, lua heap peak {:.1} KB / {} KB, ops/frame avg {} max {}\n",
-        vm.frames(),
-        vm.heap_peak() as f32 / 1024.0,
-        vm.heap_limit() / 1024,
-        avg,
-        max
-    ));
-    if let Some(png) = get(&o, "--png") {
-        write_png(Path::new(png), vm.framebuffer(), scale.clamp(1, 8)).map_err(|e| format!("{png}: {e}"))?;
+    out.push_str(&r.stats_line());
+    out.push('\n');
+    for n in r.budget_notes() {
+        out.push_str(&format!("-- {n}\n"));
+    }
+    if let (Some(png), Some((_, fb))) = (png, r.shots.last()) {
+        std::fs::write(png, encode_png(fb, scale.clamp(1, 8))).map_err(|e| format!("{png}: {e}"))?;
         out.push_str(&format!("-- screen: {png}\n"));
     }
-    let ok = sim.error.is_none();
-    if let Some(e) = &sim.error {
+    if let Some(e) = &r.error {
         out.push_str(&format!("-- ERROR\n{e}\n"));
     }
-    Ok((out, ok))
+    Ok((out, r.error.is_none()))
 }
 
-/// 1비트 화면 → 흑백 PNG (정수 배).
-pub fn write_png(path: &Path, fb: &[u8], scale: usize) -> std::io::Result<()> {
+/// 1비트 화면 → 흑백 PNG 바이트 (정수 배).
+pub fn encode_png(fb: &[u8], scale: usize) -> Vec<u8> {
     let (w, h) = (rt::SCREEN_W * scale, rt::SCREEN_H * scale);
     let mut px = vec![0u8; w * h];
     for y in 0..h {
@@ -146,13 +224,15 @@ pub fn write_png(path: &Path, fb: &[u8], scale: usize) -> std::io::Result<()> {
             px[y * w + x] = if black { 0 } else { 255 };
         }
     }
-    let f = std::io::BufWriter::new(std::fs::File::create(path)?);
-    let mut enc = png::Encoder::new(f, w as u32, h as u32);
-    enc.set_color(png::ColorType::Grayscale);
-    enc.set_depth(png::BitDepth::Eight);
-    let mut wr = enc.write_header().map_err(std::io::Error::other)?;
-    wr.write_image_data(&px).map_err(std::io::Error::other)?;
-    Ok(())
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
+        enc.set_color(png::ColorType::Grayscale);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut wr = enc.write_header().expect("png header");
+        wr.write_image_data(&px).expect("png data");
+    }
+    out
 }
 
 #[cfg(test)]

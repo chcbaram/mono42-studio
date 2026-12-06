@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 pub const CART: &str = "cart.json";
 pub const CLAUDE_MD: &str = "CLAUDE.md";
 pub const DESIGN_MD: &str = "design.md";
+/// Claude Code 프로젝트 MCP 설정 (이 폴더에서 Claude Code 를 켜면 MONO42 도구가 붙는다).
+pub const MCP_JSON: &str = ".mcp.json";
 const TEMPLATE_JSON: &str = "template.json";
 /// 폴더를 훑을 때 넘지 않는 깊이 · 파일 수 (실수로 큰 폴더를 열어도 멈추지 않게).
 const WALK_DEPTH: usize = 4;
@@ -176,6 +178,7 @@ fn instantiate(t: &Template, id: &str, title: &str) -> Result<BTreeMap<String, V
     cart.template = t.info.name.clone();
     out.insert(CART.into(), cart_json(&cart));
     out.insert(CLAUDE_MD.into(), claude_md(&cart).into_bytes());
+    out.insert(MCP_JSON.into(), mcp_json());
     Ok(out)
 }
 
@@ -187,8 +190,29 @@ fn cart_json(c: &Cart) -> Vec<u8> {
 
 /// Claude Code 가 읽는 안내. 시험 명령에 이 실행 파일의 경로를 넣는다.
 pub fn claude_md(cart: &Cart) -> String {
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "mono42-studio".into());
-    CLAUDE_TEMPLATE.replace("{{TITLE}}", &cart.title).replace("{{STUDIO}}", &exe)
+    CLAUDE_TEMPLATE.replace("{{TITLE}}", &cart.title).replace("{{STUDIO}}", &exe_path())
+}
+
+fn exe_path() -> String {
+    std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "mono42-studio".into())
+}
+
+/// `.mcp.json`: 이 실행 파일을 stdio MCP 서버로 (`mono42-studio mcp`).
+pub fn mcp_json() -> Vec<u8> {
+    let v = serde_json::json!({
+        "mcpServers": { "mono42": { "type": "stdio", "command": exe_path(), "args": ["mcp"] } }
+    });
+    let mut out = serde_json::to_vec_pretty(&v).unwrap_or_default();
+    out.push(b'\n');
+    out
+}
+
+/// MCP `api_reference`: CLAUDE.md 에서 화면 · API · 한도 · 글 요령 부분.
+pub fn api_reference() -> String {
+    let s = CLAUDE_TEMPLATE;
+    let a = s.find("## 화면 · 색").unwrap_or(0);
+    let b = s.find("## 파일").unwrap_or(s.len());
+    s[a..b].trim().to_string()
 }
 
 /// 폴더 안 파일들 (상대 경로, '/' 구분, 정렬). 숨은 것('.' 으로 시작)은 뺀다.
@@ -339,9 +363,15 @@ impl Project {
             .collect()
     }
 
-    pub fn write_claude_md(&mut self) -> io::Result<()> {
+    /// `CLAUDE.md` · `.mcp.json` 을 지금 Studio 판으로 다시 쓴다 (API 가 늘었거나 실행 파일 위치가 바뀌었을 때).
+    pub fn write_claude_files(&mut self) -> io::Result<()> {
         let s = claude_md(&self.cart);
-        self.write(CLAUDE_MD, s.as_bytes())
+        self.write(CLAUDE_MD, s.as_bytes())?;
+        self.write(MCP_JSON, &mcp_json())
+    }
+
+    pub fn has_mcp_json(&self) -> bool {
+        self.dir.as_ref().is_some_and(|d| d.join(MCP_JSON).is_file())
     }
 
     /// 지금 프로젝트를 사용자 틀로 저장한다 (`CLAUDE.md` 는 빼고 — 새로 만들 때 다시 씀). 같은 이름이면 바꾼다.
@@ -400,6 +430,9 @@ mod tests {
         assert_eq!(p.list(), vec!["CLAUDE.md", "cart.json", "design.md", "main.lua", "story.lua"]);
         assert!(p.read_string("story.lua").unwrap().contains("title = \"별 줍는 로봇\""));
         assert!(p.read_string(CLAUDE_MD).unwrap().contains(" run . --frames"));
+        let mcp: serde_json::Value = serde_json::from_slice(&p.read(MCP_JSON).unwrap()).unwrap();
+        assert_eq!(mcp["mcpServers"]["mono42"]["args"][0], "mcp");
+        assert!(p.has_mcp_json());
         assert!(!p.read_string(CLAUDE_MD).unwrap().contains("{{"));
         assert_eq!(p.lua_files().len(), 2);
         assert!(p.read("../x").is_none());

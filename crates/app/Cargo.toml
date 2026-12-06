@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 mono42-runtime-sys.workspace = true
 mono42-assets.workspace = true
+mono42-mcp.workspace = true
 eframe = { version = "0.37", features = ["persistence"] }
 png = "0.18"
 serde = { version = "1", features = ["derive"] }
