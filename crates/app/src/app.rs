@@ -1163,7 +1163,7 @@ impl App {
                 }
                 let _ = ui.button(m.item("Check assets"));
             });
-            theme::menu_top(ui, "Run", false, false, |ui, m| {
+            theme::menu_top(ui, "Run", true, false, |ui, m| {
                 if ui.button(m.item("Run (reload)        F5")).clicked() {
                     self.run(ui.ctx());
                 }
