@@ -5,7 +5,7 @@ Rust + egui(eframe 0.37), macOS · Linux · Windows. 모양은 baram-can-studio 
 ## STUDIO 화면
 
 ```
-┌ File  Project  Run  Device  AI  View  Help ─────────────────────────────────────────┐
+┌ File  Edit  Project  Run  Device  AI  View  Help ───────────────────────────────────┐
 │ PROJECT      │ EDITOR — MAIN.LUA  (* = 고쳤지만 안 돌림)   │ SIMULATOR                  │
 │  main.lua    │                                              │  ┌──────────────────┐     │
 │  cart.json   │  편집기 (main.lua)                           │  │ 노란 본체 + 화면  │     │
@@ -21,13 +21,13 @@ Rust + egui(eframe 0.37), macOS · Linux · Windows. 모양은 baram-can-studio 
 | 영역 | 지금 되는 것 | 아직 |
 |---|---|---|
 | PROJECT · ASSETS · CHECK | 자리만 | 프로젝트 폴더 열기, 파일 감시, 에셋 검사 |
-| EDITOR | 프로젝트 파일 편집 (고정폭), 저장 ⌘S. **`.lua` 는 문법 색** (아래), **줄 번호**, **오류 줄 표시 · 그 줄로 가기** (아래) | 찾기 · 바꾸기 |
+| EDITOR | 프로젝트 파일 편집 (고정폭), 저장 ⌘S. **`.lua` 는 문법 색** (아래), **줄 번호**, **오류 줄 표시 · 그 줄로 가기**, **찾기 · 바꾸기** (아래) | 정규식 찾기, 여러 파일에서 찾기 |
 | CONSOLE | 게임 `log` · `print`, 불러오기 표시, 오류(빨강, 스택 추적 포함) | MCP 도구 호출 기록 (4단계) |
 | SIMULATOR | 런타임 화면, 본체 모양, 화면 버튼 | 진동 흔들림, 기울기 · 시각 · 배터리 조절 |
 | STATS | FRAME · API · BUTTONS(눌린 버튼) · LUA HEAP(지금 / 한도 / 최고) · LUA OPS(프레임당 명령 수, 최근 1초 평균 · 최대. 자리 폭 고정이라 떨리지 않음) | 기기 프레임 시간 추정 |
 | 상태 줄 | SIM 상태(실행 · 멈춤 · 오류) · Lua 힙 | 기기 · SD · MCP 상태 |
 
-동작하는 메뉴: File (New project · Open project · Save ⌘S · Save as template · Quit), Project (Open design.md · Check assets). Studio 안 터미널은 오른쪽 끝 패널(기본) 또는 아래 패널의 CONSOLE · TERMINAL 탭 — View > Terminal · Terminal position ([08-terminal.md](08-terminal.md)), Run, View, Help (About: 버전 · 제작자 BARAM · GitHub 링크). AI (Claude Code in Studio · Ask Claude Code… · Open in terminal window · Copy command · Update CLAUDE.md · .mcp.json · MCP server settings: 이 프로젝트의 `.mcp.json` 상태 · 쓰기, 사용자 범위 등록 명령 복사, `ANTHROPIC_API_KEY` 경고 — 07 문서). Device · Check assets 는 자리만. 상태 줄 MCP: 프로젝트에 `.mcp.json` 이 있으면 `MCP .mcp.json` (연결 여부는 Claude Code 쪽이라 모른다). 프로젝트 · 틀 · 파일 감시는 [06-projects.md](06-projects.md).
+동작하는 메뉴: File (New project · Open project · Save ⌘S · Save as template · Quit), Edit (Find ⌘F · Replace ⌘⌥F / Ctrl+H), Project (Open design.md · Check assets). Studio 안 터미널은 오른쪽 끝 패널(기본) 또는 아래 패널의 CONSOLE · TERMINAL 탭 — View > Terminal · Terminal position ([08-terminal.md](08-terminal.md)), Run, View, Help (About: 버전 · 제작자 BARAM · GitHub 링크). AI (Claude Code in Studio · Ask Claude Code… · Open in terminal window · Copy command · Update CLAUDE.md · .mcp.json · MCP server settings: 이 프로젝트의 `.mcp.json` 상태 · 쓰기, 사용자 범위 등록 명령 복사, `ANTHROPIC_API_KEY` 경고 — 07 문서). Device · Check assets 는 자리만. 상태 줄 MCP: 프로젝트에 `.mcp.json` 이 있으면 `MCP .mcp.json` (연결 여부는 Claude Code 쪽이라 모른다). 프로젝트 · 틀 · 파일 감시는 [06-projects.md](06-projects.md).
 
 ## 실행 흐름
 
@@ -131,3 +131,28 @@ egui 화면 갱신마다  Sim::tick ──► 지난 시간만큼 30 fps 프레�
 - 빨간 표시는 글자 위에 옅게 덧칠한다 (편집기 바탕이 나중에 그려져서 밑에 깔 수 없다).
 - 확인: 일부러 오류를 넣은 프로젝트에서 스택 추적 줄을 눌러 197줄로 스크롤 · 빨간 표시, 3줄(파일 처음 쪽)도 빈틈 없이.
 
+## 찾기 · 바꾸기 (`crates/app/src/find.rs`)
+
+편집기 제목 아래에 찾기 막대 (VS Code 처럼). 지금 연 파일 하나에서, 글자 그대로 찾는다 (정규식 없음).
+
+```
+[⌄] [Find______________] Aa ab  3 / 12  ↑ ↓ ×
+    [Replace___________] Replace  All
+```
+
+| 키 · 단추 | 하는 일 |
+|---|---|
+| ⌘F (Windows · Linux Ctrl+F) | 찾기 막대 열기. 편집기에서 한 줄 안을 골라 두었으면 그 글로 찾는다. 커서 뒤 첫 곳부터 |
+| ⌘⌥F (Windows · Linux Ctrl+H) · `⌄` | 바꾸기 줄까지 (macOS 의 ⌘H 는 "숨기기" 라 쓰지 않는다) |
+| Enter · ↓ · ⌘G · F3 | 다음 (끝이면 처음으로) |
+| Shift+Enter · ↑ · ⇧⌘G · Shift+F3 | 이전 |
+| `Aa` · `ab` | 대 · 소문자 가리기 · 낱말 전체만 (`_` 와 한글도 낱말 글자) |
+| 바꾸기 칸에서 Enter · Replace | 지금 것을 바꾸고 다음으로 |
+| All | 모두 바꾸기 (`N replaced`) |
+| Esc · × | 닫기 → 편집기가 지금 찾은 곳을 고른 채 키보드를 잡는다 |
+
+- 찾은 곳은 모두 옅은 주황, 지금 것은 진하게 + 테두리. 지금 것으로 커서를 옮기고 편집기 가운데로 스크롤한다.
+- 터미널이 키보드를 잡고 있으면 이 키들은 터미널 프로그램 몫 (Ctrl+F · Ctrl+H · Esc 를 가로채지 않는다).
+- 되돌리기: 바꾼 뒤 편집기에서 ⌘Z. 찾기 막대에서 여러 번 바꾼 것은 한 번에 되돌아간다 (편집기 되돌리기 기록은 편집기가 키보드를 잡았을 때 쌓인다).
+- 시험 (`find::tests`): 대 · 소문자, 낱말, 겹치지 않게, 한글 · 바이트 → 글자 번호, 모두 바꾸기 (`a` → `aa` 처럼 바꾼 글이 다시 걸리는 경우), 다음 위치.
+- 확인: 실제 앱에서 ⌘F · ⌘⌥F · Enter 로 오가기 · 스크롤 · Replace · All · Esc · ⌘Z 를 캡처로 봤다.

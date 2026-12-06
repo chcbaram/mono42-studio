@@ -6,6 +6,7 @@
 mod app;
 mod cli;
 mod dev;
+mod find;
 mod highlight;
 mod icon;
 mod link;

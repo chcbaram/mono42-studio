@@ -42,6 +42,24 @@ struct NewDlg {
     place: bool,
 }
 
+/// 편집기 찾기 · 바꾸기 막대 (⌘F · ⌘⌥F).
+struct FindBar {
+    q: crate::find::Query,
+    with: String,
+    /// 바꾸기 줄을 보이나.
+    replace: bool,
+    /// 지금 찾은 곳은 이 글자 번호에서 시작하거나 그 뒤의 첫 곳. 다음 · 이전 · 바꾸기가 옮긴다.
+    at: usize,
+    /// 다음 그리기 때 찾기 칸에 키보드 (글 전체 고르기).
+    focus: bool,
+    /// 다음 그리기 때 지금 찾은 곳을 편집기에서 고르고 보이게.
+    reveal: bool,
+    /// 다음 · 이전 (⌘G · F3), 그리기 때 처리.
+    nav: i32,
+    /// 모두 바꾸기 결과 (찾을 글을 고치면 지움).
+    msg: Option<String>,
+}
+
 /// File > Save as template 창.
 struct TplDlg {
     info: TemplateInfo,
@@ -66,6 +84,7 @@ pub struct App {
     open_file: String,
     /// 편집기에서 보여 줄 줄 (0부터, 다음 그리기 때 그 줄로 스크롤하고 지운다).
     goto_line: Option<usize>,
+    find: Option<FindBar>,
     editor: String,
     saved: String,
     watch: project::Snapshot,
@@ -127,6 +146,7 @@ impl App {
             project,
             open_file: String::new(),
             goto_line: None,
+            find: None,
             editor: String::new(),
             saved: String::new(),
             watch: project::Snapshot::new(),
@@ -240,6 +260,217 @@ impl App {
         st.store(ctx, editor_id());
         ctx.memory_mut(|m| m.request_focus(editor_id()));
         self.goto_line = Some(line0);
+    }
+
+    /// 찾기 막대 열기 (⌘F, 바꾸기면 ⌘⌥F · Ctrl+H). 편집기에서 한 줄을 골라 두었으면 그 글을 찾는다.
+    fn open_find(&mut self, ctx: &egui::Context, replace: bool) {
+        let range = egui::TextEdit::load_state(ctx, editor_id()).and_then(|s| s.cursor.char_range());
+        let (a, b) = range.map_or((0, 0), |r| {
+            let (p, s): (usize, usize) = (r.primary.index.into(), r.secondary.index.into());
+            (p.min(s), p.max(s))
+        });
+        let sel: String = self.editor.chars().skip(a).take(b - a).collect();
+        let f = self.find.get_or_insert_with(|| FindBar {
+            q: Default::default(),
+            with: String::new(),
+            replace,
+            at: 0,
+            focus: true,
+            reveal: false,
+            nav: 0,
+            msg: None,
+        });
+        if let Some(t) = crate::find::seed(&sel) {
+            f.q.text = t;
+            f.msg = None;
+        }
+        f.replace = replace;
+        f.at = a;
+        f.focus = true;
+        f.reveal = true;
+    }
+
+    /// 찾기 단축키. 터미널이 키보드를 잡고 있으면 건드리지 않는다 (Ctrl+F · Ctrl+H · Esc 는 터미널 프로그램 몫).
+    fn find_keys(&mut self, ctx: &egui::Context) {
+        if ctx.memory(|m| m.has_focus(term_id())) {
+            return;
+        }
+        use egui::{Key, Modifiers as M};
+        let (rep, find) = ctx.input_mut(|i| {
+            // ⌘⌥F 를 먼저 (⌘F 확인은 덧붙은 Option 을 가리지 않는다). macOS 에서 ⌘H 는 "숨기기" 라 Ctrl+H 는 Windows · Linux 만.
+            let rep = i.consume_key(M::COMMAND | M::ALT, Key::F)
+                || (!cfg!(target_os = "macos") && i.consume_key(M::COMMAND, Key::H));
+            (rep, !rep && i.consume_key(M::COMMAND, Key::F))
+        });
+        if rep || find {
+            self.open_find(ctx, rep);
+            return;
+        }
+        if self.find.is_none() {
+            return;
+        }
+        let (prev, next, esc) = ctx.input_mut(|i| {
+            let prev = i.consume_key(M::COMMAND | M::SHIFT, Key::G) || i.consume_key(M::SHIFT, Key::F3);
+            let next = !prev && (i.consume_key(M::COMMAND, Key::G) || i.consume_key(M::NONE, Key::F3));
+            (prev, next, i.key_pressed(Key::Escape))
+        });
+        if esc {
+            self.close_find(ctx);
+        } else if let Some(f) = &mut self.find {
+            f.nav = if prev {
+                -1
+            } else if next {
+                1
+            } else {
+                f.nav
+            };
+        }
+    }
+
+    /// 찾기 막대 닫기: 편집기가 키보드를 다시 잡는다 (지금 찾은 곳이 골라진 채로).
+    fn close_find(&mut self, ctx: &egui::Context) {
+        self.find = None;
+        ctx.memory_mut(|m| m.request_focus(editor_id()));
+    }
+
+    /// 찾기 막대를 그리고 처리한다. 편집기에 칠할 찾은 곳들(글자 번호)과 지금 것의 번호를 준다.
+    fn find_bar(&mut self, ui: &mut egui::Ui) -> Option<(Vec<std::ops::Range<usize>>, Option<usize>)> {
+        use crate::find;
+        let f = self.find.as_mut()?;
+        let qid = egui::Id::unique("find_query");
+        let rid = egui::Id::unique("find_replace");
+        // Enter = 다음, Shift+Enter = 이전 (한 줄 입력 칸이 Enter 로 키보드를 놓기 전에 가로챈다)
+        let (q_focus, r_focus) = ui.memory(|m| (m.has_focus(qid), m.has_focus(rid)));
+        let (prev_key, next_key) = if q_focus || r_focus {
+            ui.input_mut(|i| {
+                let p = i.consume_key(egui::Modifiers::SHIFT, egui::Key::Enter);
+                (p, !p && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+            })
+        } else {
+            (false, false)
+        };
+        if f.focus {
+            let mut st = egui::TextEdit::load_state(ui.ctx(), qid).unwrap_or_default();
+            st.cursor.set_char_range(Some(egui::text::CCursorRange::select_all_str(&f.q.text)));
+            st.store(ui.ctx(), qid);
+            ui.memory_mut(|m| m.request_focus(qid));
+            f.focus = false;
+        }
+        let mut close = false;
+        let mut nav = std::mem::take(&mut f.nav);
+        let (mut one, mut all) = (false, false);
+        let hits = find::to_chars(&self.editor, &find::find_all(&self.editor, &f.q));
+        let cur = find::first_from(&hits, f.at);
+        let mut changed = false;
+        theme::inset(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.horizontal(|ui| {
+                let arrow = if f.replace { "⌄" } else { "›" };
+                if ui.small_button(arrow).on_hover_text("바꾸기 (⌘⌥F · Ctrl+H)").clicked() {
+                    f.replace = !f.replace;
+                }
+                let r =
+                    ui.add(egui::TextEdit::singleline(&mut f.q.text).id(qid).hint_text("Find").desired_width(220.0));
+                changed |= r.changed();
+                changed |= ui.toggle_value(&mut f.q.case, "Aa").on_hover_text("대 · 소문자 가리기").changed();
+                changed |= ui.toggle_value(&mut f.q.word, "ab").on_hover_text("낱말 전체만").changed();
+                let count = match (&f.msg, cur) {
+                    (Some(m), _) => m.clone(),
+                    (None, Some(i)) => format!("{} / {}", i + 1, hits.len()),
+                    (None, None) if f.q.text.is_empty() => String::new(),
+                    (None, None) => "No results".into(),
+                };
+                ui.label(theme::text(
+                    ui,
+                    count,
+                    if f.msg.is_none() && cur.is_none() && !f.q.text.is_empty() { Tone::Err } else { Tone::Dim },
+                ));
+                if ui.small_button("↑").on_hover_text("이전 (Shift+Enter · ⇧⌘G · Shift+F3)").clicked() {
+                    nav = -1;
+                }
+                if ui.small_button("↓").on_hover_text("다음 (Enter · ⌘G · F3)").clicked() {
+                    nav = 1;
+                }
+                if ui.small_button("×").on_hover_text("닫기 (Esc)").clicked() {
+                    close = true;
+                }
+            });
+            if f.replace {
+                ui.horizontal(|ui| {
+                    let w = ui.spacing().interact_size.y;
+                    ui.add_space(w);
+                    ui.add(egui::TextEdit::singleline(&mut f.with).id(rid).hint_text("Replace").desired_width(220.0));
+                    one = ui
+                        .add_enabled(cur.is_some(), egui::Button::new("Replace").small())
+                        .on_hover_text("지금 것 바꾸기 (Enter)")
+                        .clicked();
+                    all = ui
+                        .add_enabled(cur.is_some(), egui::Button::new("All").small())
+                        .on_hover_text("모두 바꾸기")
+                        .clicked();
+                });
+            }
+        });
+        if q_focus {
+            nav = if prev_key {
+                -1
+            } else if next_key {
+                1
+            } else {
+                nav
+            };
+        }
+        if r_focus && next_key {
+            one = true;
+        }
+        if changed {
+            f.msg = None;
+            f.reveal = true;
+        }
+        let mut hits = hits;
+        let mut cur = cur;
+        if let (Some(i), true) = (cur, nav != 0) {
+            let n = hits.len();
+            let j = if nav > 0 { (i + 1) % n } else { (i + n - 1) % n };
+            f.at = hits[j].start;
+            cur = Some(j);
+            f.reveal = true;
+            f.msg = None;
+        }
+        if let (Some(i), true) = (cur, one) {
+            // 지금 것을 바꾸고 다음으로
+            let b = find::find_all(&self.editor, &f.q)[i].clone();
+            self.editor.replace_range(b, &f.with);
+            f.at = hits[i].start + f.with.chars().count();
+            f.reveal = true;
+            f.msg = None;
+        } else if all {
+            let (t, n) = find::replace_all(&self.editor, &f.q, &f.with);
+            self.editor = t;
+            f.msg = Some(format!("{n} replaced"));
+            f.reveal = false;
+        }
+        if one || all {
+            hits = find::to_chars(&self.editor, &find::find_all(&self.editor, &f.q));
+            cur = find::first_from(&hits, f.at);
+        }
+        if f.reveal {
+            // 편집기 커서를 찾은 곳에 (고른 채로). 스크롤은 편집기를 그린 뒤 (center).
+            if let Some(i) = cur {
+                let mut st = egui::TextEdit::load_state(ui.ctx(), editor_id()).unwrap_or_default();
+                let r = &hits[i];
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(r.start),
+                    egui::text::CCursor::new(r.end),
+                )));
+                st.store(ui.ctx(), editor_id());
+            }
+        }
+        if close {
+            self.close_find(ui.ctx());
+            return None;
+        }
+        Some((hits, cur))
     }
 
     /// 기록 한 줄: 소스 위치(`main.lua:12`)가 있으면 누를 수 있게 (밑줄 · 손 모양). 누르면 그 위치.
@@ -859,6 +1090,15 @@ impl App {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
+            theme::menu_top(ui, "Edit", false, false, |ui, m| {
+                let rep = if cfg!(target_os = "macos") { "⌘⌥F" } else { "Ctrl+H" };
+                if ui.button(m.item("Find                ⌘F")).clicked() {
+                    self.open_find(ui.ctx(), false);
+                }
+                if ui.button(m.item(&format!("Replace             {rep}"))).clicked() {
+                    self.open_find(ui.ctx(), true);
+                }
+            });
             theme::menu_top(ui, "Project", false, false, |ui, m| {
                 if ui.button(m.item("Open design.md")).clicked() {
                     self.open_in_editor(project::DESIGN_MD);
@@ -1187,6 +1427,8 @@ impl App {
             format!("Editor — {}", self.open_file)
         };
         theme::section(ui, &title);
+        let hits = self.find_bar(ui);
+        let mut reveal = self.find.as_mut().is_some_and(|f| std::mem::take(&mut f.reveal));
         // .lua 는 문법 색 (highlight.rs), 그 밖의 파일(md · json)은 그대로
         let lua = self.open_file.ends_with(".lua");
         let colors = crate::highlight::Colors::new(self.palette.dark, self.palette.fg);
@@ -1239,6 +1481,39 @@ impl App {
                 let p = ui.painter();
                 p.rect_filled(gutter, 0.0, palette.panel_bg);
                 let clip = ui.clip_rect();
+                // 찾은 곳: 글자 위에 옅게, 지금 것은 진하게 + 테두리 (글자 위치는 galley 에서)
+                if let Some((hits, cur)) = &hits {
+                    let gp = out.galley_pos.to_vec2();
+                    let at = |c: usize| out.galley.pos_from_cursor(egui::text::CCursor::new(c)).translate(gp);
+                    for (k, r) in hits.iter().enumerate() {
+                        let a = at(r.start);
+                        let now = *cur == Some(k);
+                        if !now && (a.bottom() < clip.top() || a.top() > clip.bottom()) {
+                            continue;
+                        }
+                        let b = at(r.end);
+                        // 자동 줄넘김으로 두 줄에 걸치면 앞 줄 끝까지 · 뒷줄 처음부터
+                        let rects = if (a.top() - b.top()).abs() < 1.0 {
+                            vec![egui::Rect::from_min_max(a.left_top(), egui::pos2(b.left(), a.bottom()))]
+                        } else {
+                            vec![
+                                egui::Rect::from_min_max(a.left_top(), egui::pos2(edit.right(), a.bottom())),
+                                egui::Rect::from_min_max(egui::pos2(out.galley_pos.x, b.top()), b.left_bottom()),
+                            ]
+                        };
+                        for rc in rects {
+                            if now {
+                                p.rect_filled(rc, 2.0, palette.warn.gamma_multiply(0.45));
+                                p.rect_stroke(rc, 2.0, egui::Stroke::new(1.0, palette.warn), egui::StrokeKind::Outside);
+                                if std::mem::take(&mut reveal) {
+                                    ui.scroll_to_rect(rc.expand(8.0), Some(egui::Align::Center));
+                                }
+                            } else {
+                                p.rect_filled(rc, 2.0, palette.warn.gamma_multiply(0.2));
+                            }
+                        }
+                    }
+                }
                 let mut line = 0;
                 let mut start = true;
                 for row in &out.galley.rows {
@@ -1332,6 +1607,7 @@ impl eframe::App for App {
         let (f5, f8, f10) =
             ctx.input(|i| (i.key_pressed(egui::Key::F5), i.key_pressed(egui::Key::F8), i.key_pressed(egui::Key::F10)));
         let save = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
+        self.find_keys(ctx);
         if save {
             self.save_and_run(ctx);
         } else if f5 {
