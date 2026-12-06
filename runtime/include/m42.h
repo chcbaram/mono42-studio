@@ -146,6 +146,11 @@ void m42_log_clear(void);
 /* 프레임 하나에 쓸 수 있는 Lua 명령 수 상한 (무한 반복 막기). 넘으면 오류로 멈춘다. */
 #define M42_FRAME_INSTR_MAX     (20u * 1000u * 1000u)
 
+/* require 가 다른 Lua 파일을 읽을 때 부르는 함수. path = 프로젝트 안 상대 경로 ("story.lua", "data/items.lua").
+ * 돌려준 버퍼는 그 require 가 끝날 때까지 유효해야 한다. 없으면 NULL. 기기: SD 카트 폴더, 시뮬레이터: 프로젝트 파일. */
+typedef const char *(*m42_read_fn)(void *ctx, const char *path, size_t *len);
+void m42_vm_set_reader(m42_read_fn fn, void *ctx);
+
 /* 스크립트를 불러 init() 까지 부른다 (이전 게임 · 스프라이트는 지운다). 0 성공, 실패면 m42_vm_error. */
 int         m42_vm_load(const char *src, size_t len, const char *name);
 /* update() · draw() 한 번. 0 성공. 오류가 나면 VM 은 멈춘 상태가 되고(다시 load 할 때까지) 1 을 돌려준다. */

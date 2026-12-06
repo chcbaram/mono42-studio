@@ -2,7 +2,8 @@
 //!
 //! 런타임은 전역 상태 하나뿐이라, [`Vm::lock`] 이 잠금을 쥔 손잡이를 준다 (여러 스레드 · 테스트가 동시에 못 쓰게).
 
-use std::ffi::{c_char, c_int, CStr};
+use std::collections::BTreeMap;
+use std::ffi::{c_char, c_int, c_void, CStr};
 use std::sync::{Mutex, MutexGuard};
 
 pub const SCREEN_W: usize = 400;
@@ -14,7 +15,10 @@ pub const FB_BYTES: usize = FB_STRIDE * SCREEN_H;
 pub const HEAP_LIMIT_DEFAULT: usize = 256 * 1024;
 
 pub mod ffi {
-    use std::ffi::{c_char, c_int};
+    use std::ffi::{c_char, c_int, c_void};
+
+    /// `m42_read_fn`: require 가 파일을 읽을 때.
+    pub type ReadFn = unsafe extern "C" fn(ctx: *mut c_void, path: *const c_char, len: *mut usize) -> *const c_char;
 
     unsafe extern "C" {
         pub fn m42_api_version() -> u32;
@@ -37,6 +41,7 @@ pub mod ffi {
         pub fn m42_vm_instr() -> u32;
         pub fn m42_vm_frames() -> u32;
         pub fn m42_vm_set_fps(fps: c_int);
+        pub fn m42_vm_set_reader(f: Option<ReadFn>, ctx: *mut c_void);
     }
 }
 
@@ -46,6 +51,23 @@ pub fn api_version() -> u32 {
 }
 
 static LOCK: Mutex<()> = Mutex::new(());
+
+/// require 가 읽는 파일들 (프로젝트 안 상대 경로 → 내용). [`Vm::set_files`] 로 바꾼다.
+static FILES: Mutex<BTreeMap<String, Vec<u8>>> = Mutex::new(BTreeMap::new());
+
+/// 런타임의 require 가 부른다. 돌려준 포인터는 FILES 의 값을 가리킨다: FILES 는 `&mut Vm` 을 쥔 `set_files` 에서만
+/// 바뀌고, 이 함수는 Vm 호출(load · frame) 안에서만 불리므로 그동안 값이 살아 있다.
+unsafe extern "C" fn read_file(_ctx: *mut c_void, path: *const c_char, len: *mut usize) -> *const c_char {
+    let path = unsafe { CStr::from_ptr(path) }.to_string_lossy();
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    match files.get(path.as_ref()) {
+        Some(data) => {
+            unsafe { *len = data.len() };
+            data.as_ptr() as *const c_char
+        }
+        None => std::ptr::null(),
+    }
+}
 
 /// 내장 글꼴 (`runtime/fonts/README.md`). 런타임은 데이터를 복사하지 않고 가리키므로 `'static` 이어야 한다.
 pub const BUILTIN_FONTS: &[(&str, &[u8])] = &[
@@ -66,6 +88,7 @@ fn register_builtin_fonts() {
             let r = unsafe { ffi::m42_font_add(n.as_ptr(), data.as_ptr(), data.len()) };
             assert_eq!(r, 0, "built-in font {name}");
         }
+        unsafe { ffi::m42_vm_set_reader(Some(read_file), std::ptr::null_mut()) };
     });
 }
 
@@ -91,6 +114,11 @@ impl Vm {
         } else {
             Err(self.error())
         }
+    }
+
+    /// require 가 읽을 파일들을 바꾼다 (경로는 `/` 로 나눈 상대 경로, 예: `story.lua`, `data/items.lua`).
+    pub fn set_files(&mut self, files: BTreeMap<String, Vec<u8>>) {
+        *FILES.lock().unwrap_or_else(|e| e.into_inner()) = files;
     }
 
     /// 버튼 상태(비트 k = up down left right a b start select)를 넣고 `update()` · `draw()` 한 번.
@@ -383,5 +411,30 @@ mod tests {
         let a = vm.drain_log();
         vm.load(src, "t.lua").unwrap();
         assert_eq!(a, vm.drain_log());
+    }
+
+    #[test]
+    fn require_reads_host_files_once() {
+        let mut vm = Vm::lock();
+        let mut files = BTreeMap::new();
+        files.insert("story.lua".to_string(), b"n = (n or 0) + 1 return { hero = 'ROBO' }".to_vec());
+        files.insert("data/items.lua".to_string(), b"return 7".to_vec());
+        files.insert("bad.lua".to_string(), b"error('oops')".to_vec());
+        vm.set_files(files);
+        vm.load(
+            "local s = require('story') local s2 = require('story') log('%s %d %d %s', s.hero, n, require('data.items'), tostring(s == s2))",
+            "main.lua",
+        )
+        .unwrap();
+        assert_eq!(vm.drain_log(), vec!["ROBO 1 7 true"]);
+        for (src, want) in [
+            ("require('nope')", "module 'nope' not found (nope.lua)"),
+            ("require('../x')", "bad module name"),
+            ("require('bad')", "bad.lua:1: oops"),
+        ] {
+            let e = vm.load(src, "main.lua").unwrap_err();
+            assert!(e.contains(want), "{src}: {e}");
+        }
+        vm.set_files(BTreeMap::new());
     }
 }

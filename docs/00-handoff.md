@@ -231,3 +231,12 @@ ap/modules/
 - **2026-12-06 — STATS LUA OPS 떨림 고침**: 프레임마다 값 · 글자 길이가 바뀌어 좌우로 떨렸다 → 최근 1초 평균 · 최대를 자리 폭 고정으로 (`sim.rs` `ops_stats`). LUA HEAP 숫자도 자리 폭 고정
 - **2026-12-06 — GitHub 공개**: https://github.com/chcbaram/mono42-studio (public). About 창에 저장소 링크 (`Cargo.toml` `repository` 값)
 - **2026-12-06 — 라이선스**: 루트 `LICENSE` (MIT, Hancheol Cho (BARAM)). 남의 것은 각자 라이선스 — Lua (MIT), Galmuri · BaramCanMono (OFL 1.1)
+- **2026-12-06 — AI 제작 1단계: 프로젝트 폴더 · 틀 · 파일 감시 · CLAUDE.md · 창 없이 시험** (06-projects.md)
+  - 프로젝트 = 폴더 (`cart.json` · `design.md` · `CLAUDE.md` · `*.lua`). File > New / Open / Save(⌘S), 지난 프로젝트 다시 열기, PROJECT 구역 파일 목록
+  - **틀(템플릿)**: 규칙(`main.lua`)과 내용(`story.lua`: 캐릭터 · 그림 · 대사 · 목표)을 나눠 같은 흐름에 나만의 캐릭터 · 스토리. 내장 `collect`(모으기) · `blank`, **Save as template** 로 내 틀 (앱 데이터 폴더). 예시 게임은 `collect` 틀로 옮김 (대화창 · 알림 · 엔딩 추가)
+  - 파일 감시 (0.5초 폴링): `.lua` · `cart.json` 이 바깥에서 바뀌면 다시 실행, 연 파일은 다시 읽음 (저장 안 한 편집 있으면 경고만)
+  - 런타임 `require` + `m42_vm_set_reader` (호스트가 파일을 줌, 기기는 SD 카트 폴더). 이름은 영문 · 숫자 · `_` · `.` 만 (폴더 밖 거부)
+  - 하위 명령 `new` · `run` (`--frames --press --png`): Claude Code 가 MCP 없이도 스스로 돌려 보고 PNG 를 본다. `CLAUDE.md` 에 이 명령(실행 파일 절대 경로)과 API 표 — 런타임 API 와 다르면 시험이 실패
+  - 시험: runtime-sys 15, app 11 (모든 내장 틀을 만들어 200 프레임 실행 포함). clippy · arm-check 경고 0
+  - 다음: MCP 서버 (`sim.run` · `sim.screenshot` …, 2단계), RPG 틀 (9절 4번 뒤)
+- **2026-12-06 — 시뮬레이터 화면 줄무늬 고침**: 작은 배율에서 디더 · 글자가 어색했다 → LCD 화면 시작점을 실제 픽셀 경계에 맞춤 (`shell::snap`, 본체 · 화면만 둘 다)

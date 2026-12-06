@@ -1,9 +1,13 @@
 //! STUDIO 화면 뼈대: 메뉴 막대 · 상태 줄 · 3단 (PROJECT/ASSETS/CHECK | EDITOR + CONSOLE | SIMULATOR + STATS).
 //! 설계: `docs/00-handoff.md` 5.1절.
 
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
 use eframe::egui::{self, Color32, ColorImage, TextureHandle, TextureOptions};
 use mono42_runtime_sys as rt;
 
+use crate::project::{self, Project, Template, TemplateInfo};
 use crate::shell::{self, Buttons};
 use crate::sim::Sim;
 use crate::theme::{self, Tone};
@@ -12,13 +16,36 @@ const KEY_THEME: &str = "theme";
 const KEY_FONT: &str = "font_px";
 const KEY_RLCD: &str = "rlcd_view";
 const KEY_FRAME: &str = "device_frame";
+const KEY_PROJECT: &str = "project_dir";
+const KEY_ROOT: &str = "projects_root";
+/// 프로젝트 폴더를 훑어 바뀐 파일을 찾는 간격.
+const WATCH_EVERY: Duration = Duration::from_millis(500);
+/// 편집기에서 여는 파일 (글자 파일).
+const TEXT_EXT: &[&str] = &[".lua", ".json", ".md", ".txt"];
 
 /// 시뮬레이터 화면 색: RLCD 반사광 보기 (종이 같은 회녹색) / 순수 흑백.
 pub(crate) const RLCD_WHITE: Color32 = Color32::from_rgb(0xB8, 0xBC, 0xA8);
 pub(crate) const RLCD_BLACK: Color32 = Color32::from_rgb(0x2A, 0x2E, 0x2A);
 
-/// 처음 열 때 편집기에 넣는 예시 게임. 지금 되는 API 를 고루 쓴다 (`runtime/src/m42_lua.c` 머리말).
-const SAMPLE_MAIN: &str = include_str!("../assets/sample/main.lua");
+/// File > New project 창.
+struct NewDlg {
+    title: String,
+    folder: String,
+    /// 폴더 이름을 손으로 고쳤으면 제목을 따라 바꾸지 않는다.
+    folder_edited: bool,
+    parent: PathBuf,
+    templates: Vec<Template>,
+    pick: usize,
+    err: Option<String>,
+    place: bool,
+}
+
+/// File > Save as template 창.
+struct TplDlg {
+    info: TemplateInfo,
+    err: Option<String>,
+    place: bool,
+}
 
 pub struct App {
     palette: theme::Palette,
@@ -32,7 +59,17 @@ pub struct App {
     show_left: bool,
     show_right: bool,
     show_console: bool,
+    project: Project,
+    /// 편집기에 연 파일 (프로젝트 안 상대 경로) · 내용 · 마지막으로 저장(또는 읽은) 내용.
+    open_file: String,
     editor: String,
+    saved: String,
+    watch: project::Snapshot,
+    watch_at: Instant,
+    /// 새 프로젝트를 만들 기본 위치 (마지막으로 쓴 곳).
+    projects_root: PathBuf,
+    new_dlg: Option<NewDlg>,
+    tpl_dlg: Option<TplDlg>,
     sim: Sim,
     sim_tex: Option<TextureHandle>,
     about: bool,
@@ -48,7 +85,18 @@ impl App {
         let rlcd_view = get(KEY_RLCD).is_none_or(|s| s == "1");
         let device_frame = get(KEY_FRAME).is_none_or(|s| s == "1");
         theme::apply(&cc.egui_ctx, &palette, font_px);
-        Self {
+        let projects_root = get(KEY_ROOT).map(PathBuf::from).unwrap_or_else(default_root);
+        // 지난번 프로젝트, 없으면 메모리 예시 (모으기 틀)
+        // MONO42_PROJECT=DIR 이면 그 프로젝트 (개발 · 캡처용)
+        let last = std::env::var("MONO42_PROJECT").ok().or_else(|| get(KEY_PROJECT));
+        let (project, open_err) = match last.filter(|s| !s.is_empty()) {
+            Some(d) => match Project::open(std::path::Path::new(&d)) {
+                Ok(p) => (p, None),
+                Err(e) => (scratch(), Some(e)),
+            },
+            None => (scratch(), None),
+        };
+        let mut app = Self {
             palette,
             font_px,
             rlcd_view,
@@ -58,26 +106,316 @@ impl App {
             show_left: true,
             show_right: true,
             show_console: true,
-            editor: SAMPLE_MAIN.to_string(),
-            sim: {
-                let mut sim = Sim::new();
-                sim.load(SAMPLE_MAIN, "main.lua");
-                sim
-            },
+            project,
+            open_file: String::new(),
+            editor: String::new(),
+            saved: String::new(),
+            watch: project::Snapshot::new(),
+            watch_at: Instant::now(),
+            projects_root,
+            new_dlg: None,
+            tpl_dlg: None,
+            sim: Sim::new(),
             sim_tex: None,
             about: false,
             shot: crate::dev::Shot::from_env(),
+        };
+        app.after_open(&cc.egui_ctx);
+        if let Some(e) = open_err {
+            app.sim.note(format!("지난 프로젝트를 열지 못함: {e}"), true);
         }
+        app
+    }
+
+    /// 프로젝트를 바꾼 뒤: 첫 파일을 편집기에, 감시 시작, 실행.
+    fn after_open(&mut self, ctx: &egui::Context) {
+        let entry = self.project.cart.entry.clone();
+        let first = if self.project.read(&entry).is_some() { entry } else { project::DESIGN_MD.to_string() };
+        self.load_editor(&first);
+        self.watch = self.project.snapshot();
+        self.sim.clear_log();
+        if let Some(d) = &self.project.dir {
+            self.sim.note(format!("── project {} ──", d.display()), false);
+        }
+        self.run(ctx);
+    }
+
+    fn set_project(&mut self, p: Project, ctx: &egui::Context) {
+        self.save_current();
+        self.project = p;
+        self.after_open(ctx);
+    }
+
+    fn load_editor(&mut self, rel: &str) {
+        self.open_file = rel.to_string();
+        self.editor = self.project.read_string(rel).unwrap_or_default();
+        self.saved = self.editor.clone();
+    }
+
+    fn dirty(&self) -> bool {
+        self.editor != self.saved
+    }
+
+    /// 편집기 내용을 파일로. 저장했으면 true. 감시 상태도 맞춰서 자기 저장을 "바깥 변경" 으로 보지 않게.
+    fn save_current(&mut self) -> bool {
+        if !self.dirty() || self.open_file.is_empty() {
+            return false;
+        }
+        match self.project.write(&self.open_file, self.editor.as_bytes()) {
+            Ok(()) => {
+                self.saved = self.editor.clone();
+                self.watch = self.project.snapshot();
+                if self.open_file == project::CART {
+                    if let Err(e) = self.project.reload_cart() {
+                        self.sim.note(e, true);
+                    }
+                }
+                true
+            }
+            Err(e) => {
+                self.sim.note(format!("저장 실패 {}: {e}", self.open_file), true);
+                false
+            }
+        }
+    }
+
+    /// 다른 파일을 편집기로 (고친 것이 있으면 먼저 저장).
+    fn open_in_editor(&mut self, rel: &str) {
+        if rel == self.open_file {
+            return;
+        }
+        if self.save_current() {
+            self.sim.note(format!("저장: {}", self.open_file), false);
+        }
+        self.load_editor(rel);
+    }
+
+    /// 바깥(Claude Code · 다른 편집기)에서 바뀐 파일을 찾는다. 편집기에 연 파일이면 다시 읽고 (고친 게 없을 때),
+    /// Lua · cart.json 이 바뀌었으면 다시 실행.
+    fn poll_watch(&mut self, ctx: &egui::Context) {
+        if self.project.dir.is_none() || self.watch_at.elapsed() < WATCH_EVERY {
+            return;
+        }
+        self.watch_at = Instant::now();
+        let snap = self.project.snapshot();
+        if snap == self.watch {
+            return;
+        }
+        let changed: Vec<String> = snap
+            .iter()
+            .filter(|(k, v)| self.watch.get(*k) != Some(*v))
+            .map(|(k, _)| k.clone())
+            .chain(self.watch.keys().filter(|k| !snap.contains_key(*k)).cloned())
+            .collect();
+        self.watch = snap;
+        if changed.contains(&self.open_file) {
+            if self.dirty() {
+                self.sim.note(
+                    format!("{} 이 바깥에서 바뀜 — 편집기에 고친 것이 있어 다시 읽지 않음", self.open_file),
+                    true,
+                );
+            } else {
+                let f = self.open_file.clone();
+                self.load_editor(&f);
+            }
+        }
+        if changed.iter().any(|c| c == project::CART) {
+            if let Err(e) = self.project.reload_cart() {
+                self.sim.note(e, true);
+            }
+        }
+        if changed.iter().any(|c| c.ends_with(".lua") || c == project::CART) {
+            self.sim.note(format!("↻ 바뀜: {}", changed.join(", ")), false);
+            self.run(ctx);
+        }
+        ctx.request_repaint();
     }
 
     fn restyle(&self, ctx: &egui::Context) {
         theme::apply(ctx, &self.palette, self.font_px);
     }
 
-    /// 편집기 내용을 불러 처음부터 돌린다 (F5). 편집기에서 키보드를 놓아 방향키가 게임으로 가게 한다.
+    /// 프로젝트를 불러 처음부터 돌린다 (F5). 편집기의 저장 안 한 내용도 넣는다.
+    /// 편집기에서 키보드를 놓아 방향키가 게임으로 가게 한다.
     fn run(&mut self, ctx: &egui::Context) {
-        self.sim.load(&self.editor.clone(), "main.lua");
+        let (f, e) = (self.open_file.clone(), self.editor.clone());
+        crate::cli::load_project(&mut self.sim, &self.project, Some((&f, &e)));
         ctx.memory_mut(|m| m.surrender_focus(editor_id()));
+    }
+
+    fn open_dialog(&mut self, ctx: &egui::Context) {
+        let Some(dir) = rfd::FileDialog::new().set_directory(&self.projects_root).pick_folder() else { return };
+        match Project::open(&dir) {
+            Ok(p) => {
+                if let Some(parent) = dir.parent() {
+                    self.projects_root = parent.to_path_buf();
+                }
+                self.set_project(p, ctx);
+            }
+            Err(e) => self.sim.note(format!("열기 실패 (cart.json 이 있는 폴더를 고른다): {e}"), true),
+        }
+    }
+
+    fn new_dialog(&mut self) {
+        let templates = project::all_templates();
+        // 기본: 지금 프로젝트의 틀 (같은 흐름으로 하나 더), 없으면 첫 번째
+        let pick = templates.iter().position(|t| t.info.name == self.project.cart.template).unwrap_or(0);
+        self.new_dlg = Some(NewDlg {
+            title: String::new(),
+            folder: String::new(),
+            folder_edited: false,
+            parent: self.projects_root.clone(),
+            templates,
+            pick,
+            err: None,
+            place: true,
+        });
+    }
+
+    fn new_dialog_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.new_dlg.take() else { return };
+        let mut open = true;
+        let mut create = false;
+        let mut cancel = false;
+        theme::window_centered(ctx, "New project", &mut open, [560.0, 440.0], d.place, [true, false], |ui| {
+            egui::Grid::new("new_project").num_columns(2).show(ui, |ui| {
+                theme::field(ui, "title");
+                if ui.add(egui::TextEdit::singleline(&mut d.title).hint_text("예: 별 줍는 로봇")).changed()
+                    && !d.folder_edited
+                {
+                    d.folder = project::slug(&d.title);
+                }
+                ui.end_row();
+                theme::field(ui, "folder");
+                if ui.add(egui::TextEdit::singleline(&mut d.folder).hint_text("영문 이름 (robo-star)")).changed() {
+                    d.folder_edited = true;
+                }
+                ui.end_row();
+                theme::field(ui, "location");
+                ui.horizontal(|ui| {
+                    ui.label(theme::text(ui, d.parent.display().to_string(), Tone::Dim));
+                    if ui.button("Choose…").clicked() {
+                        if let Some(p) = rfd::FileDialog::new().set_directory(&d.parent).pick_folder() {
+                            d.parent = p;
+                        }
+                    }
+                });
+                ui.end_row();
+            });
+            ui.add_space(8.0);
+            theme::head(ui, "틀 (TEMPLATE)");
+            for (i, t) in d.templates.iter().enumerate() {
+                let mark = if t.dir.is_some() { "  · 내 틀" } else { "" };
+                let r = ui.selectable_label(d.pick == i, format!("{}  ({}){mark}", t.info.title, t.info.name));
+                if r.clicked() {
+                    d.pick = i;
+                }
+                if !t.info.description.is_empty() {
+                    ui.indent(("tpl", i), |ui| ui.label(theme::text(ui, &t.info.description, Tone::Dim)));
+                }
+            }
+            if let Some(e) = &d.err {
+                ui.add_space(6.0);
+                ui.label(theme::text(ui, e, Tone::Err));
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let ok = !d.title.trim().is_empty() && !d.folder.trim().is_empty();
+                if ui.add_enabled(ok, egui::Button::new("Create")).clicked() {
+                    create = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        d.place = false;
+        open &= !cancel;
+        if create {
+            let dir = d.parent.join(d.folder.trim());
+            match d
+                .templates
+                .get(d.pick)
+                .ok_or("no template".to_string())
+                .and_then(|t| Project::create(&dir, t, d.title.trim()))
+            {
+                Ok(p) => {
+                    self.projects_root = d.parent.clone();
+                    self.set_project(p, ctx);
+                    return;
+                }
+                Err(e) => d.err = Some(e),
+            }
+        }
+        if open {
+            self.new_dlg = Some(d);
+        }
+    }
+
+    fn template_dialog(&mut self) {
+        let c = &self.project.cart;
+        self.tpl_dlg = Some(TplDlg {
+            info: TemplateInfo {
+                name: project::slug(&c.id),
+                title: c.title.clone(),
+                description: format!("{} 에서 만든 틀", c.title),
+            },
+            err: None,
+            place: true,
+        });
+    }
+
+    fn template_dialog_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.tpl_dlg.take() else { return };
+        let mut open = true;
+        let mut save = false;
+        let mut cancel = false;
+        theme::window_centered(ctx, "Save as template", &mut open, [520.0, 300.0], d.place, [true, false], |ui| {
+            ui.label(theme::text(
+                ui,
+                "지금 프로젝트의 파일을 틀로 저장한다. New project 에서 골라 같은 흐름으로 새 게임을 만든다.",
+                Tone::Dim,
+            ));
+            ui.add_space(6.0);
+            egui::Grid::new("save_template").num_columns(2).show(ui, |ui| {
+                theme::field(ui, "name");
+                ui.text_edit_singleline(&mut d.info.name);
+                ui.end_row();
+                theme::field(ui, "title");
+                ui.text_edit_singleline(&mut d.info.title);
+                ui.end_row();
+                theme::field(ui, "about");
+                ui.add(egui::TextEdit::multiline(&mut d.info.description).desired_rows(2));
+                ui.end_row();
+            });
+            if let Some(e) = &d.err {
+                ui.label(theme::text(ui, e, Tone::Err));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Save").clicked() {
+                    save = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        d.place = false;
+        open &= !cancel;
+        if save {
+            self.save_current();
+            match self.project.save_as_template(&d.info) {
+                Ok(dir) => {
+                    self.sim.note(format!("틀 저장: {} ({})", d.info.name, dir.display()), false);
+                    return;
+                }
+                Err(e) => d.err = Some(e),
+            }
+        }
+        if open {
+            self.tpl_dlg = Some(d);
+        }
     }
 
     fn sim_image(&self) -> ColorImage {
@@ -98,17 +436,42 @@ impl App {
         let config = egui::containers::menu::MenuConfig::new().style(theme::menu_style);
         egui::MenuBar::new().style(theme::menu_bar_style).config(config).ui(ui, |ui| {
             theme::menu_top(ui, "File", false, false, |ui, m| {
-                let _ = ui.button(m.item("New project…"));
-                let _ = ui.button(m.item("Open project…"));
-                let _ = ui.button(m.item("Save"));
+                if ui.button(m.item("New project…")).clicked() {
+                    self.new_dialog();
+                }
+                if ui.button(m.item("Open project…")).clicked() {
+                    self.open_dialog(ui.ctx());
+                }
+                if ui.button(m.item("Save                ⌘S")).clicked() {
+                    self.save_and_run(ui.ctx());
+                }
+                theme::menu_sep(ui);
+                if ui.button(m.item("Save as template…")).clicked() {
+                    self.template_dialog();
+                }
                 theme::menu_sep(ui);
                 if ui.button(m.item("Quit")).clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
             theme::menu_top(ui, "Project", false, false, |ui, m| {
+                if ui.button(m.item("Open design.md")).clicked() {
+                    self.open_in_editor(project::DESIGN_MD);
+                }
+                if ui.add_enabled(self.project.dir.is_some(), egui::Button::new(m.item("Update CLAUDE.md"))).clicked() {
+                    match self.project.write_claude_md() {
+                        Ok(()) => self.sim.note("CLAUDE.md 를 다시 씀", false),
+                        Err(e) => self.sim.note(format!("CLAUDE.md: {e}"), true),
+                    }
+                }
+                if let Some(d) = self.project.dir.clone() {
+                    if ui.button(m.item("Copy Claude Code command")).clicked() {
+                        ui.ctx().copy_text(format!("cd \"{}\" && claude", d.display()));
+                        self.sim.note("복사함: 터미널에 붙여 넣으면 이 프로젝트에서 Claude Code 가 열린다", false);
+                    }
+                }
+                theme::menu_sep(ui);
                 let _ = ui.button(m.item("Check assets"));
-                let _ = ui.button(m.item("Open design.md"));
             });
             theme::menu_top(ui, "Run", false, false, |ui, m| {
                 if ui.button(m.item("Run (reload)        F5")).clicked() {
@@ -199,14 +562,46 @@ impl App {
         });
     }
 
+    fn save_and_run(&mut self, ctx: &egui::Context) {
+        if self.save_current() {
+            self.sim.note(format!("저장: {}", self.open_file), false);
+        }
+        self.run(ctx);
+    }
+
     fn left_panel(&mut self, ui: &mut egui::Ui) {
         theme::section(ui, "Project");
+        let mut pick = None;
         theme::inset(ui, |ui| {
-            ui.label(theme::text(ui, "(no project)", Tone::Dim));
-            ui.label("main.lua");
-            ui.label("cart.json");
-            ui.label("design.md");
+            ui.label(theme::text(ui, &self.project.cart.title, Tone::Head));
+            match &self.project.dir {
+                Some(d) => {
+                    ui.label(theme::text(ui, d.display().to_string(), Tone::Dim));
+                }
+                None => {
+                    ui.label(theme::text(ui, "예시 (메모리) — File > New project 로 폴더에 만들기", Tone::Dim));
+                }
+            }
+            if !self.project.cart.template.is_empty() {
+                ui.label(theme::text(ui, format!("틀: {}", self.project.cart.template), Tone::Dim));
+            }
+            ui.add_space(4.0);
+            for f in self.project.list() {
+                let text_file = TEXT_EXT.iter().any(|e| f.ends_with(e));
+                let cur = f == self.open_file;
+                let label = if cur && self.dirty() { format!("{f} *") } else { f.clone() };
+                if text_file {
+                    if ui.selectable_label(cur, label).clicked() {
+                        pick = Some(f);
+                    }
+                } else {
+                    ui.label(theme::text(ui, label, Tone::Dim));
+                }
+            }
         });
+        if let Some(f) = pick {
+            self.open_in_editor(&f);
+        }
         ui.add_space(8.0);
         theme::section(ui, "Assets");
         theme::inset(ui, |ui| {
@@ -241,7 +636,11 @@ impl App {
                 } else {
                     self.mouse = Buttons::default();
                     let px = fit(rt::SCREEN_W as f32).max(ppp.ceil()) / ppp;
-                    ui.image((t, egui::vec2(rt::SCREEN_W as f32, rt::SCREEN_H as f32) * px));
+                    let size = egui::vec2(rt::SCREEN_W as f32, rt::SCREEN_H as f32) * px;
+                    let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    let r = egui::Rect::from_min_size(shell::snap(ui, r.min), size);
+                    let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+                    ui.painter().image(t, r, uv, Color32::WHITE);
                 }
             });
         }
@@ -308,9 +707,12 @@ impl App {
                 },
             );
         }
-        let dirty = self.sim.loaded_src.as_deref() != Some(self.editor.as_str());
-        let title = if dirty { "Editor — main.lua  * (F5 to run)" } else { "Editor — main.lua" };
-        theme::section(ui, title);
+        let title = if self.dirty() {
+            format!("Editor — {}  * (⌘S save · F5 run)", self.open_file)
+        } else {
+            format!("Editor — {}", self.open_file)
+        };
+        theme::section(ui, &title);
         egui::ScrollArea::both().show(ui, |ui| {
             ui.add(
                 egui::TextEdit::multiline(&mut self.editor)
@@ -333,6 +735,13 @@ impl eframe::App for App {
         storage.set_string(KEY_FONT, self.font_px.to_string());
         storage.set_string(KEY_RLCD, if self.rlcd_view { "1" } else { "0" }.to_string());
         storage.set_string(KEY_FRAME, if self.device_frame { "1" } else { "0" }.to_string());
+        let dir = self.project.dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default();
+        storage.set_string(KEY_PROJECT, dir);
+        storage.set_string(KEY_ROOT, self.projects_root.display().to_string());
+    }
+
+    fn on_exit(&mut self) {
+        self.save_current();
     }
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -341,9 +750,13 @@ impl eframe::App for App {
         }
         let (f5, f8, f10) =
             ctx.input(|i| (i.key_pressed(egui::Key::F5), i.key_pressed(egui::Key::F8), i.key_pressed(egui::Key::F10)));
-        if f5 {
+        let save = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
+        if save {
+            self.save_and_run(ctx);
+        } else if f5 {
             self.run(ctx);
         }
+        self.poll_watch(ctx);
         if f8 {
             self.sim.paused = !self.sim.paused;
         }
@@ -355,6 +768,9 @@ impl eframe::App for App {
         self.sim.tick(self.keys | self.mouse, std::time::Instant::now());
         if self.sim.running() {
             ctx.request_repaint_after(std::time::Duration::from_secs(1) / self.sim.fps);
+        } else if self.project.dir.is_some() {
+            // 멈춰 있어도 파일 감시는 돈다
+            ctx.request_repaint_after(WATCH_EVERY);
         }
     }
 
@@ -394,5 +810,17 @@ impl eframe::App for App {
             ui.hyperlink_to(url.trim_start_matches("https://"), url);
         });
         self.about = about;
+        self.new_dialog_ui(&ctx);
+        self.template_dialog_ui(&ctx);
     }
+}
+
+fn scratch() -> Project {
+    let t = project::builtin_templates().into_iter().find(|t| t.info.name == "collect").expect("collect template");
+    Project::scratch(&t)
+}
+
+/// 새 프로젝트 기본 위치: ~/Documents/MONO42 (없으면 홈).
+fn default_root() -> PathBuf {
+    std::env::home_dir().map(|h| h.join("Documents").join("MONO42")).unwrap_or_else(|| PathBuf::from("."))
 }

@@ -13,6 +13,7 @@
  *   sprite(name, {"..##..", ...})   spr(name,x,y,[{flip=bool, flipy=bool, scale=n}])
  *   btn(k)  btnp(k)        k = "up" "down" "left" "right" "a" "b" "start" "select" (또는 0..7)
  *   time()  frame()  rnd([n])  log(fmt, ...)  print(...)
+ *   require(name) -> 모듈 값  ("story" → story.lua, "data.items" → data/items.lua. 호스트 m42_vm_set_reader 가 읽음)
  *   gray(n) -> 회색 색 값 (n = 0 흰색 .. 16 검정, Bayer 4x4 디더)
  *   색 c 는 0 흰색 / 1 검정 / gray(n), 생략하면 1 (cls 는 0).
  */
@@ -38,6 +39,8 @@
 
 static lua_State *L;
 static int        running;
+static m42_read_fn reader;
+static void      *reader_ctx;
 static char       err_msg[512];
 static size_t     heap_used, heap_peak, heap_limit = M42_HEAP_LIMIT_DEFAULT;
 static uint32_t   instr_frame, instr_last;
@@ -308,12 +311,82 @@ static int l_logf(lua_State *l)
   return l_print(l);
 }
 
+/* ── require ──
+ * 이름 → 경로: 글자 · 숫자 · '_' 만, '.' 은 폴더 구분 ("data.items" → "data/items.lua"). '..' · '/' 등은 거부
+ * (프로젝트 폴더 밖을 읽지 못하게). 한 번 불린 모듈은 package 없이 레지스트리 표에 둔다. */
+#define LOADED_KEY "m42.loaded"
+
+static int module_path(const char *name, char *out, size_t size)
+{
+  size_t n = 0;
+  if (*name == '\0' || *name == '.') return -1;
+  for (const char *p = name; *p; p++)
+  {
+    char c = *p;
+    if (c == '.')
+    {
+      if (p[1] == '.' || p[1] == '\0') return -1;
+      c = '/';
+    }
+    else if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'))
+      return -1;
+    if (n + 1 >= size) return -1;
+    out[n++] = c;
+  }
+  if (n + 5 >= size) return -1;
+  memcpy(out + n, ".lua", 5);
+  return 0;
+}
+
+static int l_require(lua_State *l)
+{
+  const char *name = luaL_checkstring(l, 1);
+  char        path[96];
+  if (module_path(name, path, sizeof(path)) != 0) return luaL_error(l, "bad module name '%s'", name);
+
+  lua_getfield(l, LUA_REGISTRYINDEX, LOADED_KEY);
+  if (lua_getfield(l, -1, name) != LUA_TNIL)
+  {
+    if (lua_islightuserdata(l, -1)) return luaL_error(l, "require loop: '%s'", name);
+    return 1;
+  }
+  lua_pop(l, 1);
+
+  size_t      len = 0;
+  const char *src = reader ? reader(reader_ctx, path, &len) : NULL;
+  if (src == NULL) return luaL_error(l, "module '%s' not found (%s)", name, path);
+  char chunk[100];
+  snprintf(chunk, sizeof(chunk), "@%s", path);
+  if (luaL_loadbufferx(l, src, len, chunk, "t") != LUA_OK) return lua_error(l);
+
+  /* 불리는 중 표시 (서로 require 하면 오류) */
+  lua_pushlightuserdata(l, (void *)&reader);
+  lua_setfield(l, -3, name);
+  lua_pushstring(l, name);
+  lua_call(l, 1, 1);
+  if (lua_isnil(l, -1))
+  {
+    lua_pop(l, 1);
+    lua_pushboolean(l, 1);
+  }
+  lua_pushvalue(l, -1);
+  lua_setfield(l, -3, name);
+  return 1;
+}
+
+void m42_vm_set_reader(m42_read_fn fn, void *ctx)
+{
+  reader     = fn;
+  reader_ctx = ctx;
+}
+
 static const luaL_Reg api[] = {
   { "cls", l_cls },       { "pset", l_pset },   { "pget", l_pget },   { "line", l_line },
   { "rect", l_rect },     { "circ", l_circ },   { "text", l_text },   { "text_width", l_text_width },
   { "sprite", l_sprite }, { "spr", l_spr },     { "btn", l_btn },     { "btnp", l_btnp },
   { "time", l_time },     { "frame", l_frame }, { "rnd", l_rnd },     { "log", l_logf },
   { "print", l_print },   { "gray", l_gray },   { "font", l_font },   { "font_height", l_font_height },
+  { "require", l_require },
   { NULL, NULL },
 };
 
@@ -400,6 +473,8 @@ int m42_vm_load(const char *src, size_t len, const char *name)
     lua_pushnil(L);
     lua_setglobal(L, banned[i]);
   }
+  lua_newtable(L);
+  lua_setfield(L, LUA_REGISTRYINDEX, LOADED_KEY);
   lua_pushglobaltable(L);
   luaL_setfuncs(L, api, 0);
   lua_pop(L, 1);

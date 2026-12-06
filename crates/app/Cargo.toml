@@ -13,3 +13,6 @@ mono42-runtime-sys.workspace = true
 mono42-assets.workspace = true
 eframe = { version = "0.37", features = ["persistence"] }
 png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rfd = "0.17"

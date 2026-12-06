@@ -39,7 +39,8 @@ ap/modules/
 
 ```
 main(api):
-  SD /games/<id>/cart.json 읽기 → main.lua 읽기
+  SD /games/<id>/cart.json 읽기 → entry(main.lua) 읽기
+  m42_vm_set_reader(카트 폴더에서 읽는 함수)   (require "story" → /games/<id>/story.lua)
   m42_vm_load(src)                         (힙은 m42_config.h 의 PSRAM 할당기)
   loop (cart.json 의 fps):
     api 버튼 8개 → m42_btn_set(mask)

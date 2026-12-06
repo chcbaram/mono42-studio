@@ -25,8 +25,6 @@ pub struct Sim {
     pub paused: bool,
     last: Option<Instant>,
     acc: Duration,
-    /// 지금 돌고 있는 스크립트 (편집기와 다르면 "고쳤지만 아직 안 돌림").
-    pub loaded_src: Option<String>,
     pub error: Option<String>,
     pub log: VecDeque<LogLine>,
     /// 최근 1초(fps 프레임)의 프레임당 Lua 명령 수. STATS 는 평균 · 최대를 보인다 (프레임마다 바뀌는 값은 읽기 어렵다).
@@ -43,7 +41,6 @@ impl Sim {
             paused: false,
             last: None,
             acc: Duration::ZERO,
-            loaded_src: None,
             error: None,
             log: VecDeque::new(),
             ops: VecDeque::new(),
@@ -71,12 +68,30 @@ impl Sim {
         let r = self.vm.load(src, name);
         self.push(format!("── load {name} ──"), false);
         self.pull_log();
-        self.loaded_src = Some(src.to_string());
         self.error = r.err();
         self.last = None;
         self.acc = Duration::ZERO;
         self.paused = false;
         self.ops.clear();
+    }
+
+    /// require 로 읽을 파일들과 함께 불러온다 (프로젝트).
+    pub fn load_files(&mut self, files: std::collections::BTreeMap<String, Vec<u8>>, src: &str, name: &str) {
+        self.vm.set_files(files);
+        self.load(src, name);
+    }
+
+    /// 불러오기 전에 실패 (첫 파일이 없음 등): 오류를 남기고 멈춘 상태로.
+    pub fn fail(&mut self, msg: String) {
+        self.vm.close();
+        self.push(format!("ERROR {msg}"), true);
+        self.error = Some(msg);
+        self.ops.clear();
+    }
+
+    /// 기록에 한 줄 (Studio 알림: 파일 바뀜 · 저장 등).
+    pub fn note(&mut self, text: impl Into<String>, err: bool) {
+        self.push(text.into(), err);
     }
 
     /// 지난 시간만큼 게임 프레임을 돌린다. 돌았으면 true (화면을 다시 올려야 함).
@@ -146,7 +161,8 @@ mod tests {
     #[test]
     fn sample_game_runs() {
         let mut sim = Sim::new();
-        sim.load(include_str!("../assets/sample/main.lua"), "main.lua");
+        let t = crate::project::builtin_templates().into_iter().find(|t| t.info.name == "collect").unwrap();
+        crate::cli::load_project(&mut sim, &crate::project::Project::scratch(&t), None);
         assert!(sim.error.is_none(), "{:?}", sim.error);
         let right = Buttons(1 << crate::shell::Btn::Right as u8);
         let a = Buttons(1 << crate::shell::Btn::A as u8);
@@ -155,9 +171,7 @@ mod tests {
         }
         assert!(sim.error.is_none(), "{:?}", sim.error);
         assert_eq!(sim.vm().frames(), 120);
-        assert!(sim.log.iter().any(|l| l.text == "시작!"));
-        assert!(sim.log.iter().any(|l| l.text == "안녕!"));
-        // 위 글자 줄 · 아래 검은 띠가 그려졌다
+        // 위 제목 줄 밑선 · 아래 검은 안내 띠가 그려졌다
         assert!((0..400).all(|x| sim.vm().pixel(x, 21) == 1));
         assert_eq!(sim.vm().pixel(399, 299), 1);
     }

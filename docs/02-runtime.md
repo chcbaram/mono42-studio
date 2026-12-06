@@ -16,6 +16,7 @@ m42_lua.c                    Lua VM · API 바인딩 · 힙 한도 · 명령 수
 
 규칙: **하드웨어 · OS 코드를 runtime/ 에 두지 않는다.** 호스트가 할 일은 셋뿐이다.
 
+0. (여러 파일이면) require 가 읽을 함수를 준다 — `m42_vm_set_reader(fn, ctx)`
 1. 프레임마다 버튼 상태를 넣는다 — `m42_btn_set(mask)`
 2. `m42_vm_frame()` 을 부른다 (`update()` → `draw()`)
 3. 프레임버퍼 `m42_fb()` 를 화면에 내보낸다
@@ -60,11 +61,12 @@ m42_lua.c                    Lua VM · API 바인딩 · 힙 한도 · 명령 수
 | `time()` / `frame()` | 불러온 뒤 지난 초 (프레임 수 ÷ fps) / 프레임 수 |
 | `rnd([n])` | `n` 이 있으면 0 ~ n-1 정수, 없으면 0 ≤ x < 1 실수 |
 | `log(fmt, ...)` / `print(...)` | 콘솔 기록. `log` 는 인자가 둘 이상이면 `string.format` |
+| `require(name)` → 값 | 프로젝트 안 다른 Lua 파일 (`"story"` → `story.lua`, `"data.items"` → `data/items.lua`). 한 번만 실행. 파일은 호스트가 `m42_vm_set_reader` 로 준다 (06 문서) |
 
 표준 라이브러리: `string` · `table` · `math` · `utf8` · `coroutine` · base (단 `dofile` · `loadfile` 없음).
 없음: `io` · `os` · `package` · `debug` (게임은 파일 · OS 에 직접 닿지 않는다).
 
-예시: [`crates/app/assets/sample/main.lua`](../crates/app/assets/sample/main.lua) — 로봇을 움직여 별을 모으는 게임 (스프라이트 · 한글 · 버튼 · 난수 · 기록 · 회색 · 글꼴 · 말풍선).
+예시: 내장 틀 [`crates/app/assets/templates/collect/`](../crates/app/assets/templates/collect/) — 로봇을 움직여 별을 모으는 게임. 규칙 `main.lua` + 캐릭터 · 대사 `story.lua` (스프라이트 · 한글 · 버튼 · 난수 · 기록 · 회색 · 글꼴 · 대화창 · 말풍선 · require).
 
 ### 회색 디더 (2026-12-06)
 

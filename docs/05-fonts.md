@@ -46,7 +46,7 @@ text(bx, by, msg, opt)
 
 - `(x, y)` 는 줄의 왼쪽 위. 바탕은 그리지 않는다 (투명). `\n` 은 다음 줄.
 - 글꼴에 없는 글자는 `?`, `?` 도 없으면 빈 상자.
-- 예시: [`crates/app/assets/sample/main.lua`](../crates/app/assets/sample/main.lua) — 제목 · 점수 `galmuri11`, 아래 안내 `galmuri9`, A 버튼 말풍선(줄바꿈 · 테두리).
+- 예시: 내장 틀 [`collect`](../crates/app/assets/templates/collect/main.lua) — 제목 · 점수 `galmuri11`, 아래 안내 `galmuri9`, A 버튼 말풍선(줄바꿈 · 테두리).
 
 ## `.m42f` 형식 (버전 1)
 

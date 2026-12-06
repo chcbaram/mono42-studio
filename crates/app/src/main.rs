@@ -4,8 +4,10 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod cli;
 mod dev;
 mod icon;
+mod project;
 mod shell;
 mod sim;
 mod theme;
@@ -39,6 +41,34 @@ fn main() -> eframe::Result {
             }
         }
         return Ok(());
+    }
+    // `mono42-studio new DIR` · `run DIR`: 프로젝트 만들기 · 창 없이 돌리기 (docs/06-projects.md)
+    match args.get(1).map(String::as_str) {
+        Some("new") => {
+            attach_console();
+            match cli::new_cmd(&args[2..]) {
+                Ok(msg) => println!("{msg}"),
+                Err(e) => {
+                    eprintln!("new: {e}");
+                    std::process::exit(1);
+                }
+            }
+            return Ok(());
+        }
+        Some("run") => {
+            attach_console();
+            match cli::run_cmd(&args[2..]) {
+                Ok((out, ok)) => {
+                    print!("{out}");
+                    std::process::exit(if ok { 0 } else { 1 });
+                }
+                Err(e) => {
+                    eprintln!("run: {e}");
+                    std::process::exit(2);
+                }
+            }
+        }
+        _ => {}
     }
     // `mono42-studio icon DIR`: 배포용 아이콘 파일(PNG · .icns · .ico)을 쓴다
     if args.get(1).is_some_and(|a| a == "icon") {

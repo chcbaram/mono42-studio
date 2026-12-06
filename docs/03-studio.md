@@ -27,7 +27,7 @@ Rust + egui(eframe 0.37), macOS · Linux · Windows. 모양은 baram-can-studio 
 | STATS | FRAME · API · BUTTONS(눌린 버튼) · LUA HEAP(지금 / 한도 / 최고) · LUA OPS(프레임당 명령 수, 최근 1초 평균 · 최대. 자리 폭 고정이라 떨리지 않음) | 기기 프레임 시간 추정 |
 | 상태 줄 | SIM 상태(실행 · 멈춤 · 오류) · Lua 힙 | 기기 · SD · MCP 상태 |
 
-메뉴는 Run · View · Help(About: 버전 · 제작자 BARAM · GitHub 링크) · File(Quit) 만 동작한다. 나머지는 자리만 있다.
+동작하는 메뉴: File (New project · Open project · Save ⌘S · Save as template · Quit), Project (Open design.md · Update CLAUDE.md · Copy Claude Code command), Run, View, Help (About: 버전 · 제작자 BARAM · GitHub 링크). Device · AI · Check assets 는 자리만. 프로젝트 · 틀 · 파일 감시는 [06-projects.md](06-projects.md).
 
 ## 실행 흐름
 
@@ -61,6 +61,7 @@ egui 화면 갱신마다  Sim::tick ──► 지난 시간만큼 30 fps 프레�
 ## 시뮬레이터 화면
 
 - 400×300 1비트를 **실제 픽셀 기준 정수 배율**로 키운다 (1비트 픽셀이 뭉개지지 않게). Retina 에서는 2배.
+- 화면 시작점도 **실제 픽셀 경계에 맞춘다** (`shell::snap`). 안 맞추면 배율이 정수여도 어떤 줄은 두 번 · 어떤 줄은 한 번 그려져 디더 무늬에 가로 줄무늬가 생기고 글자 획 굵기가 들쭉날쭉했다 (2026-12-06 고침).
 - View > **RLCD look**: 반사광 느낌의 회녹색 바탕 / 끄면 순수 흑백.
 - View > **Device frame**: 본체 모양을 두른다 (기본 켬). 창이 좁아 본체가 안 들어가면 화면만.
 - 오른쪽 패널 최소 폭은 본체(또는 화면)가 1pt = LCD 1픽셀 이상으로 들어가는 폭.

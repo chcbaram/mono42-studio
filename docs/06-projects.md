@@ -1,0 +1,102 @@
+# 06. 프로젝트 · 틀(템플릿) · Claude Code 로 만들기
+
+게임 하나 = **폴더 하나**. Studio 는 그 폴더를 열어 편집 · 실행하고, 파일이 바깥(Claude Code 등)에서 바뀌면 바로 다시 실행한다.
+그래서 Claude Code 를 프로젝트 폴더에서 켜고 장르 · 스토리를 말하면, Claude 가 파일을 고치고 → 직접 시험하고 → Studio 시뮬레이터에 바로 뜬다.
+
+## 프로젝트 폴더
+
+```
+robo-star/
+ ├─ cart.json     이름 · 판 · fps · 첫 파일 · 틀
+ ├─ design.md     설계서 (사람과 Claude 가 같이 보는 문서)
+ ├─ CLAUDE.md     Claude Code 안내 (Studio 가 만든다, 손으로 고치지 않음)
+ ├─ main.lua      첫 파일 (cart.json 의 entry)
+ └─ story.lua     … require 로 읽는 다른 Lua 파일 (하위 폴더도 됨: data/items.lua → require("data.items"))
+```
+
+`cart.json`:
+
+| 키 | 기본 | 뜻 |
+|---|---|---|
+| `id` | — | 영문 이름 (폴더 이름에서) |
+| `title` | — | 제목 (한글 가능) |
+| `author` | `""` | 만든 사람 |
+| `version` | `0.1.0` | 판 |
+| `api` | 1 | 런타임 API 판 |
+| `fps` | 30 | 초당 프레임 (1~60) |
+| `entry` | `main.lua` | 처음 불러올 파일 |
+| `template` | `""` | 만들 때 쓴 틀 |
+
+## 틀 (템플릿) — 비슷한 흐름에 나만의 캐릭터 · 스토리
+
+틀 = 새 프로젝트를 만들 때 복사하는 파일 묶음. **규칙(코드)과 내용(캐릭터 · 대사 · 숫자)을 파일로 나눠 두면**,
+같은 흐름에서 내용 파일만 바꿔 다른 게임을 만들 수 있다.
+
+| 틀 | 파일 | 내용 |
+|---|---|---|
+| `collect` 모으기 (내장) | `main.lua` 규칙 · `story.lua` 내용 | 주인공을 움직여 물건을 목표 개수만큼 모은다. 시작 · 엔딩 대화창(A 로 넘김, "이름: 대사" 면 이름 굵게), 말풍선, 중간 알림 |
+| `blank` 빈 틀 (내장) | `main.lua` | init · update · draw 만 |
+| **내 틀** | 저장한 그대로 | File > **Save as template…** 로 지금 프로젝트를 틀로 |
+
+- `story.lua` (모으기 틀): 제목, 주인공(이름 · 그림 · 속도 · 말), 모을 물건(이름 · 그림), 목표 개수, 시작 · 중간 · 엔딩 대사, 안내 줄. **캐릭터 · 스토리만 바꿀 때는 이 파일만.**
+- 내 틀은 앱 데이터 폴더에 둔다: macOS `~/Library/Application Support/mono42-studio/templates/<이름>/` (`template.json` + 파일들). `CLAUDE.md` 는 빼고 저장하고 새로 만들 때 다시 쓴다.
+- 새로 만들 때 바꾸는 것: 글자 파일 안의 `{{TITLE}}` · `{{ID}}`, `cart.json` 의 `id` · `title` · `template`.
+- 이어서 만들 것: **RPG 틀** (11_game 「바람의 펌웨어 수련기」 흐름: 방 · 대화 · 문답 · 전투, 데이터는 `story.py` 형식에서) — 00-handoff 9절 4번 뒤.
+
+## Studio 에서
+
+| 메뉴 | 하는 일 |
+|---|---|
+| File > New project… | 제목 · 폴더 이름(영문) · 위치 · 틀을 골라 만든다. 기본 위치 `~/Documents/MONO42`, 기본 틀 = 지금 프로젝트의 틀 |
+| File > Open project… | `cart.json` 이 있는 폴더 |
+| File > Save (⌘S) | 편집기 파일 저장 + 다시 실행 |
+| File > Save as template… | 지금 프로젝트를 내 틀로 |
+| Project > Open design.md | 설계서를 편집기에 |
+| Project > Update CLAUDE.md | 안내를 지금 Studio 판으로 다시 씀 (API 가 늘었을 때) |
+| Project > Copy Claude Code command | `cd "<폴더>" && claude` 를 클립보드에 |
+
+- PROJECT 구역: 제목 · 폴더 · 틀 · 파일 목록. 파일을 누르면 편집기로 (고친 것이 있으면 먼저 저장). 글자 파일(`.lua .json .md .txt`)만 연다.
+- **파일 감시**: 0.5초마다 폴더를 훑는다 (숨은 파일 빼고, 깊이 4 · 500개까지). `.lua` · `cart.json` 이 바뀌면 콘솔에 `↻ 바뀜: …` 을 남기고 다시 실행. 편집기에 연 파일이 바뀌면 다시 읽는다 — 편집기에 저장 안 한 것이 있으면 덮지 않고 경고.
+- F5 는 저장 안 한 편집기 내용으로 돌린다 (파일은 그대로).
+- 지난 프로젝트를 다음에 다시 연다. 프로젝트가 없으면 메모리 예시(모으기 틀).
+- 개발용: `MONO42_PROJECT=DIR` 이면 그 프로젝트로 시작.
+
+## 창 없이: `new` · `run`
+
+```sh
+mono42-studio new DIR [--template collect|blank|<내 틀>] [--title "별 줍는 로봇"]
+mono42-studio run DIR [--frames 120] [--press "0-40:right,60:a"] [--png shot.png] [--scale 2]
+```
+
+- `run` 출력: 게임 기록(`log` · `print`), `-- N frames, lua heap peak …, ops/frame avg … max …`, 오류면 `-- ERROR` + 파일:줄 · 스택.
+- 끝 상태: 0 정상, 1 게임 오류, 2 명령 오류 (없는 폴더 · 잘못된 `--press` 등).
+- `--press`: `프레임:버튼` 또는 `시작-끝:버튼` (끝 포함), 쉼표로 여럿, `+` 로 동시에. 프레임은 0부터.
+- 같은 입력이면 늘 같은 결과 (난수 씨앗 고정) → Claude 가 고친 뒤 같은 입력으로 다시 확인할 수 있다.
+- MCP `sim.run` · `sim.screenshot` (로드맵 4단계)이 생기기 전 단계. `CLAUDE.md` 의 시험 명령이 이것이다 (실행 파일 절대 경로가 들어감).
+
+## Claude Code 로 만들기 (지금 되는 흐름)
+
+1. Studio: File > New project… (틀: 모으기 또는 빈 틀)
+2. Project > Copy Claude Code command → 터미널에 붙여 넣기
+3. Claude Code 에게: "우주 고양이가 생선을 모으는 게임으로 바꿔 줘. 엔딩은 …"
+4. Claude 는 `CLAUDE.md` 를 따라 `design.md` → `story.lua` (필요하면 `main.lua`) → `run` 으로 시험 · PNG 확인
+5. 저장할 때마다 Studio 시뮬레이터가 다시 실행 → 사람이 플레이
+
+`CLAUDE.md` 내용: 기기 · 화면 · 색, 일하는 순서(설계서 먼저, 데이터 파일 우선), 시험 명령, Lua API 표 전체, 한도, 글 · 대사 요령, 파일 표.
+API 표는 시험(`claude_md_lists_every_api_function`)이 런타임 API 목록과 맞는지 본다 — 런타임에 함수를 더하면 `crates/app/assets/project/CLAUDE.md` 도 고쳐야 시험이 통과한다.
+
+## 런타임 `require`
+
+- `require("story")` → `story.lua`, `require("data.items")` → `data/items.lua`. 이름은 영문 · 숫자 · `_`, `.` 은 폴더. `..` 등은 거부.
+- 처음 한 번만 실행하고 돌려준 값을 기억한다 (nil 이면 true). 서로 require 하면 `require loop` 오류.
+- 파일은 호스트가 준다: `m42_vm_set_reader(fn, ctx)`. 시뮬레이터는 프로젝트의 `*.lua` 전부를 메모리로 (`Vm::set_files`), 기기는 SD 카트 폴더에서 읽게 된다 (04 문서).
+
+## 코드
+
+| 파일 | 내용 |
+|---|---|
+| `crates/app/src/project.rs` | `Cart` · `Template` · `Project` (열기 · 만들기 · 파일 · 감시 상태 · 틀 저장), `CLAUDE.md` 만들기 |
+| `crates/app/src/cli.rs` | `new` · `run`, `--press` 읽기, PNG 쓰기, `load_project` (앱과 같이 씀) |
+| `crates/app/assets/templates/` | 내장 틀 (`collect` · `blank`) |
+| `crates/app/assets/project/CLAUDE.md` | `CLAUDE.md` 원본 |
+| `runtime/src/m42_lua.c` | `require` · `m42_vm_set_reader` |

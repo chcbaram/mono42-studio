@@ -1,0 +1,436 @@
+//! 게임 프로젝트 = 폴더 하나 (`cart.json` · `design.md` · `CLAUDE.md` · `*.lua`) 와 틀(템플릿).
+//!
+//! - 틀: 프로젝트를 만들 때 복사하는 파일 묶음. 내장 틀(`assets/templates/`)과 사용자 틀(앱 데이터 폴더 `templates/`).
+//!   사용자 틀은 지금 프로젝트를 "틀로 저장" 해서 만든다 — 같은 흐름에 캐릭터 · 스토리만 바꿔 다시 쓰기.
+//! - 폴더 없는 프로젝트(처음 열 때의 예시)는 파일을 메모리에 둔다.
+//!
+//! 자세한 것: `docs/06-projects.md`.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use serde::{Deserialize, Serialize};
+
+pub const CART: &str = "cart.json";
+pub const CLAUDE_MD: &str = "CLAUDE.md";
+pub const DESIGN_MD: &str = "design.md";
+const TEMPLATE_JSON: &str = "template.json";
+/// 폴더를 훑을 때 넘지 않는 깊이 · 파일 수 (실수로 큰 폴더를 열어도 멈추지 않게).
+const WALK_DEPTH: usize = 4;
+const WALK_MAX: usize = 500;
+
+/// `cart.json`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Cart {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default = "default_version")]
+    pub version: String,
+    #[serde(default = "default_api")]
+    pub api: u32,
+    #[serde(default = "default_fps")]
+    pub fps: u32,
+    #[serde(default = "default_entry")]
+    pub entry: String,
+    /// 만들 때 쓴 틀 이름 (`collect` · `blank` · 사용자 틀).
+    #[serde(default)]
+    pub template: String,
+}
+
+fn default_version() -> String {
+    "0.1.0".into()
+}
+fn default_api() -> u32 {
+    1
+}
+fn default_fps() -> u32 {
+    30
+}
+fn default_entry() -> String {
+    "main.lua".into()
+}
+
+/// `template.json`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TemplateInfo {
+    pub name: String,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Template {
+    pub info: TemplateInfo,
+    /// 사용자 틀이면 그 폴더.
+    pub dir: Option<PathBuf>,
+    /// (상대 경로, 내용). `template.json` 은 빼고.
+    pub files: Vec<(String, Vec<u8>)>,
+}
+
+macro_rules! builtin {
+    ($name:literal, [$($file:literal),*]) => {
+        (
+            include_str!(concat!("../assets/templates/", $name, "/template.json")),
+            &[$(($file, include_bytes!(concat!("../assets/templates/", $name, "/", $file)) as &[u8])),*]
+                as &[(&str, &[u8])],
+        )
+    };
+}
+
+/// (template.json, [(파일, 내용)]).
+type Builtin = (&'static str, &'static [(&'static str, &'static [u8])]);
+
+const BUILTIN: &[Builtin] = &[
+    builtin!("collect", ["cart.json", "main.lua", "story.lua", "design.md"]),
+    builtin!("blank", ["cart.json", "main.lua", "design.md"]),
+];
+
+const CLAUDE_TEMPLATE: &str = include_str!("../assets/project/CLAUDE.md");
+
+pub fn builtin_templates() -> Vec<Template> {
+    BUILTIN
+        .iter()
+        .map(|(info, files)| Template {
+            info: serde_json::from_str(info).expect("built-in template.json"),
+            dir: None,
+            files: files.iter().map(|(p, d)| (p.to_string(), d.to_vec())).collect(),
+        })
+        .collect()
+}
+
+/// 사용자 틀 폴더: 앱 데이터 폴더 아래 `templates/` (macOS: ~/Library/Application Support/mono42-studio/templates).
+pub fn user_template_dir() -> Option<PathBuf> {
+    eframe::storage_dir("mono42-studio").map(|d| d.join("templates"))
+}
+
+pub fn user_templates() -> Vec<Template> {
+    let Some(root) = user_template_dir() else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(&root) else { return Vec::new() };
+    let mut out: Vec<Template> = rd
+        .flatten()
+        .filter_map(|e| {
+            let dir = e.path();
+            let info: TemplateInfo = serde_json::from_slice(&std::fs::read(dir.join(TEMPLATE_JSON)).ok()?).ok()?;
+            let files = walk(&dir)
+                .into_iter()
+                .filter(|p| p != TEMPLATE_JSON)
+                .filter_map(|p| Some((p.clone(), std::fs::read(dir.join(&p)).ok()?)))
+                .collect();
+            Some(Template { info, dir: Some(dir), files })
+        })
+        .collect();
+    out.sort_by(|a, b| a.info.title.cmp(&b.info.title));
+    out
+}
+
+/// 내장 틀 다음에 사용자 틀.
+pub fn all_templates() -> Vec<Template> {
+    let mut v = builtin_templates();
+    v.extend(user_templates());
+    v
+}
+
+/// 제목 → 폴더 이름 · id (영문 소문자 · 숫자 · '-'). 남는 게 없으면 "game".
+pub fn slug(title: &str) -> String {
+    let mut s = String::new();
+    for c in title.chars() {
+        if c.is_ascii_alphanumeric() {
+            s.push(c.to_ascii_lowercase());
+        } else if !s.ends_with('-') && !s.is_empty() {
+            s.push('-');
+        }
+    }
+    let s = s.trim_matches('-').to_string();
+    if s.is_empty() {
+        "game".into()
+    } else {
+        s
+    }
+}
+
+/// 틀의 파일을 새 프로젝트용으로: `{{TITLE}}` · `{{ID}}` 를 바꾸고, `cart.json` 의 id · title · template 을 새로.
+/// `CLAUDE.md` 는 늘 새로 쓴다 (틀에 들어 있던 것은 버림).
+fn instantiate(t: &Template, id: &str, title: &str) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let mut out = BTreeMap::new();
+    for (path, data) in &t.files {
+        if path == CLAUDE_MD {
+            continue;
+        }
+        let data = match std::str::from_utf8(data) {
+            Ok(s) => s.replace("{{TITLE}}", title).replace("{{ID}}", id).into_bytes(),
+            Err(_) => data.clone(),
+        };
+        out.insert(path.clone(), data);
+    }
+    let mut cart: Cart = match out.get(CART) {
+        Some(d) => serde_json::from_slice(d).map_err(|e| format!("{}: {CART}: {e}", t.info.name))?,
+        None => return Err(format!("{}: no {CART}", t.info.name)),
+    };
+    cart.id = id.into();
+    cart.title = title.into();
+    cart.template = t.info.name.clone();
+    out.insert(CART.into(), cart_json(&cart));
+    out.insert(CLAUDE_MD.into(), claude_md(&cart).into_bytes());
+    Ok(out)
+}
+
+fn cart_json(c: &Cart) -> Vec<u8> {
+    let mut v = serde_json::to_vec_pretty(c).unwrap_or_default();
+    v.push(b'\n');
+    v
+}
+
+/// Claude Code 가 읽는 안내. 시험 명령에 이 실행 파일의 경로를 넣는다.
+pub fn claude_md(cart: &Cart) -> String {
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "mono42-studio".into());
+    CLAUDE_TEMPLATE.replace("{{TITLE}}", &cart.title).replace("{{STUDIO}}", &exe)
+}
+
+/// 폴더 안 파일들 (상대 경로, '/' 구분, 정렬). 숨은 것('.' 으로 시작)은 뺀다.
+fn walk(root: &Path) -> Vec<String> {
+    fn go(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut ents: Vec<_> = rd.flatten().collect();
+        ents.sort_by_key(|e| e.file_name());
+        for e in ents {
+            if out.len() >= WALK_MAX {
+                return;
+            }
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            let p = e.path();
+            if p.is_dir() {
+                if depth < WALK_DEPTH {
+                    go(root, &p, depth + 1, out);
+                }
+            } else if let Ok(rel) = p.strip_prefix(root) {
+                let rel: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+                out.push(rel.join("/"));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    go(root, root, 0, &mut out);
+    out
+}
+
+/// 상대 경로가 프로젝트 안인지 (`..` · 절대 경로 거부).
+fn safe_rel(rel: &str) -> bool {
+    !rel.is_empty()
+        && !rel.starts_with('/')
+        && !rel.contains('\\')
+        && rel.split('/').all(|c| !c.is_empty() && c != ".." && c != ".")
+}
+
+/// 파일 변경 감시용: 경로 → (바뀐 시각, 크기).
+pub type Snapshot = BTreeMap<String, (Option<SystemTime>, u64)>;
+
+pub struct Project {
+    /// None 이면 메모리 프로젝트 (저장할 폴더 없음).
+    pub dir: Option<PathBuf>,
+    pub cart: Cart,
+    mem: BTreeMap<String, Vec<u8>>,
+}
+
+impl Project {
+    /// 폴더 없이 틀에서 (처음 열 때의 예시).
+    pub fn scratch(t: &Template) -> Self {
+        let mem = instantiate(t, "example", "예시").expect("built-in template");
+        let cart = serde_json::from_slice(&mem[CART]).expect("cart");
+        Self { dir: None, cart, mem }
+    }
+
+    /// 틀에서 새 폴더를 만든다. 폴더가 있고 비어 있지 않으면 실패.
+    pub fn create(dir: &Path, t: &Template, title: &str) -> Result<Self, String> {
+        if dir.exists() && std::fs::read_dir(dir).map_err(|e| e.to_string())?.next().is_some() {
+            return Err(format!("{} 이 비어 있지 않습니다", dir.display()));
+        }
+        let id = dir.file_name().map(|n| slug(&n.to_string_lossy())).unwrap_or_else(|| slug(title));
+        let files = instantiate(t, &id, title)?;
+        for (rel, data) in &files {
+            let p = dir.join(rel);
+            if let Some(parent) = p.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+            }
+            std::fs::write(&p, data).map_err(|e| format!("{}: {e}", p.display()))?;
+        }
+        Self::open(dir)
+    }
+
+    pub fn open(dir: &Path) -> Result<Self, String> {
+        let p = dir.join(CART);
+        let data = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        let cart: Cart = serde_json::from_slice(&data).map_err(|e| format!("{}: {e}", p.display()))?;
+        Ok(Self { dir: Some(dir.to_path_buf()), cart, mem: BTreeMap::new() })
+    }
+
+    /// cart.json 을 다시 읽는다 (바깥에서 고쳤을 때). 실패하면 그대로 두고 오류.
+    pub fn reload_cart(&mut self) -> Result<(), String> {
+        let data = self.read(CART).ok_or("no cart.json")?;
+        self.cart = serde_json::from_slice(&data).map_err(|e| format!("{CART}: {e}"))?;
+        Ok(())
+    }
+
+    pub fn list(&self) -> Vec<String> {
+        match &self.dir {
+            Some(d) => walk(d),
+            None => self.mem.keys().cloned().collect(),
+        }
+    }
+
+    pub fn read(&self, rel: &str) -> Option<Vec<u8>> {
+        if !safe_rel(rel) {
+            return None;
+        }
+        match &self.dir {
+            Some(d) => std::fs::read(d.join(rel)).ok(),
+            None => self.mem.get(rel).cloned(),
+        }
+    }
+
+    pub fn read_string(&self, rel: &str) -> Option<String> {
+        self.read(rel).map(|d| String::from_utf8_lossy(&d).into_owned())
+    }
+
+    pub fn write(&mut self, rel: &str, data: &[u8]) -> io::Result<()> {
+        if !safe_rel(rel) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("bad path {rel}")));
+        }
+        match &self.dir {
+            Some(d) => {
+                let p = d.join(rel);
+                if let Some(parent) = p.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(p, data)
+            }
+            None => {
+                self.mem.insert(rel.to_string(), data.to_vec());
+                Ok(())
+            }
+        }
+    }
+
+    /// 런타임 require 용: 모든 `*.lua`.
+    pub fn lua_files(&self) -> BTreeMap<String, Vec<u8>> {
+        self.list()
+            .into_iter()
+            .filter(|p| p.ends_with(".lua"))
+            .filter_map(|p| Some((p.clone(), self.read(&p)?)))
+            .collect()
+    }
+
+    /// 변경 감시용 상태. 메모리 프로젝트는 빈 것.
+    pub fn snapshot(&self) -> Snapshot {
+        let Some(d) = &self.dir else { return Snapshot::new() };
+        walk(d)
+            .into_iter()
+            .filter_map(|rel| {
+                let m = std::fs::metadata(d.join(&rel)).ok()?;
+                Some((rel, (m.modified().ok(), m.len())))
+            })
+            .collect()
+    }
+
+    pub fn write_claude_md(&mut self) -> io::Result<()> {
+        let s = claude_md(&self.cart);
+        self.write(CLAUDE_MD, s.as_bytes())
+    }
+
+    /// 지금 프로젝트를 사용자 틀로 저장한다 (`CLAUDE.md` 는 빼고 — 새로 만들 때 다시 씀). 같은 이름이면 바꾼다.
+    pub fn save_as_template(&self, info: &TemplateInfo) -> Result<PathBuf, String> {
+        let root = user_template_dir().ok_or("no app data folder")?;
+        if slug(&info.name) != info.name {
+            return Err(format!("틀 이름은 영문 소문자 · 숫자 · '-' 만: {}", info.name));
+        }
+        let dir = root.join(&info.name);
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        for rel in self.list() {
+            if rel == CLAUDE_MD {
+                continue;
+            }
+            let Some(data) = self.read(&rel) else { continue };
+            let p = dir.join(&rel);
+            if let Some(parent) = p.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+            }
+            std::fs::write(&p, data).map_err(|e| format!("{}: {e}", p.display()))?;
+        }
+        let mut j = serde_json::to_vec_pretty(info).map_err(|e| e.to_string())?;
+        j.push(b'\n');
+        std::fs::write(dir.join(TEMPLATE_JSON), j).map_err(|e| e.to_string())?;
+        Ok(dir)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("mono42-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn slug_keeps_ascii() {
+        assert_eq!(slug("Robo Star!"), "robo-star");
+        assert_eq!(slug("별 줍는 로봇"), "game");
+        assert_eq!(slug("로봇 2"), "2");
+    }
+
+    #[test]
+    fn create_open_and_files() {
+        let d = tmp("create");
+        let t = builtin_templates().into_iter().find(|t| t.info.name == "collect").unwrap();
+        let p = Project::create(&d, &t, "별 줍는 로봇").unwrap();
+        assert_eq!(p.cart.title, "별 줍는 로봇");
+        assert_eq!(p.cart.template, "collect");
+        assert_eq!(p.cart.id, d.file_name().map(|n| slug(&n.to_string_lossy())).unwrap());
+        assert_eq!(p.list(), vec!["CLAUDE.md", "cart.json", "design.md", "main.lua", "story.lua"]);
+        assert!(p.read_string("story.lua").unwrap().contains("title = \"별 줍는 로봇\""));
+        assert!(p.read_string(CLAUDE_MD).unwrap().contains(" run . --frames"));
+        assert!(!p.read_string(CLAUDE_MD).unwrap().contains("{{"));
+        assert_eq!(p.lua_files().len(), 2);
+        assert!(p.read("../x").is_none());
+        // 비어 있지 않은 폴더에는 못 만든다
+        assert!(Project::create(&d, &t, "x").is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn snapshot_sees_changes() {
+        let d = tmp("snap");
+        let t = builtin_templates().into_iter().find(|t| t.info.name == "blank").unwrap();
+        let mut p = Project::create(&d, &t, "t").unwrap();
+        let a = p.snapshot();
+        p.write("data/extra.lua", b"return 1").unwrap();
+        let b = p.snapshot();
+        assert_ne!(a, b);
+        assert!(b.contains_key("data/extra.lua"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// CLAUDE.md 의 API 표가 런타임 API 와 같은지 (런타임에 함수를 더하면 여기서 걸린다).
+    #[test]
+    fn claude_md_lists_every_api_function() {
+        let src = include_str!("../../../runtime/src/m42_lua.c");
+        let table = &src[src.find("static const luaL_Reg api[]").unwrap()..];
+        let table = &table[..table.find("};").unwrap()];
+        let names: Vec<&str> = table.split("{ \"").skip(1).map(|s| &s[..s.find('"').unwrap()]).collect();
+        assert!(names.len() >= 20, "{names:?}");
+        for n in names {
+            assert!(CLAUDE_TEMPLATE.contains(&format!("`{n}(")), "CLAUDE.md 에 `{n}(` 가 없다");
+        }
+    }
+}
