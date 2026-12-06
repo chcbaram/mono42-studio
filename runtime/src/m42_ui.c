@@ -115,8 +115,9 @@ static void draw_dialog(lua_State *l)
   if (ui.who[0])
   {
     int tw = m42_text_width(ui.who);
-    m42_rect(x + 8, y - lh - 4, tw + 12, lh + 6, 1, 1);
-    m42_text(x + 14, y - lh - 1, ui.who, 0);
+    /* 대화창 왼쪽 끝에 붙이고, 이름 글자는 본문과 같은 세로줄에서 시작 */
+    m42_rect(x, y - lh - 4, tw + 2 * PAD, lh + 6, 1, 1);
+    m42_text(x + PAD, y - lh - 1, ui.who, 0);
   }
   int tx = x + PAD;
   if (ui.portrait >= 0)
