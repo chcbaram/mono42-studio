@@ -1333,33 +1333,45 @@ impl App {
 
     fn left_panel(&mut self, ui: &mut egui::Ui) {
         theme::section(ui, "Project");
-        let mut pick = None;
-        theme::inset(ui, |ui| {
-            ui.label(theme::text(ui, &self.project.cart.title, Tone::Head));
+        // baram-can-studio 처럼: 구역 제목 글자 · 이름표 · 파일 아이콘이 모두 같은 세로줄 (TEXT_INSET) 에서 시작
+        let panel_w = ui.available_width();
+        let field_w = {
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let cw = ui.fonts_mut(|f| f.glyph_width(&font, 'M'));
+            theme::TEXT_INSET + cw * 8.0 + 8.0
+        };
+        let value_w = (panel_w - field_w - ui.spacing().item_spacing.x).max(40.0);
+        egui::Grid::new("project_info").num_columns(2).show(ui, |ui| {
+            theme::field(ui, "name");
+            ui.add(egui::Label::new(theme::text(ui, &self.project.cart.title, Tone::Head)).truncate());
+            ui.end_row();
+            theme::field(ui, "folder");
             match &self.project.dir {
+                // 한 줄로: 홈은 ~, 넘치면 앞 폴더를 …/ 로 접는다 (프로젝트 폴더 이름은 늘 보이게). 전체는 마우스를 올리면
                 Some(d) => {
-                    ui.label(theme::text(ui, d.display().to_string(), Tone::Dim));
+                    let line = short_path(ui, d, value_w);
+                    ui.add(egui::Label::new(line).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(d.display().to_string());
                 }
                 None => {
-                    ui.label(theme::text(ui, "예시 (메모리) — File > New project 로 폴더에 만들기", Tone::Dim));
+                    ui.label(theme::text(ui, "in memory", Tone::Dim))
+                        .on_hover_text("Example project — File > New project to save it in a folder");
                 }
             }
+            ui.end_row();
             if !self.project.cart.template.is_empty() {
-                ui.label(theme::text(ui, format!("틀: {}", self.project.cart.template), Tone::Dim));
+                theme::field(ui, "template");
+                ui.label(&self.project.cart.template);
+                ui.end_row();
             }
-            ui.add_space(4.0);
-            for f in self.project.list() {
-                let text_file = TEXT_EXT.iter().any(|e| f.ends_with(e));
-                let cur = f == self.open_file;
-                let label = if cur && self.dirty() { format!("{f} *") } else { f.clone() };
-                if text_file {
-                    if ui.selectable_label(cur, label).clicked() {
-                        pick = Some(f);
-                    }
-                } else {
-                    ui.label(theme::text(ui, label, Tone::Dim));
-                }
-            }
+        });
+        ui.add_space(8.0);
+        theme::section(ui, "Files");
+        let mut pick = None;
+        let files = self.project.list();
+        ui.scope(|ui| {
+            // 줄 간격 = 위 표의 줄 간격 (TreeRow 가 높이에 넣는다)
+            ui.spacing_mut().item_spacing.y = 0.0;
+            self.file_tree(ui, &files, "", 0, &mut pick);
         });
         if let Some(f) = pick {
             self.open_in_editor(&f);
@@ -1372,8 +1384,44 @@ impl App {
         ui.add_space(8.0);
         theme::section(ui, "Check");
         theme::inset(ui, |ui| {
-            ui.label(theme::text(ui, "검사 전", Tone::Dim));
+            ui.label(theme::text(ui, "Not checked", Tone::Dim));
         });
+    }
+
+    /// 프로젝트 파일을 폴더 구조로: 파일 먼저 (게임 파일이 위에 바로 보이게), 그다음 폴더 (처음엔 접힘, 지금 연 파일이 든 폴더만 펼침).
+    fn file_tree(&self, ui: &mut egui::Ui, files: &[String], prefix: &str, depth: usize, pick: &mut Option<String>) {
+        let mut dirs: std::collections::BTreeMap<&str, usize> = Default::default();
+        let mut here = Vec::new();
+        for f in files {
+            let Some(rest) = f.strip_prefix(prefix) else { continue };
+            match rest.split_once('/') {
+                Some((d, _)) => *dirs.entry(d).or_default() += 1,
+                None => here.push(f),
+            }
+        }
+        for f in here {
+            let cur = *f == self.open_file;
+            let name = &f[prefix.len()..];
+            let label = if cur && self.dirty() { format!("{name} *") } else { name.to_string() };
+            let text = TEXT_EXT.iter().any(|e| f.ends_with(e));
+            let tone = if text { Tone::Normal } else { Tone::Dim };
+            let row = TreeRow { depth, folder: None, name: &label, count: None, tone, selected: cur };
+            if row.show(ui, text).clicked() {
+                *pick = Some(f.clone());
+            }
+        }
+        for (d, n) in dirs {
+            let path = format!("{prefix}{d}/");
+            let id = ui.make_persistent_id(("tree", &path));
+            let open = ui.data(|m| m.get_temp::<bool>(id)).unwrap_or_else(|| self.open_file.starts_with(&path));
+            let row = TreeRow { depth, folder: Some(open), name: d, count: Some(n), tone: Tone::Head, selected: false };
+            if row.show(ui, true).clicked() {
+                ui.data_mut(|m| m.insert_temp(id, !open));
+            }
+            if open {
+                self.file_tree(ui, files, &path, depth + 1, pick);
+            }
+        }
     }
 
     fn right_panel(&mut self, ui: &mut egui::Ui) {
@@ -1729,7 +1777,10 @@ impl eframe::App for App {
                 .resizable(true)
                 .default_size(220.0)
                 .frame(frame)
-                .show(ui, |ui| self.left_panel(ui));
+                .show(ui, |ui| {
+                    // 파일이 많으면 (음성 · 그림 폴더) 패널 높이를 넘는다
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.left_panel(ui));
+                });
         }
         // 오른쪽 끝 터미널: 시뮬레이터 패널보다 먼저 넣어 창 가장 오른쪽에 (VS Code 의 Claude Code 자리)
         if self.term_right && self.show_term_right {
@@ -1778,4 +1829,132 @@ fn scratch() -> Project {
 /// 새 프로젝트 기본 위치: ~/Documents/MONO42 (없으면 홈).
 fn default_root() -> PathBuf {
     std::env::home_dir().map(|h| h.join("Documents").join("MONO42")).unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// PROJECT 파일 나무의 한 줄: 모든 줄이 같은 높이 · 같은 들여쓰기 칸. 폴더 = 펼침 삼각형 · 폴더 그림 · 밝은 이름 · 오른쪽 파일 수,
+/// 파일 = 문서 그림 · 이름 (편집기로 못 여는 것은 흐리게). 고른 줄은 패널 폭 전체를 칠한다.
+struct TreeRow<'a> {
+    depth: usize,
+    folder: Option<bool>,
+    name: &'a str,
+    count: Option<usize>,
+    tone: Tone,
+    selected: bool,
+}
+
+impl TreeRow<'_> {
+    fn show(&self, ui: &mut egui::Ui, clickable: bool) -> egui::Response {
+        use egui::{pos2, vec2, Shape, Stroke};
+        let p = theme::pal(ui);
+        // 표 (theme::field) 한 줄과 같은 높이: 위젯 높이 + 기본 줄 간격
+        let h = ui.spacing().interact_size.y + ui.style().spacing.item_spacing.y.max(4.0);
+        let sense = if clickable { egui::Sense::click() } else { egui::Sense::hover() };
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), sense);
+        let painter = ui.painter();
+        if self.selected {
+            painter.rect_filled(rect, 0.0, p.sel_bg);
+        } else if clickable && resp.hovered() {
+            painter.rect_filled(rect, 0.0, p.hover_bg);
+        }
+        let dim = theme::tone(ui, Tone::Dim);
+        let cy = rect.center().y;
+        // VS Code 탐색기처럼: 가는 꺾쇠 · 들여쓰기 안내선 · 종류별 색 그림.
+        // 그림은 TEXT_INSET 에서 시작 (구역 제목 글자 · 이름표와 같은 줄), 꺾쇠는 그 왼쪽 여백에
+        let base = rect.left() + theme::TEXT_INSET;
+        let ix = base + self.depth as f32 * 16.0;
+        for d in 0..self.depth {
+            let x = (base + d as f32 * 16.0 + 7.0).round() + 0.5;
+            painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(1.0, p.border));
+        }
+        if let Some(open) = self.folder {
+            let c = pos2(ix - 5.0, cy);
+            let pts = if open {
+                vec![c + vec2(-3.0, -1.5), c + vec2(0.0, 1.5), c + vec2(3.0, -1.5)]
+            } else {
+                vec![c + vec2(-1.5, -3.0), c + vec2(1.5, 0.0), c + vec2(-1.5, 3.0)]
+            };
+            painter.add(Shape::line(pts, Stroke::new(1.5, dim)));
+        }
+        if self.folder.is_some() {
+            // 폴더 = 꼭지 달린 상자 (펼치면 앞판이 열린 모양)
+            let col = if self.selected { p.sel_fg } else { p.warn };
+            let tab = egui::Rect::from_min_max(pos2(ix, cy - 6.0), pos2(ix + 6.0, cy - 3.0));
+            painter.rect_filled(tab, 1.0, col);
+            if self.folder == Some(true) {
+                painter.rect_filled(egui::Rect::from_min_max(pos2(ix, cy - 4.0), pos2(ix + 14.0, cy + 6.0)), 1.5, col.gamma_multiply(0.55));
+                let front = vec![pos2(ix + 2.0, cy - 1.0), pos2(ix + 15.0, cy - 1.0), pos2(ix + 13.0, cy + 6.0), pos2(ix, cy + 6.0)];
+                painter.add(Shape::convex_polygon(front, col, Stroke::NONE));
+            } else {
+                painter.rect_filled(egui::Rect::from_min_max(pos2(ix, cy - 4.0), pos2(ix + 14.0, cy + 6.0)), 1.5, col);
+            }
+        } else {
+            // 파일 = 귀 접힌 종이, 종류마다 색과 속 무늬 (글 = 두 줄, 소리 = 물결, 저장 = 칸)
+            let name = self.name.trim_end_matches(" *");
+            let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+            let (col, mark) = match ext {
+                "lua" => (theme::series(ui, 1), 1),
+                "json" => (theme::series(ui, 2), 1),
+                "md" | "txt" => (theme::series(ui, 6), 1),
+                "wav" => (theme::series(ui, 3), 2),
+                "m42" => (dim, 3),
+                _ => (dim, 0),
+            };
+            let col = if self.selected { p.sel_fg } else { col };
+            let (l, t, r, b) = (ix + 1.0, cy - 7.0, ix + 12.0, cy + 7.0);
+            let st = Stroke::new(1.0, col);
+            painter.add(Shape::line(
+                vec![pos2(l, t), pos2(r - 4.0, t), pos2(r, t + 4.0), pos2(r, b), pos2(l, b), pos2(l, t)],
+                st,
+            ));
+            painter.add(Shape::line(vec![pos2(r - 4.0, t), pos2(r - 4.0, t + 4.0), pos2(r, t + 4.0)], st));
+            match mark {
+                1 => {
+                    for y in [cy + 0.5, cy + 3.5] {
+                        painter.line_segment([pos2(l + 2.5, y), pos2(r - 2.5, y)], st);
+                    }
+                }
+                2 => {
+                    let w: Vec<_> = (0..5).map(|i| pos2(l + 2.0 + i as f32 * 1.75, cy + 2.0 + if i % 2 == 0 { 2.0 } else { -2.0 })).collect();
+                    painter.add(Shape::line(w, st));
+                }
+                3 => {
+                    painter.rect_filled(egui::Rect::from_min_max(pos2(l + 3.0, cy), pos2(r - 3.0, cy + 4.0)), 0.0, col);
+                }
+                _ => {}
+            }
+        }
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let col = if self.selected { p.sel_fg } else { theme::tone(ui, self.tone) };
+        let g = painter.layout_no_wrap(self.name.to_string(), font.clone(), col);
+        painter.galley(pos2(ix + 20.0, cy - g.size().y / 2.0), g, col);
+        if let Some(n) = self.count {
+            let g = painter.layout_no_wrap(n.to_string(), font, dim);
+            painter.galley(pos2(rect.right() - 8.0 - g.size().x, cy - g.size().y / 2.0), g, dim);
+        }
+        if clickable { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
+    }
+}
+
+/// 폴더 경로를 폭 `width` 안 한 줄로: 홈 폴더는 `~`, 그래도 넘치면 앞쪽 폴더부터 `…/` 로 접는다.
+fn short_path(ui: &egui::Ui, dir: &std::path::Path, width: f32) -> String {
+    let home = std::env::home_dir();
+    let rel = home.as_deref().and_then(|h| dir.strip_prefix(h).ok());
+    let full = match rel {
+        Some(r) if r.as_os_str().is_empty() => "~".to_string(),
+        Some(r) => format!("~/{}", r.display()),
+        None => dir.display().to_string(),
+    };
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let fits = |s: &str| ui.fonts_mut(|f| f.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x) <= width;
+    if fits(&full) {
+        return full;
+    }
+    let parts: Vec<&str> = full.split('/').filter(|p| !p.is_empty()).collect();
+    for skip in 1..parts.len() {
+        let s = format!("…/{}", parts[skip..].join("/"));
+        if fits(&s) {
+            return s;
+        }
+    }
+    format!("…/{}", parts.last().copied().unwrap_or_default())
 }
