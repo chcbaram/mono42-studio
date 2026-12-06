@@ -1144,15 +1144,56 @@ impl App {
             };
             ui.fonts_mut(|f| f.layout_job(job))
         };
+        let palette = self.palette;
         egui::ScrollArea::both().show(ui, |ui| {
-            ui.add(
-                egui::TextEdit::multiline(&mut self.editor)
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                // 줄 번호 칸: 자리수에 맞춘 폭을 먼저 비워 두고, 편집기를 그린 뒤 그 줄 위치에 번호를 쓴다
+                let font = egui::TextStyle::Monospace.resolve(ui.style());
+                let lines = self.editor.split('\n').count();
+                let digits = lines.to_string().len().max(2) as f32;
+                let cw = ui.ctx().fonts_mut(|f| f.glyph_width(&font, '0'));
+                let gw = (digits * cw + 14.0).round();
+                let x0 = ui.cursor().min.x;
+                ui.add_space(gw);
+                let out = egui::TextEdit::multiline(&mut self.editor)
                     .id(editor_id())
                     .code_editor()
                     .desired_width(f32::INFINITY)
                     .desired_rows(30)
-                    .layouter(&mut layouter),
-            );
+                    .layouter(&mut layouter)
+                    .show(ui);
+                let edit = out.response.rect;
+                let gutter = egui::Rect::from_min_max(egui::pos2(x0, edit.top()), egui::pos2(x0 + gw, edit.bottom()));
+                // 커서가 있는 줄 (편집기에 초점이 있을 때만 밝게)
+                let cur_line = out
+                    .cursor_range
+                    .filter(|_| out.response.has_focus())
+                    .map(|r| self.editor.chars().take(r.primary.index.into()).filter(|&c| c == '\n').count());
+                let p = ui.painter();
+                p.rect_filled(gutter, 0.0, palette.panel_bg);
+                let clip = ui.clip_rect();
+                let mut line = 0;
+                let mut start = true;
+                for row in &out.galley.rows {
+                    if start {
+                        let y = out.galley_pos.y + row.pos.y;
+                        if y + row.rect().height() >= clip.top() && y <= clip.bottom() {
+                            let col = if cur_line == Some(line) { palette.fg } else { palette.dim };
+                            p.text(
+                                egui::pos2(gutter.right() - 8.0, y),
+                                egui::Align2::RIGHT_TOP,
+                                (line + 1).to_string(),
+                                font.clone(),
+                                col,
+                            );
+                        }
+                        line += 1;
+                    }
+                    // 줄바꿈으로 끝난 줄 다음이 새 줄 (자동 줄넘김으로 이어진 줄에는 번호 없음)
+                    start = row.ends_with_newline;
+                }
+            });
         });
     }
 }

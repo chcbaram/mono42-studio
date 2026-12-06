@@ -21,7 +21,7 @@ Rust + egui(eframe 0.37), macOS · Linux · Windows. 모양은 baram-can-studio 
 | 영역 | 지금 되는 것 | 아직 |
 |---|---|---|
 | PROJECT · ASSETS · CHECK | 자리만 | 프로젝트 폴더 열기, 파일 감시, 에셋 검사 |
-| EDITOR | 프로젝트 파일 편집 (고정폭), 저장 ⌘S. **`.lua` 는 문법 색** (아래) | 줄 번호, 오류 줄 표시 |
+| EDITOR | 프로젝트 파일 편집 (고정폭), 저장 ⌘S. **`.lua` 는 문법 색** (아래), **줄 번호** | 오류 줄 표시 · 그 줄로 가기 |
 | CONSOLE | 게임 `log` · `print`, 불러오기 표시, 오류(빨강, 스택 추적 포함) | MCP 도구 호출 기록 (4단계) |
 | SIMULATOR | 런타임 화면, 본체 모양, 화면 버튼 | 진동 흔들림, 기울기 · 시각 · 배터리 조절 |
 | STATS | FRAME · API · BUTTONS(눌린 버튼) · LUA HEAP(지금 / 한도 / 최고) · LUA OPS(프레임당 명령 수, 최근 1초 평균 · 최대. 자리 폭 고정이라 떨리지 않음) | 기기 프레임 시간 추정 |
@@ -100,7 +100,9 @@ egui 화면 갱신마다  Sim::tick ──► 지난 시간만큼 30 fps 프레�
 
 ## 편집기 문법 색 (`crates/app/src/highlight.rs`)
 
-`.lua` 파일만 색칠한다 (md · json 은 그대로). 작은 Lua 5.4 토크나이저 → egui `LayoutJob` (syntect 같은 큰 라이브러리 없이).
+`.lua` 파일만 색칠한다 (md · json 은 그대로).
+
+**줄 번호** (모든 파일): 편집기 왼쪽 칸. 폭은 자리수에 맞춘다 (최소 2자리). 자동 줄넘김으로 이어진 줄에는 번호를 안 붙인다 (`PlacedRow::ends_with_newline` 다음 줄만 새 번호). 커서가 있는 줄 번호는 밝게 (편집기에 초점이 있을 때). 보이는 줄만 그린다. 작은 Lua 5.4 토크나이저 → egui `LayoutJob` (syntect 같은 큰 라이브러리 없이).
 
 | 종류 | 예 | 어두운 / 밝은 테마 (VS Code 기본 색과 비슷) |
 |---|---|---|
