@@ -145,6 +145,38 @@ pub struct Term {
     preedit: String,
     /// 고른 범위 (줄, 칸) — 시작, 끝. 화면(스크롤 반영) 좌표.
     sel: Option<((u16, u16), (u16, u16))>,
+    /// 파일을 끌고 터미널 위에 있음 (안내 표시).
+    drop_hover: bool,
+}
+
+/// Claude Code 의 그림 붙여넣기 키 (code.claude.com interactive-mode: macOS · Linux Ctrl+V, Windows Alt+V).
+const PASTE_IMAGE_KEY: &[u8] = if cfg!(windows) { b"\x1bv" } else { b"\x16" };
+
+/// 붙여넣기 바이트: 줄바꿈은 CR, 프로그램이 원하면 bracketed paste 로 감싼다.
+fn paste_bytes(t: &str, bracketed: bool) -> Vec<u8> {
+    let t = t.replace("\r\n", "\r").replace('\n', "\r");
+    if bracketed {
+        [b"\x1b[200~".as_slice(), t.as_bytes(), b"\x1b[201~"].concat()
+    } else {
+        t.into_bytes()
+    }
+}
+
+/// 끌어 놓은 파일 경로를 셸에 넣는 꼴로. macOS · Linux: 터미널 앱처럼 특수 문자 앞에 `\`. Windows: 빈칸 등이 있으면 `"…"`.
+fn quote_path(p: &Path) -> String {
+    let s = p.display().to_string();
+    if cfg!(windows) {
+        return if s.contains([' ', '&', '(', ')', '^', ';', ',']) { format!("\"{s}\"") } else { s };
+    }
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        let plain = c.is_alphanumeric() || "/._-+,:@%~=".contains(c) || !c.is_ascii();
+        if !plain {
+            o.push('\\');
+        }
+        o.push(c);
+    }
+    o
 }
 
 /// 실행할 프로그램. `MONO42_TERM_CMD` 가 있으면 그것 (개발 · 시험용), 아니면 Claude Code 스크립트.
@@ -214,6 +246,7 @@ impl Term {
             dir: dir.to_path_buf(),
             preedit: String::new(),
             sel: None,
+            drop_hover: false,
         })
     }
 
@@ -281,6 +314,18 @@ impl Term {
             }
         }
 
+        // 파일 끌어 놓기 → 경로를 입력 (macOS 터미널처럼 빈칸 등은 \ 로). Claude Code 는 그림 경로를 그림으로 붙인다
+        let over = ui.input(|i| i.pointer.latest_pos()).is_none_or(|p| rect.contains(p));
+        let dropped: Vec<PathBuf> = ui.input(|i| {
+            i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
+        });
+        let mut drop_text = None;
+        if over && !dropped.is_empty() {
+            drop_text = Some(dropped.iter().map(|p| quote_path(p)).collect::<Vec<_>>().join(" ") + " ");
+            ui.memory_mut(|m| m.request_focus(id));
+        }
+        self.drop_hover = over && ui.input(|i| !i.raw.hovered_files.is_empty());
+
         let cell_at = |p: Pos2| -> (u16, u16) {
             let c = ((p.x - inner.min.x) / cw).floor().clamp(0.0, (cols - 1) as f32) as u16;
             let r = ((p.y - inner.min.y) / chh).floor().clamp(0.0, (rows - 1) as f32) as u16;
@@ -302,6 +347,10 @@ impl Term {
 
         let mut out: Vec<u8> = Vec::new();
         let mut copy = None;
+        if let Some(t) = &drop_text {
+            let paste_mode = self.shared.lock().unwrap_or_else(|e| e.into_inner()).parser.screen().bracketed_paste();
+            out.extend(paste_bytes(t, paste_mode));
+        }
         {
             let mut sh = self.shared.lock().unwrap_or_else(|e| e.into_inner());
             // 휠: 스크롤 기록
@@ -330,16 +379,10 @@ impl Term {
                             self.preedit.clear();
                             out.extend_from_slice(t.as_bytes());
                         }
-                        egui::Event::Paste(t) => {
-                            let t = t.replace("\r\n", "\r").replace('\n', "\r");
-                            if paste_mode {
-                                out.extend_from_slice(b"\x1b[200~");
-                                out.extend_from_slice(t.as_bytes());
-                                out.extend_from_slice(b"\x1b[201~");
-                            } else {
-                                out.extend_from_slice(t.as_bytes());
-                            }
-                        }
+                        egui::Event::Paste(t) => out.extend(paste_bytes(&t, paste_mode)),
+                        // 클립보드에 그림만 있을 때 (⌘V · Windows · Linux 의 Ctrl+V): 터미널로는 그림을 보낼 수 없으니
+                        // Claude Code 의 "그림 붙여넣기" 키를 보낸다 → Claude Code 가 클립보드에서 직접 읽는다
+                        egui::Event::PasteImage(_) => out.extend_from_slice(PASTE_IMAGE_KEY),
                         // ⌘C (macOS) · Ctrl+C (Windows · Linux 는 egui 가 Copy 로 준다): 고른 게 있으면 복사, 없으면 ^C
                         egui::Event::Copy => match &sel_text {
                             Some(t) if !t.is_empty() => copy = Some(t.clone()),
@@ -492,6 +535,19 @@ impl Term {
                 idx_color(11),
             );
         }
+        if self.drop_hover {
+            // 파일을 끌고 있음: 테두리 · 안내
+            let accent = idx_color(12);
+            painter.rect_filled(rect, 0.0, BG.gamma_multiply(0.6));
+            painter.rect_stroke(rect.shrink(2.0), 4.0, Stroke::new(2.0, accent), egui::StrokeKind::Inside);
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "놓으면 파일 경로를 입력 (그림이면 Claude Code 가 그림으로 붙인다)",
+                font.clone(),
+                accent,
+            );
+        }
     }
 }
 
@@ -598,6 +654,19 @@ pub fn key_bytes(key: egui::Key, m: egui::Modifiers, app_cursor: bool) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paste_and_paths() {
+        assert_eq!(paste_bytes("a\nb", false), b"a\rb");
+        assert_eq!(paste_bytes("a", true), b"\x1b[200~a\x1b[201~");
+        if cfg!(unix) {
+            assert_eq!(quote_path(Path::new("/tmp/My Shot (1).png")), "/tmp/My\\ Shot\\ \\(1\\).png");
+            assert_eq!(quote_path(Path::new("/Users/me/스크린샷 1.png")), "/Users/me/스크린샷\\ 1.png");
+            assert_eq!(quote_path(Path::new("/a/it's&x.png")), "/a/it\\'s\\&x.png");
+            assert_eq!(quote_path(Path::new("/a/b-c_d.e+f@g.png")), "/a/b-c_d.e+f@g.png");
+        }
+        assert_eq!(PASTE_IMAGE_KEY, if cfg!(windows) { b"\x1bv".as_slice() } else { b"\x16".as_slice() });
+    }
 
     #[test]
     fn keys() {

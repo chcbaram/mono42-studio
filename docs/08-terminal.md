@@ -37,7 +37,15 @@
 | ⌘C (macOS) | 고른 글자 복사 (마우스로 끌어 고른다) |
 | Ctrl+C (Windows · Linux) | 고른 게 있으면 복사, 없으면 `^C` |
 | ⌘V / Ctrl+V | 붙여넣기 (프로그램이 원하면 bracketed paste) |
+| ⌘V (macOS) · Ctrl+V (Windows · Linux), **클립보드에 그림만 있을 때** | Claude Code 의 그림 붙여넣기 키를 보낸다: macOS · Linux `^V`, Windows `ESC v` (Alt+V). Claude Code 가 클립보드에서 그림을 직접 읽어 `[Image #N]` 으로 붙인다 |
+| Ctrl+V (macOS) | 그대로 `^V` (Claude Code 의 그림 붙여넣기) |
 | 휠 | 스크롤 기록 (5000 줄). 입력하면 맨 아래로 |
+
+### 그림 · 파일
+
+- **그림 붙여넣기:** 터미널로는 그림 데이터를 보낼 수 없다. 그래서 egui 가 "그림 붙여넣기"(`Event::PasteImage`: 클립보드에 글자 없이 그림만)를 주면 Claude Code 의 그림 붙여넣기 키를 대신 보낸다. 키는 code.claude.com 의 interactive-mode 문서 기준 (macOS · Linux Ctrl+V, Windows Alt+V). Windows · Linux 에서는 egui 가 Ctrl+V 를 붙여넣기로 바꿔 버려서 키가 그대로 가지 않기 때문.
+- **파일 끌어 놓기:** 터미널 위에 끌고 오면 테두리 · 안내가 뜨고, 놓으면 경로를 입력한다 (여럿이면 빈칸으로, 끝에 빈칸 하나). macOS · Linux 는 터미널 앱처럼 특수 문자 앞에 `\`, Windows 는 `"…"`. 붙여넣기와 같은 길 (bracketed paste). Claude Code 에 그림 경로를 주면 그 그림을 본다.
+- 확인 전: 실제 그림 붙여넣기 · 끌어 놓기는 사용자 확인 (자동 시험은 바이트 · 경로 꼴까지). 경로를 붙여넣을 때 Claude Code 가 바로 `[Image #N]` 으로 바꾸는지는 문서에 없다.
 
 ### 한글 입력 (IME)
 
