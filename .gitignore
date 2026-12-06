@@ -8,3 +8,5 @@ __pycache__/
 /games/*/.mcp.json
 /games/*/CLAUDE.md
 /games/*/save.m42
+# 원본에서 만드는 대사 음성 (tools/port-baram.py --voice)
+/games/baram/v/

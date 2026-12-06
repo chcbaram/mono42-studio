@@ -136,7 +136,7 @@ Studio 에서 `games/baram` 폴더를 열면 바로 플레이된다. 설계서�
 - **효과음**: 원본 `rpg.c` 의 beep 과 같은 높이 · 길이를 `snd.play` 음표 글로 (`rpg.lua` 맨 위 `SOUNDS`) — 적이 나타남 `A4:80`, 기술 · 도망 `E5:40`, 가방 `A5:40`, 이김 `C6:120`, 맞음 `A3:60`, 문답 맞음 `C6:80` · 틀림 `A3:80`. `story.sounds = { win = "C5 E5 G5 C6:200", hurt = false }` 로 바꾸거나 끈다, `sound = false` 면 모두 끔.
 - **대사 음성**: `g.say` · `g.ask` 의 쪽마다 `<voice>/<CRC32>.wav` 를 찾아 튼다 (`story.voice`, 기본 `"v"`, `false` 면 끔). CRC32 = 쪽 글 (줄을 `\n` 으로 이은 UTF-8, zlib 과 같음) — 원본 `gen_voice.py` · `rpg.c voicePage` 와 같은 규칙이라 원본 음성을 그대로 쓴다. 파일이 없으면 조용히. 쪽을 넘기거나 창을 닫으면 멈춘다. 쪽 넘김은 런타임 대화창 `opt.page`.
 - **표지** `story.cover = { subtitle = "…", border = "T", vs = "hardfault" }`: 원본 제목 화면 배치 — 위 · 아래에 `border` 타일 줄, 두 줄 테두리 상자 안 제목 · 부제, 주인공 (약 80px) VS 적 (약 96px) 과 이름. 없으면 큰 제목 + 주인공 하나.
-- `games/baram`: 표지 = 바람 VS 하드폴트. 음성은 `tools/port-baram.py … --voice` 로 원본 `out/rpg/v` 에서 지금 대사에 쓰이는 것만 `games/baram/v/` 로 (100 개, 약 11 MB).
+- `games/baram`: 표지 = 바람 VS 하드폴트. 음성은 `tools/port-baram.py … --voice` 로 원본 `out/rpg/v` 에서 지금 대사에 쓰이는 것만 `games/baram/v/` 로 (100 개, 약 11 MB). 저장소에는 넣지 않는다 (`.gitignore`) — 대사를 고치면 CRC 가 바뀌어 파일이 쓸모없어지고, 원본에서 언제든 다시 만들 수 있어서. 없으면 효과음만 난다.
 
 ## 아직 없는 것 (다음 후보)
 
