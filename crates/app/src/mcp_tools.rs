@@ -23,7 +23,8 @@ const MAX_LOG: usize = 80;
 
 const INSTRUCTIONS: &str = "MONO42 휴대용 게임기(400x300 1비트 화면, 버튼 8개)용 Lua 게임 도구. \
 프로젝트 폴더의 CLAUDE.md 를 먼저 읽는다. 코드를 고친 뒤 sim_run 으로 돌려 화면과 오류를 확인하고, \
-큰 변경 뒤에는 sim_explore 로 무작위 입력 시험을 한다. API 는 api_reference.";
+큰 변경 뒤에는 sim_explore 로 무작위 입력 시험을 한다. API 는 api_reference. \
+studio_* 도구는 사람이 보고 있는 Studio 창의 시뮬레이터를 보고 조작한다 (Studio 가 켜져 있어야 함).";
 
 pub fn serve() -> std::io::Result<()> {
     let server = Server {
@@ -75,6 +76,44 @@ impl Handler for Tools {
                 }),
             },
             ToolDef {
+                name: "studio_status",
+                description: "켜져 있는 Studio 창의 상태: 연 프로젝트 · 편집기 파일(저장 안 함 여부) · 시뮬레이터(돌고 있음/멈춤/오류, 프레임, 메모리).",
+                input_schema: json!({ "type": "object", "properties": {} }),
+            },
+            ToolDef {
+                name: "studio_screen",
+                description: "사람이 지금 Studio 창에서 보고 있는 시뮬레이터 화면 그림. 사람이 '이 화면 이상해' 라고 할 때 같은 화면을 본다.",
+                input_schema: json!({ "type": "object", "properties": { "scale": { "type": "integer", "description": "그림 배율 1~3 (기본 2)" } } }),
+            },
+            ToolDef {
+                name: "studio_press",
+                description: "Studio 창의 게임을 지금 상태에서 이어서 버튼을 누르며 frames 프레임 바로 돌린다 (실시간 아님). 새 기록 줄 · 오류 · 그 뒤 화면을 준다. \
+                    사람이 하던 곳에서 이어서 확인할 때. press 형식은 sim_run 과 같고 프레임 번호는 지금부터 0.",
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "press": { "type": "string", "description": "예: '0-20:right,30:a'" },
+                        "frames": { "type": "integer", "description": "몇 프레임 (기본 30, 최대 900)" },
+                        "scale": { "type": "integer", "description": "그림 배율 1~3 (기본 2)" }
+                    }
+                }),
+            },
+            ToolDef {
+                name: "studio_console",
+                description: "Studio 창 콘솔의 마지막 기록 줄 (게임 log/print, 오류, 파일 바뀜 알림).",
+                input_schema: json!({ "type": "object", "properties": { "lines": { "type": "integer", "description": "몇 줄 (기본 50, 최대 500)" } } }),
+            },
+            ToolDef {
+                name: "studio_open",
+                description: "Studio 창에서 프로젝트를 연다 (사람이 같은 프로젝트를 보게). 생략하면 지금 폴더.",
+                input_schema: json!({ "type": "object", "properties": { "project": project_prop() } }),
+            },
+            ToolDef {
+                name: "studio_reload",
+                description: "Studio 창의 게임을 처음부터 다시 실행한다 (파일은 저장하면 자동으로 다시 실행되므로 보통은 필요 없음).",
+                input_schema: json!({ "type": "object", "properties": {} }),
+            },
+            ToolDef {
                 name: "api_reference",
                 description: "MONO42 Lua API 전체 (그리기 · 글자 · 글꼴 · 스프라이트 · 버튼 · require), 색 · 한도 · 글 요령.",
                 input_schema: json!({ "type": "object", "properties": {} }),
@@ -105,12 +144,63 @@ impl Handler for Tools {
             "sim_run" => sim_run(args),
             "sim_explore" => sim_explore(args),
             "api_reference" => Ok(ToolResult::text(project::api_reference())),
+            "studio_status" => studio("status", json!({})).map(|v| ToolResult::text(pretty(&v))),
+            "studio_screen" => studio("screen", args.clone()).and_then(|v| {
+                let mut r = ToolResult::text(format!("Studio 화면 @ frame {}", v["frame"]));
+                r.content.push(png_of(&v)?);
+                Ok(r)
+            }),
+            "studio_press" => studio("press", args.clone()).and_then(|v| studio_press_result(&v)),
+            "studio_console" => studio("console", args.clone()).map(|v| {
+                let lines: Vec<&str> =
+                    v["lines"].as_array().map_or(Vec::new(), |a| a.iter().filter_map(Value::as_str).collect());
+                ToolResult::text(if lines.is_empty() { "(빈 콘솔)".to_string() } else { lines.join("\n") })
+            }),
+            "studio_open" => {
+                let dir = absolute(Path::new(args.get("project").and_then(Value::as_str).unwrap_or(".")));
+                studio("open", json!({ "dir": dir })).map(|v| ToolResult::text(pretty(&v)))
+            }
+            "studio_reload" => studio("reload", json!({})).map(|v| ToolResult::text(pretty(&v))),
             "template_list" => Ok(template_list()),
             "project_new" => project_new(args),
             _ => Err(format!("unknown tool {name}")),
         };
         r.unwrap_or_else(ToolResult::error)
     }
+}
+
+/// 켜진 Studio 창에 요청 (link.rs).
+fn studio(cmd: &str, args: Value) -> Result<Value, String> {
+    let file = crate::link::link_file().ok_or("no app data folder")?;
+    crate::link::call(&file, cmd, args)
+}
+
+fn pretty(v: &Value) -> String {
+    serde_json::to_string_pretty(v).unwrap_or_default()
+}
+
+fn png_of(v: &Value) -> Result<Content, String> {
+    let b = v["png"].as_str().and_then(mono42_mcp::base64_decode).ok_or("Studio 가 화면을 주지 않음")?;
+    Ok(Content::Png(b))
+}
+
+fn studio_press_result(v: &Value) -> Result<ToolResult, String> {
+    let mut s = String::new();
+    if let Some(a) = v["log"].as_array() {
+        for l in a.iter().filter_map(Value::as_str) {
+            s.push_str(l);
+            s.push('\n');
+        }
+    }
+    s.push_str(&format!("-- {} 프레임 돌림, 지금 frame {}\n", v["ran"], v["frame"]));
+    let err = v["error"].as_str();
+    if let Some(e) = err {
+        s.push_str(&format!("-- ERROR\n{e}\n"));
+    }
+    let mut r = ToolResult::text(s);
+    r.content.push(png_of(v)?);
+    r.is_error = err.is_some();
+    Ok(r)
 }
 
 fn open(args: &Value) -> Result<Project, String> {

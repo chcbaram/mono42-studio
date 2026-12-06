@@ -40,6 +40,32 @@ Claude Code ──(stdio JSON-RPC)──► mono42-studio mcp ──► 런타�
 
 `press` 형식: `프레임:버튼` 또는 `시작-끝:버튼` (끝 포함), 쉼표로 여럿, `+` 로 동시에. 프레임은 0부터. 버튼 `up down left right a b start select`.
 
+### Studio 창과 이어지는 도구 (`studio_*`)
+
+사람이 보고 있는 **Studio 창의 시뮬레이터**를 보고 조작한다. Studio 가 켜져 있어야 한다 (꺼져 있으면 "Studio 가 켜져 있지 않다" 도구 오류).
+
+| 도구 | 인자 | 하는 일 |
+|---|---|---|
+| `studio_status` | — | 연 프로젝트 · 편집기 파일(저장 안 함 여부) · 시뮬레이터 (running / paused / error / stopped, 프레임, 메모리, 오류) |
+| `studio_screen` | `scale` | 창에 지금 보이는 화면 그림 — 사람이 "이 화면 이상해" 할 때 같은 것을 본다 |
+| `studio_press` | `press`, `frames` (기본 30, 최대 900), `scale` | 창의 게임을 **지금 상태에서 이어서** 버튼을 누르며 바로 돌린다 (실시간 아님). 새 기록 줄 · 오류 · 그 뒤 화면. 프레임 번호는 지금부터 0 |
+| `studio_console` | `lines` (기본 50) | 콘솔 마지막 줄들 (게임 기록 · 오류 · 파일 바뀜 알림) |
+| `studio_open` | `project` | 창에서 그 프로젝트를 연다 (Claude 가 만든 프로젝트를 사람에게 보여 줄 때) |
+| `studio_reload` | — | 창의 게임을 처음부터 다시 |
+
+`sim_run` 과 다른 점: `sim_run` 은 새로 불러 처음부터 (같은 입력 = 같은 결과), `studio_*` 는 사람이 하던 그 상태 그대로.
+
+연결 방식 (`crates/app/src/link.rs`):
+
+```
+Studio 창 ── 켜질 때 127.0.0.1:빈 포트 열기 ──► studio-link.json {port, token, pid} (앱 데이터 폴더, 권한 0600)
+MCP 프로세스 ── 파일 읽기 → 접속 → 한 줄 JSON {"token","cmd","args"} ──► Studio (UI 스레드에서 처리) ──► 한 줄 JSON 응답
+```
+
+- 내 컴퓨터 안(127.0.0.1)에서만 열리고, 파일의 token 이 맞아야 받는다. Studio 를 닫으면 파일을 지운다.
+- Studio 를 둘 켜면 나중에 켠 것과 이어진다.
+- 응답 30초 제한 (창이 멈춰 있을 때).
+
 ### sim_explore 의 무작위 입력
 
 사람이 할 법한 입력을 흉내 낸다: 방향 하나를 3~32 프레임 누르기가 반, 방향 + A, A · B · START 짧게 누르기, 가만히. 버튼 사이에 1~4 프레임 떼어 `btnp` 가 다시 잡히게 한다.
@@ -69,6 +95,8 @@ Claude Code ──(stdio JSON-RPC)──► mono42-studio mcp ──► 런타�
 | `crates/app/src/mcp_tools.rs` | 도구 5개 구현, 무작위 입력 · 재현 문자열. 시험 5개 (그림 2장, 오류 찾고 재현 입력으로 같은 오류, 잘못된 인자) |
 | `crates/app/src/cli.rs` | `run_project` · `RunReport` · `encode_png` — `run` 명령과 같이 쓴다 |
 | `crates/app/src/project.rs` | `.mcp.json` · `api_reference` |
+| `crates/app/src/link.rs` | Studio 창 ↔ MCP 프로세스 연결 (서버 · 클라이언트). 시험: 왕복 · token 거부 · 파일 권한 · 닫으면 지움 |
+| `crates/app/src/app.rs` `handle_link` | Studio 쪽 요청 처리 (status · screen · console · press · open · reload) |
 
 stdout 에는 JSON-RPC 만 쓴다 (런타임 기록은 결과 안에). 수동 시험:
 
@@ -80,6 +108,5 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol
 
 ## 다음
 
-- **Studio 창과 이어지는 도구** (`studio_*`): 지금 창의 시뮬레이터 화면 보기, 창에서 입력 넣기, 콘솔 읽기 — Studio 가 로컬 소켓을 열고 MCP 프로세스가 전달하는 방식
 - `assets_check` (스프라이트 크기 · 글자 수 · 대사 한 줄 폭), `device_push_run` (기기 USB, 5.6절 프로토콜 뒤)
 - 기기 실측으로 `OPS_BUDGET` 바꾸기

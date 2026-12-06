@@ -248,4 +248,7 @@ ap/modules/
   - 기기 예산 경고 (추정): Lua 메모리 75%, 프레임당 명령 15만 (`OPS_BUDGET` 가정값, 기기 실측 뒤 조정)
   - 시험: mcp 3, app 16 (오류를 찾고 재현 입력으로 같은 오류 확인 포함). clippy 경고 0
   - 다음: Studio 창과 이어지는 도구 (창 화면 · 입력 · 콘솔), `assets_check`, RPG 틀
+- **2026-12-06 — Studio 창과 이어지는 MCP 도구** (07-mcp.md): `studio_status` · `studio_screen` · `studio_press` (창의 게임을 지금 상태에서 이어서) · `studio_console` · `studio_open` · `studio_reload`
+  - Studio 가 켜질 때 127.0.0.1 빈 포트 + token 을 `studio-link.json`(0600) 에 남기고, MCP 프로세스가 읽어 접속 (`link.rs`). 닫으면 파일 지움
+  - 실제 Studio 창에 MCP 로 버튼을 넣어 창 화면이 같이 바뀌는 것 확인. 시험 app 17
 

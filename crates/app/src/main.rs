@@ -7,6 +7,7 @@ mod app;
 mod cli;
 mod dev;
 mod icon;
+mod link;
 mod mcp_tools;
 mod project;
 mod shell;

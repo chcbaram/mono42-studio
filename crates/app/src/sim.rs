@@ -27,6 +27,8 @@ pub struct Sim {
     acc: Duration,
     pub error: Option<String>,
     pub log: VecDeque<LogLine>,
+    /// 지금까지 쌓은 기록 줄 수 (버린 것 포함). 새로 생긴 줄 찾기용 (studio_press).
+    pub pushed: u64,
     /// 최근 1초(fps 프레임)의 프레임당 Lua 명령 수. STATS 는 평균 · 최대를 보인다 (프레임마다 바뀌는 값은 읽기 어렵다).
     ops: VecDeque<u32>,
 }
@@ -43,6 +45,7 @@ impl Sim {
             acc: Duration::ZERO,
             error: None,
             log: VecDeque::new(),
+            pushed: 0,
             ops: VecDeque::new(),
         }
     }
@@ -52,6 +55,7 @@ impl Sim {
             self.log.pop_front();
         }
         self.log.push_back(LogLine { text, err });
+        self.pushed += 1;
     }
 
     /// 런타임 기록을 꺼내 쌓는다. 런타임 오류는 `ERROR ` 로 시작한다.

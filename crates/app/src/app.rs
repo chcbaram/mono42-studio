@@ -74,6 +74,8 @@ pub struct App {
     sim_tex: Option<TextureHandle>,
     about: bool,
     mcp_dlg: bool,
+    /// Studio 창 ↔ MCP 프로세스 연결 (studio_* 도구). 열지 못하면 None.
+    link: Option<(crate::link::Link, std::sync::mpsc::Receiver<crate::link::Req>)>,
     shot: Option<crate::dev::Shot>,
 }
 
@@ -120,6 +122,10 @@ impl App {
             sim_tex: None,
             about: false,
             mcp_dlg: false,
+            link: crate::link::link_file().and_then(|f| {
+                let ctx = cc.egui_ctx.clone();
+                crate::link::Link::start(&f, move || ctx.request_repaint()).ok()
+            }),
             shot: crate::dev::Shot::from_env(),
         };
         app.after_open(&cc.egui_ctx);
@@ -404,6 +410,109 @@ impl App {
                 Ok(()) => self.sim.note("CLAUDE.md · .mcp.json 을 다시 씀", false),
                 Err(e) => self.sim.note(format!(".mcp.json: {e}"), true),
             }
+        }
+    }
+
+    /// MCP 프로세스가 보낸 요청 (studio_* 도구)을 처리한다.
+    fn poll_link(&mut self, ctx: &egui::Context) {
+        let reqs: Vec<crate::link::Req> = match &self.link {
+            Some((_, rx)) => rx.try_iter().collect(),
+            None => return,
+        };
+        for r in reqs {
+            let v = self.handle_link(&r.cmd, &r.args, ctx).unwrap_or_else(|e| serde_json::json!({ "error": e }));
+            let _ = r.reply.send(v);
+        }
+    }
+
+    fn link_status(&self) -> serde_json::Value {
+        let vm = self.sim.vm();
+        let state = if self.sim.error.is_some() {
+            "error"
+        } else if self.sim.running() {
+            "running"
+        } else if self.sim.paused {
+            "paused"
+        } else {
+            "stopped"
+        };
+        serde_json::json!({
+            "project": {
+                "dir": self.project.dir.as_ref().map(|d| d.display().to_string()),
+                "title": self.project.cart.title,
+                "template": self.project.cart.template,
+                "entry": self.project.cart.entry,
+            },
+            "editor": { "file": self.open_file, "unsaved": self.dirty() },
+            "sim": {
+                "state": state,
+                "frame": vm.frames(),
+                "fps": self.sim.fps,
+                "error": self.sim.error,
+                "heap_used": vm.heap_used(),
+                "heap_peak": vm.heap_peak(),
+                "ops_last": vm.instr(),
+            },
+        })
+    }
+
+    fn handle_link(
+        &mut self,
+        cmd: &str,
+        args: &serde_json::Value,
+        ctx: &egui::Context,
+    ) -> Result<serde_json::Value, String> {
+        use serde_json::{json, Value};
+        let uint = |k: &str, d: u64, max: u64| args.get(k).and_then(Value::as_u64).unwrap_or(d).min(max);
+        let png =
+            |sim: &Sim, scale: u64| mono42_mcp::base64(&crate::cli::encode_png(sim.vm().framebuffer(), scale as usize));
+        match cmd {
+            "status" => Ok(self.link_status()),
+            "screen" => {
+                Ok(json!({ "frame": self.sim.vm().frames(), "png": png(&self.sim, uint("scale", 2, 3).max(1)) }))
+            }
+            "console" => {
+                let n = uint("lines", 50, 500) as usize;
+                let skip = self.sim.log.len().saturating_sub(n);
+                let lines: Vec<&str> = self.sim.log.iter().skip(skip).map(|l| l.text.as_str()).collect();
+                Ok(json!({ "lines": lines }))
+            }
+            "press" => {
+                // 창의 게임을 그 자리에서 이어서 n 프레임 돌린다 (실시간이 아니라 바로). 프레임 번호는 지금부터 0.
+                let press = crate::cli::parse_press(args.get("press").and_then(Value::as_str).unwrap_or(""))?;
+                let n = uint("frames", 30, 900) as u32;
+                if !self.sim.vm().running() {
+                    return Err(format!("시뮬레이터가 멈춰 있다: {}", self.sim.error.clone().unwrap_or_default()));
+                }
+                let before = self.sim.pushed;
+                let mut ran = 0;
+                while ran < n && self.sim.error.is_none() {
+                    self.sim.frame(crate::cli::held(&press, ran));
+                    ran += 1;
+                }
+                let new = (self.sim.pushed - before) as usize;
+                let lines: Vec<&str> =
+                    self.sim.log.iter().skip(self.sim.log.len().saturating_sub(new)).map(|l| l.text.as_str()).collect();
+                ctx.request_repaint();
+                Ok(json!({
+                    "ran": ran,
+                    "frame": self.sim.vm().frames(),
+                    "log": lines,
+                    "error": self.sim.error,
+                    "png": png(&self.sim, uint("scale", 2, 3).max(1)),
+                }))
+            }
+            "open" => {
+                let dir = args.get("dir").and_then(Value::as_str).ok_or("dir 이 필요")?;
+                let p = Project::open(std::path::Path::new(dir))?;
+                self.set_project(p, ctx);
+                Ok(self.link_status())
+            }
+            "reload" => {
+                self.run(ctx);
+                Ok(self.link_status())
+            }
+            _ => Err(format!("unknown cmd {cmd}")),
         }
     }
 
@@ -802,8 +911,11 @@ impl eframe::App for App {
         storage.set_string(KEY_FONT, self.font_px.to_string());
         storage.set_string(KEY_RLCD, if self.rlcd_view { "1" } else { "0" }.to_string());
         storage.set_string(KEY_FRAME, if self.device_frame { "1" } else { "0" }.to_string());
-        let dir = self.project.dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default();
-        storage.set_string(KEY_PROJECT, dir);
+        // MONO42_PROJECT 로 연 시험용 프로젝트는 "지난 프로젝트" 로 남기지 않는다
+        if std::env::var_os("MONO42_PROJECT").is_none() {
+            let dir = self.project.dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default();
+            storage.set_string(KEY_PROJECT, dir);
+        }
         storage.set_string(KEY_ROOT, self.projects_root.display().to_string());
     }
 
@@ -824,6 +936,7 @@ impl eframe::App for App {
             self.run(ctx);
         }
         self.poll_watch(ctx);
+        self.poll_link(ctx);
         if f8 {
             self.sim.paused = !self.sim.paused;
         }
