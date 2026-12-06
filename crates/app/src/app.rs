@@ -388,6 +388,7 @@ impl eframe::App for App {
         theme::dialog(&ctx, "About MONO42 Studio", &mut about, "Close", |ui| {
             ui.label(concat!("MONO42 Studio v", env!("CARGO_PKG_VERSION")));
             ui.label(theme::text(ui, "RP2350B · 400×300 1-bit RLCD", Tone::Dim));
+            ui.label("Made by BARAM");
             ui.add_space(4.0);
             let url = env!("CARGO_PKG_REPOSITORY");
             ui.hyperlink_to(url.trim_start_matches("https://"), url);
