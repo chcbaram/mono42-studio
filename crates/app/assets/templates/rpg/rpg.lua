@@ -55,6 +55,19 @@ local WORDS = {
   learned  = "(기술 {q을} 배웠다!)",
 }
 
+-- 효과음 (snd.play 음표 글, 원본 게임기 rpg.c 의 beep 과 같은 높이 · 길이). story.sounds 로 바꾸거나, 값 false 로 끈다
+local SOUNDS = {
+  appear = "A4:80",    -- 적이 나타남
+  attack = "E5:40",    -- 기술 · 도망
+  item   = "A5:40",    -- 가방에서 씀
+  win    = "C6:120",   -- 이김
+  hurt   = "A3:60",    -- 맞음
+  right  = "C6:80",    -- 문답 맞음
+  wrong  = "A3:80",    -- 문답 틀림
+}
+local SND = {}         -- SOUNDS + story.sounds
+local VOICE            -- 대사 음성 폴더 (story.voice, 기본 "v"). false 면 끔
+
 local S, A                      -- story, art
 local W                         -- 문구 (WORDS + story.words)
 local G                         -- 저장되는 진행 상태 (아래 new_game)
@@ -133,11 +146,35 @@ local function gear()          -- 가진 장비 중 가장 센 것
 end
 
 -- 대화창: 이름에 초상화(story.faces)가 있으면 같이
+-- ── 소리 ──
+
+local function sfx(k)
+  local s = SND[k]
+  if s then snd.play(s) end
+end
+
+-- CRC-32 (zlib 과 같음). 대사 쪽 글 → 음성 파일 이름 (원본 게임기 gen_voice.py · rpg.c voicePage 와 같은 규칙)
+local function crc32(s)
+  local c = 0xFFFFFFFF
+  for i = 1, #s do
+    c = c ~ s:byte(i)
+    for _ = 1, 8 do
+      c = (c >> 1) ~ (0xEDB88320 & -(c & 1))
+    end
+  end
+  return (c ~ 0xFFFFFFFF) & 0xFFFFFFFF
+end
+
+-- 대화창 쪽이 보일 때: VOICE/<CRC32 8 자리>.wav 가 있으면 읽는다 (없으면 조용히)
+local function voice_page(_, text)
+  if VOICE then snd.voice(string.format("%s/%08X.wav", VOICE, crc32(text))) end
+end
+
 local function face(who, extra)
   local p = who and S.faces and S.faces[who]
-  if not p and not extra then return nil end
   local o = extra or {}
   o.portrait = p
+  o.page = VOICE and voice_page or nil
   return o
 end
 
@@ -261,7 +298,10 @@ end
 
 -- ── 스크립트 도구 g.* (ui.run 안에서) ──
 
-function g.say(who, pages) ui.dialog(who, pages, face(who)) end
+function g.say(who, pages)
+  ui.dialog(who, pages, face(who))
+  snd.stop("voice")
+end
 function g.wait(n) ui.wait(n) end
 
 function g.ask(who, text, choices)
@@ -269,11 +309,14 @@ function g.ask(who, text, choices)
     for i = 1, #text - 1 do g.say(who, text[i]) end
     text = text[#text]
   end
-  return ui.ask(who, text, choices, face(who, { cancel = false }))
+  local i = ui.ask(who, text, choices, face(who, { cancel = false }))
+  snd.stop("voice")
+  return i
 end
 
 function g.quiz(who, q, choices, answer, right, wrong)
   local ok = g.ask(who, q, choices) == answer
+  sfx(ok and "right" or "wrong")
   local reply = ok and right or wrong
   if reply then g.say(who, reply) end
   return ok
@@ -412,6 +455,7 @@ function g.battle(id)
   local v = { e = e.name, h = S.hero.name }
   bt = { e = e, hp = e.hp, flash = 0, shake = 0 }
   mode = "battle"
+  sfx("appear")
   ui.dialog(nil, fill(W.appear, v) .. (e.info and ("\n" .. e.info) or ""))
   local result
   while result == nil do
@@ -440,6 +484,7 @@ function g.battle(id)
           notes[#notes + 1] = W.hard
         end
         bt.flash = frame() + 16
+        sfx("attack")
         ui.wait(16)
         bt.hp = math.max(0, bt.hp - dmg)
         v.n = dmg
@@ -451,15 +496,19 @@ function g.battle(id)
       end
     elseif c == 2 then
       acted = bag(true, 16, MENU_BOTTOM)
-    elseif e.boss then
-      ui.dialog(nil, fill(W.no_run, v))
-      acted = true
-    elseif rnd(100) < (S.run_chance or 70) then
-      ui.dialog(nil, fill(W.run_ok, v))
-      result = false
+      if acted then sfx("item") end
     else
-      ui.dialog(nil, fill(W.run_fail, v))
-      acted = true
+      sfx("attack")
+      if e.boss then
+        ui.dialog(nil, fill(W.no_run, v))
+        acted = true
+      elseif rnd(100) < (S.run_chance or 70) then
+        ui.dialog(nil, fill(W.run_ok, v))
+        result = false
+      else
+        ui.dialog(nil, fill(W.run_fail, v))
+        acted = true
+      end
     end
 
     if result == nil and acted and bt.hp <= 0 then
@@ -470,11 +519,13 @@ function g.battle(id)
         G.hp = G.max
         msg = msg .. "\n" .. fill(W.level, { lv = G.lv, max = G.max })
       end
+      sfx("win")
       ui.dialog(nil, msg)
       result = true
     elseif result == nil and acted then
       local dmg = math.max(1, e.atk - 1 + rnd(3))
       bt.shake = frame() + 12
+      sfx("hurt")
       G.hp = math.max(0, G.hp - dmg)
       v.n, v.msg = dmg, e.msg or ""
       ui.dialog(nil, fill(W.attack, v) .. "\n" .. fill(W.hurt, v))
@@ -547,7 +598,7 @@ end
 
 local function title(g)
   if save.get("game") then
-    local i = ui.menu({ "이어하기", "처음부터" }, { cancel = false, y = 196 })
+    local i = ui.menu({ "이어하기", "처음부터" }, { cancel = false, y = S.cover and 216 or 196 })
     if i == 1 and restore() then return end
   end
   new_game(g)
@@ -853,8 +904,48 @@ local function draw_battle()
   bar(hx + 8, hy + 28, 144, G.hp, G.max)
 end
 
+-- 표지 (story.cover): 위 · 아래 타일 줄, 테두리 상자 안 제목 · 부제, 주인공 VS 적 (원본 게임기 제목 화면 배치)
+local function draw_cover(c)
+  local tile = c.border and A.tiles and A.tiles[c.border]
+  if tile and tile.spr then
+    local n = 400 // T
+    local x0 = (400 - n * T) // 2
+    for i = 0, n - 1 do
+      spr(tile.spr, x0 + i * T, 0, { scale = tile.scale or SCALE })
+      spr(tile.spr, x0 + i * T, 300 - T, { scale = tile.scale or SCALE })
+    end
+  end
+  rect(40, 42, 320, 64, 1)
+  rect(43, 45, 314, 58, 1)
+  local t = S.title or "RPG"
+  text(200 - text_width(t, TX) // 2, 54, t, TX)
+  if c.subtitle then text(200 - text_width(c.subtitle, TX) // 2, 76, c.subtitle, TX) end
+  -- 그림 하나를 가운데 cx · 위 112 에 높이 h 쯤 (정수 배)으로, 그 밑에 이름
+  local function figure(s, cx, h, name, flip)
+    local sz = size[s] or { 10, 10 }
+    local sc = math.max(1, h // sz[2])
+    spr(s, cx - sz[1] * sc // 2, 112, { scale = sc, flip = flip })
+    if name then text(cx - text_width(name, TX) // 2, 196, name, TX) end
+  end
+  local s, flip = hero_sprite("down", 0)
+  figure(s, 96, 80, S.hero.name, flip)
+  local e = c.vs and S.enemies[c.vs]
+  if e then
+    figure(e.spr, 296, 96, e.name)
+    text(200 - text_width("VS", TX) // 2, 150, "VS", TX)
+  end
+end
+
 local function draw_title()
   cls(0)
+  if S.cover then
+    draw_cover(S.cover)
+    if not ui.busy() and (frame() // 15) % 2 == 0 then
+      local h = "A 버튼을 누르세요"
+      text(200 - text_width(h, TX) // 2, 236, h, TX)
+    end
+    return
+  end
   local t = S.title or "RPG"
   local w = text_width(t, TX2)
   text(200 - w // 2, 60, t, TX2)
@@ -886,6 +977,9 @@ local function check()
     if not S[k] then fail("story.lua: '%s' is missing", k) end
   end
   S.skills, S.items, S.enemies = S.skills or {}, S.items or {}, S.enemies or {}
+  if S.cover and S.cover.vs and not S.enemies[S.cover.vs] then
+    fail("story.lua: cover.vs '%s' is not in enemies", tostring(S.cover.vs))
+  end
   local h = S.hero.spr
   if not (size[h] or size[h .. "_side"] or size[h .. "_down"]) then
     fail("story.lua: hero.spr '%s' is not in art.lua sprites (or %s_side · %s_down)", tostring(h), tostring(h), tostring(h))
@@ -922,6 +1016,11 @@ function M.start(story, art)
   S, A = story, art
   T, SCALE = S.tile or T, S.scale or SCALE
   FONT = S.font or FONT
+  for k, v in pairs(SOUNDS) do SND[k] = v end
+  for k, v in pairs(S.sounds or {}) do SND[k] = v or nil end
+  if S.sound == false then SND = {} end
+  VOICE = S.voice
+  if VOICE == nil then VOICE = "v" end
   TX.font, TX0.font, TX2.font = FONT, FONT, FONT
   ui.font(FONT)                                   -- 대화창 · 메뉴도 같은 글꼴로
   local prev = font(FONT)

@@ -175,6 +175,29 @@ void m42_vm_save_flush(void);
 #endif
 #define M42_SAVE_KEY_MAX 64
 
+/* ── 소리 (m42_snd.c) ──────────────────────────────────────
+ * 합성 채널 M42_SND_CH 개 + 음성(WAV) 채널 하나를 섞는다. 호스트가 게임 프레임마다 m42_snd_mix 로
+ * 약 M42_SND_RATE / fps 샘플을 만들어 스피커로 보낸다 (기기: I2S, 시뮬레이터: 오디오 장치). VM 과 같은 스레드에서. */
+#ifndef M42_SND_RATE
+#define M42_SND_RATE 16000
+#endif
+#define M42_SND_CH   4
+void m42_snd_mix(int16_t *out, int n);
+/* 모두 멈추고 비운다 (m42_vm_load · m42_vm_close 가 부른다). */
+void m42_snd_reset(void);
+/* 음성 파일 읽기: path 파일의 offset 부터 len 바이트를 buf 에. 읽은 바이트 (끝이면 0), 파일이 없으면 -1.
+ * 기기: SD 카트 폴더, 시뮬레이터: 프로젝트 파일. */
+typedef int (*m42_stream_fn)(void *ctx, const char *path, uint32_t offset, void *buf, uint32_t len);
+void m42_snd_set_stream(m42_stream_fn fn, void *ctx);
+/* C 에서 직접 (펌웨어 메뉴 소리 등). chan 0 = 빈 채널, wave 0 네모 · 1 세모 · 2 톱니 · 3 사인 · 4 잡음, vol 0 ~ 256.
+ * 쓴 채널 (1 ~) 을 돌려준다. to = 끝 높이 (0 = 그대로). */
+int  m42_snd_tone(int chan, uint32_t hz, uint32_t ms, uint32_t to, int wave, int vol);
+/* 음성 재생. 1 성공, 0 실패 (why = 까닭). vol 0 ~ 256. */
+int  m42_snd_voice(const char *path, int vol, const char **why);
+/* chan 0 = 모두, 1 ~ = 채널, -1 = 음성. */
+void m42_snd_stop(int chan);
+int  m42_snd_busy(int chan);
+
 /* 스크립트를 불러 init() 까지 부른다 (이전 게임 · 스프라이트는 지운다). 0 성공, 실패면 m42_vm_error. */
 int         m42_vm_load(const char *src, size_t len, const char *name);
 /* update() · draw() 한 번. 0 성공. 오류가 나면 VM 은 멈춘 상태가 되고(다시 load 할 때까지) 1 을 돌려준다. */

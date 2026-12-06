@@ -5,6 +5,7 @@
 
 return {
   title = "바람의 펌웨어 수련기",
+  cover = { subtitle = "디버깅으로 버그를 무찌르는 RPG", border = "T", vs = "hardfault" },   -- 제목 화면 (원본 배치)
   tile = 32, scale = 2,          -- 16×16 그림을 2 배, 12×8 칸 방
   font = "default",              -- 원본 게임기 16×16 한글 글꼴 (대화창 · 메뉴도)
   move = "grid",                 -- 칸 이동 (톡 = 한 번, 누르고 있으면 이어 걷기)

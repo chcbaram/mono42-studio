@@ -475,6 +475,7 @@ void m42_vm_save_flush(void)
 void m42_vm_close(void)
 {
   m42_vm_save_flush(); /* 쓰지 않은 저장을 남기지 않는다 */
+  m42_snd_reset();
   if (L) lua_close(L);
   L          = NULL;
   running    = 0;
@@ -526,6 +527,7 @@ int m42_vm_load(const char *src, size_t len, const char *name)
   m42_save_open(L, reader, reader_ctx);
   m42_map_open(L);
   m42_ui_open(L);
+  m42_snd_open(L);
   instr_frame = 0;
 
   char chunk[64];

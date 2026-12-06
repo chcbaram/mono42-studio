@@ -16,6 +16,7 @@ const KEY_THEME: &str = "theme";
 const KEY_FONT: &str = "font_px";
 const KEY_RLCD: &str = "rlcd_view";
 const KEY_FRAME: &str = "device_frame";
+const KEY_SOUND: &str = "sound";
 const KEY_PROJECT: &str = "project_dir";
 const KEY_ROOT: &str = "projects_root";
 const KEY_TERM: &str = "terminal_app";
@@ -73,6 +74,9 @@ pub struct App {
     rlcd_view: bool,
     /// 시뮬레이터에 본체 모양을 두른다 (View > Device frame). 자리가 모자라면 화면만.
     device_frame: bool,
+    /// 시뮬레이터 소리 켬 (Run > Sound, 저장).
+    sound_on: bool,
+    audio: crate::audio::Audio,
     /// 키보드로 누른 버튼 · 본체를 마우스로 누른 버튼.
     keys: Buttons,
     mouse: Buttons,
@@ -123,6 +127,7 @@ impl App {
         let font_px = get(KEY_FONT).and_then(|s| s.parse().ok()).unwrap_or(14.0);
         let rlcd_view = get(KEY_RLCD).is_none_or(|s| s == "1");
         let device_frame = get(KEY_FRAME).is_none_or(|s| s == "1");
+        let sound_on = get(KEY_SOUND).is_none_or(|s| s == "1");
         theme::apply(&cc.egui_ctx, &palette, font_px);
         let projects_root = get(KEY_ROOT).map(PathBuf::from).unwrap_or_else(default_root);
         // 지난번 프로젝트, 없으면 메모리 예시 (모으기 틀)
@@ -140,6 +145,8 @@ impl App {
             font_px,
             rlcd_view,
             device_frame,
+            sound_on,
+            audio: crate::audio::Audio::new(),
             keys: Buttons::default(),
             mouse: Buttons::default(),
             show_left: true,
@@ -1177,6 +1184,8 @@ impl App {
                     self.clear_save(ui.ctx());
                 }
                 theme::menu_sep(ui);
+                let sound = if self.audio.device.is_some() { "Sound" } else { "Sound (no audio device)" };
+                m.check(ui, &mut self.sound_on, sound); // 끄면 다음 프레임에 쌓인 소리도 버린다
                 if ui.button(m.item("Clear console")).clicked() {
                     self.sim.clear_log();
                 }
@@ -1650,6 +1659,7 @@ impl eframe::App for App {
         storage.set_string(KEY_FONT, self.font_px.to_string());
         storage.set_string(KEY_RLCD, if self.rlcd_view { "1" } else { "0" }.to_string());
         storage.set_string(KEY_FRAME, if self.device_frame { "1" } else { "0" }.to_string());
+        storage.set_string(KEY_SOUND, if self.sound_on { "1" } else { "0" }.to_string());
         // MONO42_PROJECT 로 연 시험용 프로젝트는 "지난 프로젝트" 로 남기지 않는다
         if std::env::var_os("MONO42_PROJECT").is_none() {
             let dir = self.project.dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default();
@@ -1692,6 +1702,12 @@ impl eframe::App for App {
             self.sim.frame(self.keys | self.mouse);
         }
         self.sim.tick(self.keys | self.mouse, std::time::Instant::now());
+        let sound = self.sim.take_audio(usize::MAX);
+        if self.sound_on && self.sim.running() {
+            self.audio.push(&sound);
+        } else {
+            self.audio.clear();
+        }
         let saved = self.sim.take_save();
         self.write_save(saved);
         if self.sim.running() {

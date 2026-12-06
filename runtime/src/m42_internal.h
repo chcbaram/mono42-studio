@@ -1,5 +1,5 @@
 /*
- * m42_lua.c 가 부르는 Lua 확장 모듈들 (save · map · ui) — 런타임 안에서만 쓰는 헤더.
+ * m42_lua.c 가 부르는 Lua 확장 모듈들 (save · map · ui · snd) — 런타임 안에서만 쓰는 헤더.
  */
 #ifndef M42_INTERNAL_H_
 #define M42_INTERNAL_H_
@@ -25,5 +25,8 @@ void m42_ui_open(lua_State *l);
 int  m42_ui_frame(lua_State *l);
 /* draw() 뒤에 대화창 · 메뉴를 그 위에 그린다. */
 void m42_ui_draw(lua_State *l);
+
+/* ── 소리 (m42_snd.c) ── `snd` 표. 채널 · 음성을 비운다 */
+void m42_snd_open(lua_State *l);
 
 #endif /* M42_INTERNAL_H_ */

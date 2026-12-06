@@ -200,9 +200,29 @@ return {
 
 TODO — **시간 디더링** (프레임마다 점을 번갈아 켜 진짜 중간 밝기): RLCD 의 갱신 속도 · 반응에 따라 깜빡임이 보일 수 있어 기기에서 실험 뒤 결정. ST7305 에 하드웨어 회색 단계가 있는지도 데이터시트로 확인.
 
+### 소리 (2026-12-06)
+
+`m42_snd.c` — 합성 채널 4 개 (네모 · 세모 · 톱니 · 사인 · 잡음) + 음성 채널 하나 (WAV). 16 kHz 모노 16비트 (`M42_SND_RATE`).
+
+| 함수 | 하는 일 |
+|---|---|
+| `snd.tone(hz, ms, [opt])` → 채널 | 소리 하나. `opt = { wave =, vol = 0~1 (0.5), to = 끝 Hz (미끄러짐), ch = 1~4 }` |
+| `snd.play(notes, [opt])` → 채널 | 음표 글 `"C5 E5 G5:200 - A4"` (옥타브 생략 = 앞 음표, `:ms`, `-` 쉼표, `440:100`). `opt = { len = 120, wave, vol, ch, loop }`. 64 음표까지 |
+| `snd.voice(file, [opt])` → 참/거짓, 까닭 | WAV (PCM 8 · 16비트, 모노 · 스테레오, 아무 표본율 → 가장 가까운 표본으로 16 kHz) |
+| `snd.stop([ch])` · `snd.busy([ch])` · `snd.volume([v])` | 멈춤 · 나는 중인가 (`ch` 1~4 · `"voice"` · 없으면 모두) · 전체 크기 |
+
+- **호스트가 만든다**: 게임 프레임마다 `m42_snd_mix(out, n)` 으로 약 `16000 / fps` 샘플 (30 fps 면 533 · 534 번갈아). 런타임 안에 스레드 · 잠금이 없고, 같은 입력이면 같은 소리 (잡음도 정해진 씨앗).
+  - 기기: I2S (MAX98357A) DMA 버퍼에 넣는다 (모노 → 펌웨어가 스테레오로 복사, 원본 `voice.c` 처럼).
+  - 시뮬레이터: `crates/app/src/audio.rs` 가 cpal 로 장치 표본율에 맞춰 (선형 보간) 내보낸다. 지연 상한 약 0.15 초, Run > Sound 로 끔.
+  - `run --wav FILE` · MCP `sim_run`: 난 소리를 파일로 · `-- sound: 0.92 s of 2.00 s, peak 8000 (24%)` 한 줄.
+- **음성 파일은 조금씩**: `m42_snd_set_stream(fn)` — 호스트가 `path` 의 `offset` 부터 읽어 준다 (기기: SD, 시뮬레이터: 프로젝트 폴더. 512 바이트씩). 메모리에 통째로 올리지 않는다.
+- 크기: 채널 하나 최대 8000 (넷 + 음성이 겹쳐도 잘 넘치지 않게), 시작 · 끝 3 ms 부드럽게 (딸깍 소리 막기), 끝에서 ±32767 로 자름.
+- 대화창 `opt.page = function(i, 글)` — 쪽이 보일 때마다 부른다 (대사 음성을 쪽에 맞춰 틀기).
+- 기기 크기: `m42_snd.o` 코드 약 4.2 KB, RAM 2.4 KB.
+
 ### 아직 없는 것 (00-handoff 5.4절 초안의 나머지)
 
-`spr` 의 에셋 파일 불러오기, `sfx / tone / voice`, `vibrate / tilt`. (`map` · `ui` · `save` 는 위에 — 초안의 `map.load(id) / room:walkable` 은 `map.new(rows, …)` · `m:solid` · `m:hit` 로 바뀌었다: 맵도 Lua 파일 안 글자로 두고 `require` 로 읽는다.)
+`spr` 의 에셋 파일 불러오기, `vibrate / tilt`, 터치 (`touch`). (`map` · `ui` · `save` 는 위에 — 초안의 `map.load(id) / room:walkable` 은 `map.new(rows, …)` · `m:solid` · `m:hit` 로 바뀌었다: 맵도 Lua 파일 안 글자로 두고 `require` 로 읽는다.)
 
 ## 한도 · 안전장치
 

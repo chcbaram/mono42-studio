@@ -42,6 +42,7 @@ static struct
   int  portrait;            /* 스프라이트 번호, -1 없음 */
   int  hold;                /* ui.ask: 마지막 쪽을 띄워 둔 채 메뉴가 입력을 받는다 */
   int  warned;              /* 쪽이 넘친다는 경고를 이 쪽에서 했나 */
+  int  onpage;              /* 쪽이 보일 때 부를 함수 ref (opt.page) — 대사 음성 등 */
   /* 메뉴 */
   int  menu;
   int  items, nitems, sel, top, cancel;
@@ -285,6 +286,24 @@ static void close_dialog(lua_State *l)
   ui.dlg = 0;
   ui.hold = 0;
   unref(l, &ui.pages);
+  unref(l, &ui.onpage);
+}
+
+/* opt.page(i, 글) 을 부른다. safe = 1 이면 보호해서 (오류면 -1, 메시지가 스택 맨 위) */
+static int call_page(lua_State *l, int safe)
+{
+  if (ui.onpage == LUA_NOREF) return 0;
+  lua_rawgeti(l, LUA_REGISTRYINDEX, ui.onpage);
+  lua_pushinteger(l, ui.page);
+  lua_rawgeti(l, LUA_REGISTRYINDEX, ui.pages);
+  lua_rawgeti(l, -1, ui.page);
+  lua_remove(l, -2);
+  if (!safe)
+  {
+    lua_call(l, 2, 0);
+    return 0;
+  }
+  return lua_pcall(l, 2, 0, 0) == LUA_OK ? 0 : -1;
 }
 
 static void close_menu(lua_State *l)
@@ -330,6 +349,7 @@ int m42_ui_frame(lua_State *l)
       {
         ui.page++;
         ui.warned = 0;
+        if (call_page(l, 1) < 0) return -1;
       }
       else
       {
@@ -407,11 +427,18 @@ static void open_dialog(lua_State *l, int who, int pages, int opt, int hold)
       if (ui.portrait < 0) luaL_error(l, "ui.dialog: no sprite '%s' for portrait", name);
     }
     lua_pop(l, 1);
+    if (lua_getfield(l, opt, "page") != LUA_TNIL)
+    {
+      luaL_checktype(l, -1, LUA_TFUNCTION);
+      ui.onpage = luaL_ref(l, LUA_REGISTRYINDEX);
+    }
+    else lua_pop(l, 1);
   }
   ui.page   = 1;
   ui.warned = 0;
   ui.hold   = hold;
   ui.dlg    = 1;
+  call_page(l, 0);
 }
 
 static void open_menu(lua_State *l, int items, int opt)
@@ -557,7 +584,7 @@ void m42_ui_open(lua_State *l)
 {
   memset(&ui, 0, sizeof(ui));
   strcpy(ui_font, UI_FONT);
-  ui.pages = ui.items = ui.done = ui.co = LUA_NOREF;
+  ui.pages = ui.items = ui.done = ui.co = ui.onpage = LUA_NOREF;
   ui.portrait = -1;
   static const luaL_Reg fns[] = {
     { "dialog", l_dialog }, { "menu", l_menu }, { "ask", l_ask },     { "run", l_run },

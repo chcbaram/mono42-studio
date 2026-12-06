@@ -6,13 +6,15 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use mono42_runtime_sys::Vm;
+use mono42_runtime_sys::{Vm, SND_RATE};
 
 use crate::shell::Buttons;
 
 /// 기록 줄 수 상한 (넘으면 오래된 것부터 버린다).
 const LOG_MAX: usize = 500;
 const MAX_CATCH_UP: u32 = 3;
+/// 아직 스피커로 보내지 않은 소리 상한 (샘플). 넘으면 오래된 것을 버린다 (꺼내 가는 곳이 없을 때 쌓이지 않게).
+const AUDIO_MAX: usize = SND_RATE as usize / 2;
 
 pub struct LogLine {
     pub text: String,
@@ -31,6 +33,13 @@ pub struct Sim {
     pub pushed: u64,
     /// 최근 1초(fps 프레임)의 프레임당 Lua 명령 수. STATS 는 평균 · 최대를 보인다 (프레임마다 바뀌는 값은 읽기 어렵다).
     ops: VecDeque<u32>,
+    /// 게임 프레임마다 만든 소리 (SND_RATE, 모노). 앱이 스피커로, `run --wav` 는 파일로 꺼내 간다.
+    audio: VecDeque<i16>,
+    /// 불러온 뒤 만든 샘플 수 · 돈 프레임 수 (프레임마다 SND_RATE / fps 를 소수 없이 맞추기).
+    audio_made: u64,
+    audio_frames: u64,
+    /// 지금까지 만든 소리 중 가장 큰 값 (시험 · 통계: 소리가 났나).
+    pub audio_peak: i16,
 }
 
 impl Sim {
@@ -47,6 +56,10 @@ impl Sim {
             log: VecDeque::new(),
             pushed: 0,
             ops: VecDeque::new(),
+            audio: VecDeque::new(),
+            audio_made: 0,
+            audio_frames: 0,
+            audio_peak: 0,
         }
     }
 
@@ -77,6 +90,21 @@ impl Sim {
         self.acc = Duration::ZERO;
         self.paused = false;
         self.ops.clear();
+        self.audio.clear();
+        self.audio_made = 0;
+        self.audio_frames = 0;
+        self.audio_peak = 0;
+    }
+
+    /// `snd.voice` 가 읽을 프로젝트 폴더 (None = 불러온 파일 묶음에서만).
+    pub fn set_sound_root(&mut self, dir: Option<std::path::PathBuf>) {
+        self.vm.set_sound_root(dir);
+    }
+
+    /// 만들어 둔 소리를 꺼낸다 (최대 `max` 샘플).
+    pub fn take_audio(&mut self, max: usize) -> Vec<i16> {
+        let n = max.min(self.audio.len());
+        self.audio.drain(..n).collect()
     }
 
     /// require 로 읽을 파일들 · 저장 파일 내용(None = 빈 저장)과 함께 불러온다 (프로젝트).
@@ -147,6 +175,21 @@ impl Sim {
             }
         }
         self.pull_log();
+        // 이 프레임 몫의 소리 (16 kHz · 30 fps 면 533 · 534 샘플을 번갈아)
+        self.audio_frames += 1;
+        let want = self.audio_frames * SND_RATE as u64 / self.fps.max(1) as u64;
+        let n = (want - self.audio_made) as usize;
+        self.audio_made = want;
+        let mut buf = vec![0i16; n];
+        self.vm.audio(&mut buf);
+        for &s in &buf {
+            self.audio_peak = self.audio_peak.max(s.saturating_abs());
+        }
+        self.audio.extend(buf);
+        if self.audio.len() > AUDIO_MAX {
+            let drop = self.audio.len() - AUDIO_MAX;
+            self.audio.drain(..drop);
+        }
         if self.ops.len() >= self.fps.max(1) as usize {
             self.ops.pop_front();
         }

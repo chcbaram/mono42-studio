@@ -237,6 +237,10 @@ fn report_text(r: &RunReport) -> String {
     }
     s.push_str(&r.stats_line());
     s.push('\n');
+    if let Some(l) = r.sound_line() {
+        s.push_str(&l);
+        s.push('\n');
+    }
     for n in r.budget_notes() {
         s.push_str(&format!("-- {n}\n"));
     }
@@ -377,6 +381,7 @@ fn sim_explore(args: &Value) -> Result<ToolResult, String> {
         ops_avg: 0,
         ops_max: ops,
         shots: Vec::new(),
+        audio: Vec::new(),
     };
     for n in fake.budget_notes() {
         s.push_str(&format!("-- {n}\n"));

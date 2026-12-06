@@ -369,6 +369,15 @@ impl Project {
             .collect()
     }
 
+    /// 메모리 프로젝트의 음성 파일 (`*.wav`). 폴더 프로젝트는 런타임이 폴더에서 바로 읽는다.
+    pub fn sound_files(&self) -> BTreeMap<String, Vec<u8>> {
+        self.list()
+            .into_iter()
+            .filter(|p| p.to_ascii_lowercase().ends_with(".wav"))
+            .filter_map(|p| Some((p.clone(), self.read(&p)?)))
+            .collect()
+    }
+
     /// 변경 감시용 상태. 메모리 프로젝트는 빈 것.
     pub fn snapshot(&self) -> Snapshot {
         let Some(d) = &self.dir else { return Snapshot::new() };

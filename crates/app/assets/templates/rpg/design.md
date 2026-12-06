@@ -107,7 +107,13 @@ hero  = { name = "바람", spr = "hero", hp = 20, grow = 3 },   -- grow: 이길 
 faces = { ["바람"] = "p_baram" },   -- 이 이름이 말하면 대화창에 초상화
 run_chance = 70,                     -- 도망 성공 % (기본 70)
 words = { win = "{e을} 고쳤다!", hit = "{n} 데미지" },   -- 전투 · 알림 문구 바꾸기 (rpg.lua 맨 위 WORDS)
+cover = { subtitle = "…", border = "T", vs = "keybug" },     -- 제목 화면: 위 · 아래 타일 줄, 제목 상자 · 부제, 주인공 VS 적
+sounds = { win = "C5 E5 G5 C6:200", hurt = false },        -- 효과음 바꾸기 · 끄기 (rpg.lua 맨 위 SOUNDS). sound = false 면 모두 끔
+voice = "v",                                               -- 대사 음성 폴더 (기본 "v", false 면 끔)
 ```
+
+- 효과음 자리: `appear` 적이 나타남 · `attack` 기술 · 도망 · `item` 가방 · `win` 이김 · `hurt` 맞음 · `right` / `wrong` 문답. 값은 `snd.play` 음표 글 (`"C5 E5:200 - G5"`).
+- 대사 음성: 대화창 쪽마다 `v/<쪽 글의 CRC32 8 자리>.wav` 를 찾아 튼다 (16 kHz 모노 16비트 WAV 권장). 없는 쪽은 조용히.
 
 - 주인공 그림: `hero_down` · `hero_up` · `hero_side` (오른쪽, 왼쪽은 뒤집기). 없으면 `hero` 하나를 뒤집어 쓴다. 이름 끝에 `2` 가 붙은 그림(`hero_down2`)이 있으면 걸을 때 번갈아.
 - 문구의 `{e}` 적 · `{h}` 주인공 · `{i}` 아이템 · `{n}` 수. 이름 뒤에 `이 · 을 · 은 · 과` 를 붙이면 받침에 맞춘다 (`{e이}` → "버그가").

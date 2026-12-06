@@ -114,9 +114,10 @@ map.load(id) / room:draw(x, y) / room:walkable(x, y)
 text(x, y, s, opt)     -- 영문 8x16, 한글 16x16
 rect / line / circ / pset
 btn(k) / btnp(k)       -- up down left right a b start select
-sfx(name) / tone(hz, ms) / voice(text)   -- voice: 글자 CRC32 → WAV
+sfx(name) / tone(hz, ms) / voice(text)   -- voice: 글자 CRC32 → WAV  (→ snd.tone · snd.play · snd.voice, 02-runtime.md)
 save.set(k, v) / save.get(k)
 vibrate(ms)  tilt()  time()  rnd(n)
+touch()                -- LCD 터치 (I2C1): 눌림 · 자리 (계획, 소리 다음)
 ui.dialog(who, pages)  ui.menu(items)   -- 킷 공통 UI
 log(fmt, ...)
 ```
@@ -281,3 +282,5 @@ ap/modules/
 - **2026-12-06 — RPG 킷 글꼴 = 원본 게임기 글꼴**: 원본 `rpg.c` 는 모든 글자를 `api->print` (16×16 조합형 한글 · 8×16 영문) 로 찍는다 = 런타임 `"default"`. 엔진 기본 글꼴을 `galmuri11` → `"default"` 로 (`story.font` 로 바꿀 수 있음). 대화창 · 메뉴는 런타임이 `galmuri11` 로 고정해 그렸으므로 런타임에 `ui.font(name)` 추가 (불러올 때마다 `galmuri11` 로). `default` 에는 · × → 「」 같은 기호가 없어 `?` 로 나오므로, 런타임이 없는 글자를 `galmuri11` 에서 빌려 그리게 했다 (`m42_font.c` `lookup`). 시험 `fonts_switch_measure_and_wrap` 에 빌려 그리기 · `ui.font` 확인 추가. 확인: 제목 · 필드 상태 줄 · 대화창 (초상화) · 전투 · 가방 (×) 화면 둥근모꼴 확인: Neo둥근모 v1.601 TTF 를 16px 로 그려 (`.m42f` 로 바꿔) `default` 와 나란히 보니 한글이 같아서, 넣지 않고 되돌렸다 (플래시 약 440 KB 만 더 듦, 예약 글꼴 이름 "Neo둥근모" 가 있어 바꾼 판은 다른 이름을 써야 함).
 - **2026-12-06 — 벡터 글꼴 1비트 비교** (05-fonts.md "벡터 글꼴을 1비트로", `docs/images/font-compare.png`): 나눔고딕 · Noto Sans KR 을 12 · 16 · 32px 흑백으로 그려 둥근모 · galmuri11 과 비교. 결론: 16px 이하는 픽셀 글꼴, 벡터는 24px 넘는 제목용으로 미리 비트맵으로 바꿔 넣기. 글꼴 파일은 넣지 않음 (비교만)
 - **2026-12-06 — 무료 고딕 비트맵 비교** (05-fonts.md "무료 고딕 비트맵 후보", `docs/images/font-gothic.png`): GalmuriMono11 · GNU Unifont 18.0.02 · Ark Pixel 12px · 백묵 돋움 / 굴림 16 · 12 를 BDF 그대로 그려 둥근모 · galmuri11 과 비교. Ark Pixel 은 한글 음절이 없고, 백묵은 완성형 2,350 자뿐 (KS X 1001). 한글 전부 있는 고딕은 GalmuriMono11 · Unifont. 글꼴 파일은 넣지 않음 (비교만)
+- **2026-12-06 — 소리 API `snd.*`** (02-runtime.md "소리"): 런타임 `m42_snd.c` — 합성 4 채널 (square · tri · saw · sine · noise, 미끄러짐 `to`, 음표 글 `snd.play("C5 E5 G5:200 - A4")`, 되풀이) + 음성 채널 (WAV 를 호스트 `m42_snd_set_stream` 으로 512 바이트씩 읽어 16 kHz 로, PCM 8 · 16비트 · 스테레오 · 아무 표본율). 호스트가 프레임마다 `m42_snd_mix` 로 꺼낸다 (스레드 없음, 같은 입력 = 같은 소리). 대화창 `opt.page` (쪽마다 부름). Studio: cpal 로 스피커 (`audio.rs`, Run > Sound), CLI `run --wav FILE`, `run` · MCP `sim_run` 에 `-- sound:` 한 줄. RPG 킷: 원본 beep 과 같은 효과음 (`SOUNDS` · `story.sounds` · `sound = false`), 대사 쪽마다 `v/<CRC32>.wav` (원본 `gen_voice.py` 와 같은 규칙, `story.voice`). `tools/port-baram.py --voice` 가 원본 음성 중 지금 대사에 쓰이는 100 개 (약 11 MB) 를 `games/baram/v/` 로. 시험 `sound_tone_play_voice` · `ui_dialog_page_callback` (runtime-sys 21 · app 38), arm-check 경고 0 (`m42_snd.o` 코드 4.2 KB · RAM 2.4 KB). 확인: 주파수 · 쉼표 · 미끄러짐 · 잡음, baram 첫 대사 음성 (3.8 초), 전투 효과음. 힙 최고 약 223 KB (시험 한도 240 KB) — 지켜볼 것
+- **2026-12-06 — RPG 킷 제목 표지 `story.cover`** (10-rpg-kit.md "소리 · 표지"): 원본 제목 화면처럼 위 · 아래 타일 줄, 두 줄 상자 안 제목 · 부제, 주인공 VS 적 (`vs`) 과 이름. `games/baram` = 바람 VS 하드폴트 (사용자 요청). 다음: 터치 · 진동 · 기울기 API (계획 5.4 절에 `touch()` 추가), 기기 연결 · RUN/STOP 은 보류

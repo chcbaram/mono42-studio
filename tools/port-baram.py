@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """「바람의 펌웨어 수련기」(nu40dk-kit 11_game) 를 RPG 킷 데이터로 옮긴다 — 한 번 옮길 때 쓴 변환기.
 
-    python3 tools/port-baram.py ~/hdd/git/nu40dk-kit/firmware/11_game/nu40dk-kit-game/tools/rpg games/baram
+    python3 tools/port-baram.py ~/hdd/git/nu40dk-kit/firmware/11_game/nu40dk-kit-game/tools/rpg games/baram [--voice]
 
-읽는 것: story.py (이야기) · gen_assets.py (16×16 글자 그림)
-만드는 것: games/baram/story.lua · games/baram/art.lua
+읽는 것: story.py (이야기) · gen_assets.py (16×16 글자 그림) · (--voice) out/rpg/v/*.WAV (gen_voice.py 가 만든 대사 음성)
+만드는 것: games/baram/story.lua · games/baram/art.lua · (--voice) games/baram/v/<CRC32>.wav
+옮긴 뒤에는 Lua 파일이 원본이다 (이 스크립트를 다시 돌리면 손으로 고친 것을 덮어쓴다).
+음성 파일 이름 = 대사 쪽 글 (줄을 "\n" 으로 이은 UTF-8) 의 CRC32 — RPG 킷 엔진이 쪽마다 같은 이름을 찾아 튼다.
 옮긴 뒤에는 Lua 파일이 원본이다 (이 스크립트를 다시 돌리면 손으로 고친 것을 덮어쓴다).
 """
 import os
 import sys
 
 src_dir, out_dir = sys.argv[1], sys.argv[2]
+want_voice = '--voice' in sys.argv[3:]
 
 # ── 원본 읽기 ──
 ga = open(os.path.join(src_dir, 'gen_assets.py'), encoding='utf-8').read()
@@ -209,6 +212,7 @@ L.append('-- 형식은 design.md "RPG 킷 사용법". 사람 · 물건 자리는
 L.append('')
 L.append('return {')
 L.append('  title = "바람의 펌웨어 수련기",')
+L.append('  cover = { subtitle = "디버깅으로 버그를 무찌르는 RPG", border = "T", vs = "hardfault" },   -- 제목 화면 (원본 배치)')
 L.append('  tile = 32, scale = 2,          -- 16×16 그림을 2 배, 12×8 칸 방')
 L.append('  font = "default",              -- 원본 게임기 16×16 한글 글꼴 (대화창 · 메뉴도)')
 L.append('  move = "grid",                 -- 칸 이동 (톡 = 한 번, 누르고 있으면 이어 걷기)')
@@ -334,3 +338,23 @@ L.append('  },')
 L.append('}')
 open(os.path.join(out_dir, 'story.lua'), 'w', encoding='utf-8').write('\n'.join(L) + '\n')
 print('wrote', os.path.join(out_dir, 'art.lua'), os.path.join(out_dir, 'story.lua'))
+
+# ── 대사 음성 (선택) ──
+if want_voice:
+    import shutil
+    vin = os.path.join(src_dir, 'out', 'rpg', 'v')
+    vout = os.path.join(out_dir, 'v')
+    os.makedirs(vout, exist_ok=True)
+    # 지금 대사에 쓰이는 것만 (옛 대사로 만든 파일은 뺀다): story.lua 의 글마다 CRC32
+    import re
+    import zlib
+    used = set()
+    for lit in re.findall(r'"((?:[^"\\]|\\.)*)"', '\n'.join(L)):
+        text = lit.replace('\\n', '\n').replace('\\"', '"').replace('\\\\', '\\')
+        used.add('%08X' % (zlib.crc32(text.encode('utf-8')) & 0xFFFFFFFF))
+    n = 0
+    for f in sorted(os.listdir(vin)):
+        if f.lower().endswith('.wav') and len(f) == 12 and f[:8].upper() in used:
+            shutil.copy(os.path.join(vin, f), os.path.join(vout, f[:8].upper() + '.wav'))
+            n += 1
+    print('copied', n, 'voice files to', vout)

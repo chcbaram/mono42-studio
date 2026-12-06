@@ -10,7 +10,7 @@ use crate::shell::{self, Buttons};
 use crate::sim::Sim;
 
 pub const NEW_USAGE: &str = "usage: new DIR [--template NAME] [--title TITLE]";
-pub const RUN_USAGE: &str = "usage: run DIR [--frames N] [--press SPEC] [--png FILE] [--scale N]";
+pub const RUN_USAGE: &str = "usage: run DIR [--frames N] [--press SPEC] [--png FILE] [--scale N] [--wav FILE]";
 
 /// 옵션 이름 → 값. `--flag VALUE` 꼴만.
 fn opts(args: &[String], usage: &str, allowed: &[&str]) -> Result<(String, Vec<(String, String)>), String> {
@@ -81,6 +81,11 @@ pub fn held(press: &[(u32, u32, Buttons)], f: u32) -> Buttons {
 /// `use_save`: 프로젝트의 저장 파일(`save.m42`)에서 이어 한다 (Studio 플레이). 창 없이 시험할 때는 늘 빈 저장 (같은 입력 → 같은 결과).
 pub fn load_project(sim: &mut Sim, p: &Project, override_file: Option<(&str, &str)>, use_save: bool) {
     let mut files = p.lua_files();
+    // 음성 (snd.voice): 폴더 프로젝트는 파일을 그때그때 조금씩 읽고, 메모리 프로젝트는 묶음에 넣어 둔다
+    sim.set_sound_root(p.dir.clone());
+    if p.dir.is_none() {
+        files.extend(p.sound_files());
+    }
     if let Some((path, text)) = override_file {
         if path.ends_with(".lua") {
             files.insert(path.to_string(), text.as_bytes().to_vec());
@@ -111,6 +116,8 @@ pub struct RunReport {
     pub ops_max: u32,
     /// (프레임 번호, 그 프레임이 끝난 뒤의 화면 1비트).
     pub shots: Vec<(u32, Vec<u8>)>,
+    /// 만든 소리 전부 (SND_RATE, 모노 16비트). `run --wav` 가 파일로.
+    pub audio: Vec<i16>,
 }
 
 impl RunReport {
@@ -124,6 +131,23 @@ impl RunReport {
             self.ops_avg,
             self.ops_max
         )
+    }
+
+    /// 소리가 났으면 한 줄: 길이 · 가장 큰 값 (없으면 None).
+    pub fn sound_line(&self) -> Option<String> {
+        let sr = mono42_runtime_sys::SND_RATE as usize;
+        let on = self.audio.iter().filter(|&&s| s != 0).count();
+        if on == 0 {
+            return None;
+        }
+        let peak = self.audio.iter().map(|s| s.saturating_abs()).max().unwrap_or(0);
+        Some(format!(
+            "-- sound: {:.2} s of {:.2} s, peak {} ({:.0}%)",
+            on as f32 / sr as f32,
+            self.audio.len() as f32 / sr as f32,
+            peak,
+            peak as f32 * 100.0 / 32767.0
+        ))
     }
 
     /// 기기 예산 경고 (추정). 기기 실측 전이라 문턱값은 보수적으로 잡은 가정이다 (docs/07-mcp.md).
@@ -163,8 +187,10 @@ pub fn run_project(
     let mut shot_v = Vec::new();
     let mut ran = 0;
     let mut ops_max = sim.vm().instr();
+    let mut audio = Vec::new();
     while ran < frames && sim.error.is_none() {
         sim.frame(held(press, ran));
+        audio.extend(sim.take_audio(usize::MAX));
         ops_max = ops_max.max(sim.vm().instr());
         if shots.contains(&ran) && sim.error.is_none() {
             shot_v.push((ran, sim.vm().framebuffer().to_vec()));
@@ -185,11 +211,12 @@ pub fn run_project(
         ops_avg: sim.ops_stats().map_or(0, |s| s.0),
         ops_max,
         shots: shot_v,
+        audio,
     }
 }
 
 pub fn run_cmd(args: &[String]) -> Result<(String, bool), String> {
-    let (dir, o) = opts(args, RUN_USAGE, &["--frames", "--press", "--png", "--scale"])?;
+    let (dir, o) = opts(args, RUN_USAGE, &["--frames", "--press", "--png", "--scale", "--wav"])?;
     let frames: u32 = get(&o, "--frames").map_or(Ok(120), |s| s.parse()).map_err(|_| "bad --frames")?;
     let scale: usize = get(&o, "--scale").map_or(Ok(2), |s| s.parse()).map_err(|_| "bad --scale")?;
     let press = parse_press(get(&o, "--press").unwrap_or(""))?;
@@ -207,6 +234,14 @@ pub fn run_cmd(args: &[String]) -> Result<(String, bool), String> {
     for n in r.budget_notes() {
         out.push_str(&format!("-- {n}\n"));
     }
+    if let Some(l) = r.sound_line() {
+        out.push_str(&l);
+        out.push('\n');
+    }
+    if let Some(wav) = get(&o, "--wav") {
+        std::fs::write(wav, encode_wav(&r.audio)).map_err(|e| format!("{wav}: {e}"))?;
+        out.push_str(&format!("-- sound file: {wav}\n"));
+    }
     if let (Some(png), Some((_, fb))) = (png, r.shots.last()) {
         std::fs::write(png, encode_png(fb, scale.clamp(1, 8))).map_err(|e| format!("{png}: {e}"))?;
         out.push_str(&format!("-- screen: {png}\n"));
@@ -215,6 +250,31 @@ pub fn run_cmd(args: &[String]) -> Result<(String, bool), String> {
         out.push_str(&format!("-- ERROR\n{e}\n"));
     }
     Ok((out, r.error.is_none()))
+}
+
+/// 소리 → WAV 바이트 (PCM 16비트 모노, SND_RATE).
+pub fn encode_wav(samples: &[i16]) -> Vec<u8> {
+    let rate = mono42_runtime_sys::SND_RATE;
+    let data = samples.len() as u32 * 2;
+    let mut w = Vec::with_capacity(44 + data as usize);
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + data).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    for v in [1u16, 1u16] {
+        w.extend_from_slice(&v.to_le_bytes());
+    }
+    w.extend_from_slice(&rate.to_le_bytes());
+    w.extend_from_slice(&(rate * 2).to_le_bytes());
+    for v in [2u16, 16u16] {
+        w.extend_from_slice(&v.to_le_bytes());
+    }
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&data.to_le_bytes());
+    for s in samples {
+        w.extend_from_slice(&s.to_le_bytes());
+    }
+    w
 }
 
 /// 1비트 화면 → 흑백 PNG 바이트 (정수 배).

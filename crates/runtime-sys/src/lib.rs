@@ -13,6 +13,8 @@ pub const FB_STRIDE: usize = SCREEN_W / 8;
 pub const FB_BYTES: usize = FB_STRIDE * SCREEN_H;
 /// 기본 Lua 힙 한도 (`M42_HEAP_LIMIT_DEFAULT`).
 pub const HEAP_LIMIT_DEFAULT: usize = 256 * 1024;
+/// 소리 표본율 (`M42_SND_RATE`, 모노 16비트).
+pub const SND_RATE: u32 = 16000;
 
 pub mod ffi {
     use std::ffi::{c_char, c_int, c_void};
@@ -21,6 +23,9 @@ pub mod ffi {
     pub type ReadFn = unsafe extern "C" fn(ctx: *mut c_void, path: *const c_char, len: *mut usize) -> *const c_char;
     pub type WriteFn =
         unsafe extern "C" fn(ctx: *mut c_void, path: *const c_char, data: *const c_char, len: usize) -> c_int;
+    /// `m42_stream_fn`: 음성 파일을 조금씩 읽을 때.
+    pub type StreamFn =
+        unsafe extern "C" fn(ctx: *mut c_void, path: *const c_char, offset: u32, buf: *mut c_void, len: u32) -> c_int;
 
     unsafe extern "C" {
         pub fn m42_api_version() -> u32;
@@ -46,6 +51,8 @@ pub mod ffi {
         pub fn m42_vm_set_reader(f: Option<ReadFn>, ctx: *mut c_void);
         pub fn m42_vm_set_writer(f: Option<WriteFn>, ctx: *mut c_void);
         pub fn m42_vm_save_flush();
+        pub fn m42_snd_mix(out: *mut i16, n: c_int);
+        pub fn m42_snd_set_stream(f: Option<StreamFn>, ctx: *mut c_void);
     }
 }
 
@@ -82,6 +89,52 @@ unsafe extern "C" fn read_file(_ctx: *mut c_void, path: *const c_char, len: *mut
         }
         None => std::ptr::null(),
     }
+}
+
+/// 음성 파일 (snd.voice) 을 찾는 프로젝트 폴더. 없으면 FILES 에서만. [`Vm::set_sound_root`].
+static SOUND_ROOT: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+/// 지금 열어 둔 음성 파일 (같은 파일을 조금씩 이어 읽으니 다시 열지 않는다).
+static SOUND_FILE: Mutex<Option<(String, std::fs::File)>> = Mutex::new(None);
+
+/// 런타임 소리가 음성 파일을 조금씩 읽는다: FILES (메모리 프로젝트 · 시험) 에 있으면 거기서, 아니면 프로젝트 폴더에서.
+/// 프로젝트 밖 (`..` · 절대 경로) 은 없는 파일로 본다.
+unsafe extern "C" fn stream_file(_ctx: *mut c_void, path: *const c_char, offset: u32, buf: *mut c_void, len: u32) -> c_int {
+    use std::io::{Read, Seek, SeekFrom};
+    let path = unsafe { CStr::from_ptr(path) }.to_string_lossy().into_owned();
+    let out = unsafe { std::slice::from_raw_parts_mut(buf as *mut u8, len as usize) };
+    if let Some(data) = FILES.lock().unwrap_or_else(|e| e.into_inner()).get(&path) {
+        let start = (offset as usize).min(data.len());
+        let n = (data.len() - start).min(out.len());
+        out[..n].copy_from_slice(&data[start..start + n]);
+        return n as c_int;
+    }
+    if path.is_empty() || path.starts_with('/') || path.split(['/', '\\']).any(|c| c == "..") || path.contains(':') {
+        return -1;
+    }
+    let Some(root) = SOUND_ROOT.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return -1 };
+    let mut open = SOUND_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    if open.as_ref().is_none_or(|(p, _)| *p != path) {
+        match std::fs::File::open(root.join(&path)) {
+            Ok(f) => *open = Some((path, f)),
+            Err(_) => {
+                *open = None;
+                return -1;
+            }
+        }
+    }
+    let Some((_, f)) = open.as_mut() else { return -1 };
+    if f.seek(SeekFrom::Start(offset as u64)).is_err() {
+        return -1;
+    }
+    let mut n = 0;
+    while n < out.len() {
+        match f.read(&mut out[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(_) => return -1,
+        }
+    }
+    n as c_int
 }
 
 /// 게임 저장 파일 이름 (런타임 `M42_SAVE_FILE`). 프로젝트 폴더 · 기기 카트 폴더에 둔다.
@@ -128,6 +181,7 @@ fn register_builtin_fonts() {
         }
         unsafe { ffi::m42_vm_set_reader(Some(read_file), std::ptr::null_mut()) };
         unsafe { ffi::m42_vm_set_writer(Some(write_save), std::ptr::null_mut()) };
+        unsafe { ffi::m42_snd_set_stream(Some(stream_file), std::ptr::null_mut()) };
     });
 }
 
@@ -158,6 +212,17 @@ impl Vm {
     /// require 가 읽을 파일들을 바꾼다 (경로는 `/` 로 나눈 상대 경로, 예: `story.lua`, `data/items.lua`).
     pub fn set_files(&mut self, files: BTreeMap<String, Vec<u8>>) {
         *FILES.lock().unwrap_or_else(|e| e.into_inner()) = files;
+    }
+
+    /// 음성 파일 (`snd.voice`) 을 읽을 프로젝트 폴더 (None = [`Vm::set_files`] 의 파일에서만).
+    pub fn set_sound_root(&mut self, dir: Option<std::path::PathBuf>) {
+        *SOUND_ROOT.lock().unwrap_or_else(|e| e.into_inner()) = dir;
+        *SOUND_FILE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// 소리 `out.len()` 샘플을 만든다 ([`SND_RATE`], 모노 16비트). 게임 프레임마다 약 `SND_RATE / fps`.
+    pub fn audio(&mut self, out: &mut [i16]) {
+        unsafe { ffi::m42_snd_mix(out.as_mut_ptr(), out.len() as c_int) };
     }
 
     /// 다음 [`Vm::load`] 가 읽을 저장 파일 내용 (None = 저장 없음, 새 게임). 쓴 것 표시도 지운다.
@@ -676,6 +741,122 @@ mod tests {
             let e = vm.load(src, "main.lua").unwrap_err();
             assert!(e.contains(want), "{src}: {e}");
         }
+    }
+
+    /// 16비트 모노 PCM WAV.
+    fn wav(rate: u32, samples: &[i16]) -> Vec<u8> {
+        let mut w = Vec::new();
+        let data = samples.len() as u32 * 2;
+        w.extend_from_slice(b"RIFF");
+        w.extend_from_slice(&(36 + data).to_le_bytes());
+        w.extend_from_slice(b"WAVEfmt ");
+        w.extend_from_slice(&16u32.to_le_bytes());
+        w.extend_from_slice(&1u16.to_le_bytes());
+        w.extend_from_slice(&1u16.to_le_bytes());
+        w.extend_from_slice(&rate.to_le_bytes());
+        w.extend_from_slice(&(rate * 2).to_le_bytes());
+        w.extend_from_slice(&2u16.to_le_bytes());
+        w.extend_from_slice(&16u16.to_le_bytes());
+        w.extend_from_slice(b"data");
+        w.extend_from_slice(&data.to_le_bytes());
+        for s in samples {
+            w.extend_from_slice(&s.to_le_bytes());
+        }
+        w
+    }
+
+    /// 부호가 바뀐 횟수 (주파수 확인용).
+    fn crossings(a: &[i16]) -> usize {
+        a.windows(2).filter(|w| (w[0] >= 0) != (w[1] >= 0)).count()
+    }
+
+    #[test]
+    fn sound_tone_play_voice() {
+        let mut vm = Vm::lock();
+        let mut buf = vec![0i16; SND_RATE as usize / 10]; // 0.1 초
+        let lg = |vm: &mut Vm, code: &str| {
+            vm.load(code, "t.lua").unwrap();
+            vm.drain_log()
+        };
+        // 조용할 때는 0
+        lg(&mut vm, "");
+        vm.audio(&mut buf);
+        assert!(buf.iter().all(|&s| s == 0));
+        // 440 Hz 네모파 100 ms: 0.1 초에 약 88 번 부호가 바뀐다, 끝나면 조용
+        assert_eq!(lg(&mut vm, "log(snd.tone(440, 100)) log(snd.busy()) log(snd.rate)"), vec!["1", "true", "16000"]);
+        vm.audio(&mut buf);
+        let c = crossings(&buf);
+        assert!((84..=92).contains(&c), "440 Hz crossings {c}");
+        assert!(buf.iter().any(|&s| s > 2000));
+        vm.audio(&mut buf);
+        assert!(buf.iter().all(|&s| s == 0), "tone ended");
+        vm.load("log(snd.busy())", "t.lua").unwrap();
+        // 채널 고르기: 빈 채널 차례로, ch 지정
+        assert_eq!(
+            lg(&mut vm, "log(snd.tone(100, 500)) log(snd.tone(200, 500)) log(snd.tone(300, 500, {ch = 4}))"),
+            vec!["1", "2", "4"]
+        );
+        // 음표: A4 = 440, A5 = 880 (옥타브는 앞 음표를 따른다), 쉼표
+        lg(&mut vm, "snd.play('A5:100 - A', {len = 100})");
+        vm.audio(&mut buf);
+        let c = crossings(&buf);
+        assert!((170..=182).contains(&c), "A5 crossings {c}");
+        vm.audio(&mut buf);
+        assert!(buf.iter().all(|&s| s == 0), "rest");
+        vm.audio(&mut buf);
+        assert!(crossings(&buf) > 150, "A (octave 5 kept)");
+        // 되풀이 · 멈춤 · 소리 크기
+        lg(&mut vm, "snd.play('C4 E4', {loop = true, len = 20})");
+        for _ in 0..5 {
+            vm.audio(&mut buf);
+        }
+        assert!(buf.iter().any(|&s| s != 0), "loop keeps playing");
+        assert_eq!(lg(&mut vm, "snd.play('C4', {loop = true}) snd.stop() log(snd.busy())"), vec!["false"]);
+        lg(&mut vm, "snd.volume(0) snd.tone(440, 100)");
+        vm.audio(&mut buf);
+        assert!(buf.iter().all(|&s| s == 0), "volume 0");
+        // 잘못 쓰면 알기 쉬운 오류
+        let e = vm.load("snd.play('C4 H9')", "t.lua").unwrap_err();
+        assert!(e.contains("bad note 'H9'"), "{e}");
+        assert!(vm.load("snd.tone(440, 100, {wave = 'organ'})", "t.lua").unwrap_err().contains("wave must be"));
+        assert!(vm.load("snd.stop(9)", "t.lua").unwrap_err().contains("channel must be"));
+
+        // 음성: 8 kHz WAV 를 16 kHz 로 (표본마다 두 번), 끝나면 조용. 없는 파일 · 깨진 파일은 false, 까닭
+        let samples: Vec<i16> = (0..800).map(|i| if i % 2 == 0 { 8000 } else { -8000 }).collect();
+        let mut files = BTreeMap::new();
+        files.insert("v/a.wav".to_string(), wav(8000, &samples));
+        files.insert("bad.wav".to_string(), b"hello".to_vec());
+        vm.set_files(files);
+        assert_eq!(
+            lg(&mut vm, "log(snd.voice('v/a.wav')) log(snd.busy('voice')) log(snd.voice('none.wav')) log(select(2, snd.voice('bad.wav')))"),
+            vec!["true", "true", "false no file", "not a WAV file"]
+        );
+        lg(&mut vm, "snd.voice('v/a.wav')");
+        vm.audio(&mut buf); // 1600 샘플 = 원본 800 표본
+        assert_eq!(&buf[..6], &[8000, 8000, -8000, -8000, 8000, 8000]);
+        vm.audio(&mut buf);
+        assert!(buf.iter().all(|&s| s == 0), "voice ended");
+        vm.load("log(snd.busy('voice'))", "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["false"]);
+        vm.set_files(BTreeMap::new());
+    }
+
+    #[test]
+    fn ui_dialog_page_callback() {
+        let mut vm = Vm::lock();
+        vm.load(
+            "ui.dialog('a', {'one', 'two'}, { page = function(i, t) log('page %d %s', i, t) end })",
+            "t.lua",
+        )
+        .unwrap();
+        assert_eq!(vm.drain_log(), vec!["page 1 one"], "first page at once");
+        vm.frame(0).unwrap();
+        vm.frame(1 << 4).unwrap(); // A
+        assert_eq!(vm.drain_log(), vec!["page 2 two"]);
+        vm.frame(0).unwrap();
+        vm.frame(1 << 4).unwrap(); // 닫기: 더 부르지 않는다
+        assert!(vm.drain_log().is_empty());
+        assert!(vm.load("ui.dialog(nil, 'x', { page = 3 })", "t.lua").is_err());
     }
 
     #[test]
