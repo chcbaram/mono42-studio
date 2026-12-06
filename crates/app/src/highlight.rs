@@ -254,9 +254,57 @@ pub fn lua_job(text: &str, font: FontId, colors: &Colors, wrap_width: f32) -> La
     job
 }
 
+/// 오류 · 기록 줄에서 첫 소스 위치 `이름.lua:줄` → (파일, 줄 번호 1부터).
+/// 런타임 오류(`main.lua:199: attempt …`), 스택 추적(`\tmain.lua:61: in function …`), 다른 파일 문법 오류(`bad.lua:3: …`).
+pub fn lua_location(s: &str) -> Option<(String, usize)> {
+    let b = s.as_bytes();
+    let name_ch = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'/' | b'-');
+    let mut from = 0;
+    while let Some(k) = s[from..].find(".lua:") {
+        let dot = from + k;
+        let mut a = dot;
+        while a > 0 && name_ch(b[a - 1]) {
+            a -= 1;
+        }
+        let digits_at = dot + 5;
+        let mut e = digits_at;
+        while e < b.len() && b[e].is_ascii_digit() {
+            e += 1;
+        }
+        if a < dot && e > digits_at {
+            if let Ok(line) = s[digits_at..e].parse::<usize>() {
+                let name = s[a..digits_at - 1].trim_start_matches("./");
+                if line > 0 && !name.starts_with(".lua") {
+                    return Some((name.to_string(), line));
+                }
+            }
+        }
+        from = dot + 5;
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn locations() {
+        let l = |s| lua_location(s);
+        assert_eq!(l("update(): main.lua:199: attempt to index a nil value"), Some(("main.lua".into(), 199)));
+        assert_eq!(l("\tmain.lua:61: in function 'update'"), Some(("main.lua".into(), 61)));
+        assert_eq!(l("ERROR bad.lua:3: unexpected symbol near '='"), Some(("bad.lua".into(), 3)));
+        assert_eq!(l("lib/util.lua:12: x"), Some(("lib/util.lua".into(), 12)));
+        assert_eq!(l("[string \"./story.lua\"]:7: x"), None); // 그런 꼴은 런타임이 안 만든다
+        assert_eq!(l("./story.lua:7: x"), Some(("story.lua".into(), 7)));
+        assert_eq!(l("[C]: in function 'require'"), None);
+        assert_eq!(l("── load main.lua ──"), None);
+        assert_eq!(l("main.lua: no line"), None);
+        assert_eq!(l(".lua:3"), None);
+        assert_eq!(l("main.lua:0: x"), None);
+        // 앞의 것이 위치가 아니면 다음 것
+        assert_eq!(l("see a.lua:x then b.lua:5:"), Some(("b.lua".into(), 5)));
+    }
 
     /// 색이 있는 조각만 (Normal 은 뺀다).
     fn colored(s: &str) -> Vec<(&str, Kind)> {

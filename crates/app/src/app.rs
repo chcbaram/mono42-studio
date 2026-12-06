@@ -64,6 +64,8 @@ pub struct App {
     project: Project,
     /// 편집기에 연 파일 (프로젝트 안 상대 경로) · 내용 · 마지막으로 저장(또는 읽은) 내용.
     open_file: String,
+    /// 편집기에서 보여 줄 줄 (0부터, 다음 그리기 때 그 줄로 스크롤하고 지운다).
+    goto_line: Option<usize>,
     editor: String,
     saved: String,
     watch: project::Snapshot,
@@ -124,6 +126,7 @@ impl App {
             show_console: true,
             project,
             open_file: String::new(),
+            goto_line: None,
             editor: String::new(),
             saved: String::new(),
             watch: project::Snapshot::new(),
@@ -215,6 +218,47 @@ impl App {
     }
 
     /// 다른 파일을 편집기로 (고친 것이 있으면 먼저 저장).
+    /// 오류 위치로: 그 파일을 편집기에 열고 (지금 파일은 저장) 커서를 그 줄 앞에, 그 줄이 보이게.
+    fn goto_source(&mut self, ctx: &egui::Context, file: &str, line: usize) {
+        if self.project.read_string(file).is_none() {
+            self.sim.note(format!("{file} 을 프로젝트에서 찾지 못함"), true);
+            return;
+        }
+        self.open_in_editor(file);
+        let line0 = line.saturating_sub(1);
+        // 그 줄 첫 글자의 글자 번호 (줄이 모자라면 끝)
+        let idx = self
+            .editor
+            .split_inclusive('\n')
+            .take(line0)
+            .map(|l| l.chars().count())
+            .sum::<usize>()
+            .min(self.editor.chars().count());
+        let mut st = egui::TextEdit::load_state(ctx, editor_id()).unwrap_or_default();
+        let c = egui::text::CCursor::new(idx);
+        st.cursor.set_char_range(Some(egui::text::CCursorRange::one(c)));
+        st.store(ctx, editor_id());
+        ctx.memory_mut(|m| m.request_focus(editor_id()));
+        self.goto_line = Some(line0);
+    }
+
+    /// 기록 한 줄: 소스 위치(`main.lua:12`)가 있으면 누를 수 있게 (밑줄 · 손 모양). 누르면 그 위치.
+    fn log_line(ui: &mut egui::Ui, text: &str, tone: Tone) -> Option<(String, usize)> {
+        let Some(loc) = crate::highlight::lua_location(text) else {
+            ui.label(theme::text(ui, text, tone));
+            return None;
+        };
+        let r = ui
+            .add(egui::Label::new(theme::text(ui, text, tone)).sense(egui::Sense::click()))
+            .on_hover_text(format!("{} {}줄로 가기", loc.0, loc.1));
+        if r.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            let y = r.rect.bottom() - 1.0;
+            ui.painter().hline(r.rect.x_range(), y, egui::Stroke::new(1.0, ui.visuals().text_color()));
+        }
+        r.clicked().then_some(loc)
+    }
+
     fn open_in_editor(&mut self, rel: &str) {
         if rel == self.open_file {
             return;
@@ -1054,10 +1098,13 @@ impl App {
                 }
             });
         }
-        if let Some(e) = &self.sim.error {
-            // 첫 줄만 (전체는 콘솔에)
+        if let Some(e) = self.sim.error.clone() {
+            // 첫 줄만 (전체는 콘솔에). 누르면 그 줄로
             ui.add_space(4.0);
-            theme::inset(ui, |ui| ui.label(theme::text(ui, e.lines().next().unwrap_or_default(), Tone::Err)));
+            let go = theme::inset(ui, |ui| Self::log_line(ui, e.lines().next().unwrap_or_default(), Tone::Err));
+            if let Some((f, n)) = go {
+                self.goto_source(ui.ctx(), &f, n);
+            }
         }
         ui.add_space(8.0);
         theme::section(ui, "Stats");
@@ -1113,14 +1160,24 @@ impl App {
                 if self.bottom_term {
                     self.term_body(ui);
                 } else {
+                    let mut go = None;
                     egui::ScrollArea::both().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
                         theme::inset(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
                             for l in &self.sim.log {
                                 let t = if l.err { Tone::Err } else { Tone::Normal };
-                                ui.label(theme::text(ui, &l.text, t));
+                                // 스택 추적은 줄마다 따로 (줄마다 다른 위치로 간다)
+                                for line in l.text.lines() {
+                                    if let Some(loc) = Self::log_line(ui, line, t) {
+                                        go = Some(loc);
+                                    }
+                                }
                             }
                         });
                     });
+                    if let Some((f, n)) = go {
+                        self.goto_source(ui.ctx(), &f, n);
+                    }
                 }
             });
         }
@@ -1145,6 +1202,15 @@ impl App {
             ui.fonts_mut(|f| f.layout_job(job))
         };
         let palette = self.palette;
+        // 지금 오류가 이 파일의 줄이면 표시 (0부터)
+        let err_line = self
+            .sim
+            .error
+            .as_deref()
+            .and_then(crate::highlight::lua_location)
+            .filter(|(f, _)| *f == self.open_file)
+            .map(|(_, n)| n - 1);
+        let mut goto = self.goto_line.take();
         egui::ScrollArea::both().show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
@@ -1178,8 +1244,27 @@ impl App {
                 for row in &out.galley.rows {
                     if start {
                         let y = out.galley_pos.y + row.pos.y;
+                        let band = egui::Rect::from_min_max(
+                            egui::pos2(gutter.left(), y),
+                            egui::pos2(edit.right(), y + row.rect().height()),
+                        );
+                        if goto == Some(line) {
+                            ui.scroll_to_rect(band, Some(egui::Align::Center));
+                            goto = None;
+                        }
                         if y + row.rect().height() >= clip.top() && y <= clip.bottom() {
-                            let col = if cur_line == Some(line) { palette.fg } else { palette.dim };
+                            let is_err = err_line == Some(line);
+                            if is_err {
+                                // 글자 위에 옅은 빨강 (편집기 바탕이 나중에 그려져서 밑에 깔 수 없다)
+                                p.rect_filled(band, 0.0, palette.error.gamma_multiply(0.18));
+                            }
+                            let col = if is_err {
+                                palette.error
+                            } else if cur_line == Some(line) {
+                                palette.fg
+                            } else {
+                                palette.dim
+                            };
                             p.text(
                                 egui::pos2(gutter.right() - 8.0, y),
                                 egui::Align2::RIGHT_TOP,
