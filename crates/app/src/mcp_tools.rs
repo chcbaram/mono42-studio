@@ -120,7 +120,7 @@ impl Handler for Tools {
             },
             ToolDef {
                 name: "template_list",
-                description: "새 프로젝트에 쓸 수 있는 틀(템플릿) 목록: 내장(collect 모으기 · blank 빈 틀)과 사용자가 저장한 틀.",
+                description: "새 프로젝트에 쓸 수 있는 틀(템플릿) 목록: 내장(collect 모으기 · rpg RPG 킷 · blank 빈 틀)과 사용자가 저장한 틀.",
                 input_schema: json!({ "type": "object", "properties": {} }),
             },
             ToolDef {

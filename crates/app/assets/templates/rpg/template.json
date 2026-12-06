@@ -1,0 +1,5 @@
+{
+  "name": "rpg",
+  "title": "RPG 킷",
+  "description": "칸 이동 · 방 · 대화 · 문답 · 아이템 · 기술 · 차례 전투 · 자동 저장이 든 RPG 엔진(rpg.lua)과 방 3개짜리 예시 모험. 이야기는 story.lua, 그림은 art.lua 만 고치면 된다."
+}

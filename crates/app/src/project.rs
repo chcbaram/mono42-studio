@@ -89,6 +89,7 @@ type Builtin = (&'static str, &'static [(&'static str, &'static [u8])]);
 
 const BUILTIN: &[Builtin] = &[
     builtin!("collect", ["cart.json", "main.lua", "story.lua", "design.md"]),
+    builtin!("rpg", ["cart.json", "main.lua", "rpg.lua", "story.lua", "art.lua", "design.md"]),
     builtin!("blank", ["cart.json", "main.lua", "design.md"]),
 ];
 

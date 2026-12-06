@@ -198,6 +198,51 @@ mod tests {
         assert_eq!(sim.vm().pixel(399, 299), 1);
     }
 
+    /// RPG 킷 틀: 제목 → 새 게임 (소개 대사) → 걷기 → 자동 저장 → 다시 불러 이어하기.
+    #[test]
+    fn rpg_kit_new_game_and_continue() {
+        let t = crate::project::builtin_templates().into_iter().find(|t| t.info.name == "rpg").unwrap();
+        let p = crate::project::Project::scratch(&t);
+        let mut sim = Sim::new();
+        crate::cli::load_project(&mut sim, &p, None, false);
+        let a = Buttons(1 << crate::shell::Btn::A as u8);
+        let right = Buttons(1 << crate::shell::Btn::Right as u8);
+        let tap = |sim: &mut Sim, b: Buttons| {
+            sim.frame(b);
+            for _ in 0..5 {
+                sim.frame(Buttons::default());
+            }
+        };
+        // 대화창 위 테두리 (400×300 아래, 글 3줄 상자) 가 그려져 있나
+        let dialog = |sim: &Sim| (8..392).all(|x| sim.vm().pixel(x, 228) == 1);
+        sim.frame(Buttons::default());
+        assert_eq!(sim.vm().pixel(399, 0), 0, "title screen is blank at the top");
+        tap(&mut sim, a); // 제목 → 새 게임, 소개 대사
+        assert!(dialog(&sim), "intro dialog");
+        for _ in 0..3 {
+            tap(&mut sim, a); // 소개 대사 3쪽
+        }
+        assert!(!dialog(&sim));
+        for _ in 0..40 {
+            sim.frame(right);
+        }
+        assert!(sim.error.is_none(), "{:?}", sim.error);
+        assert_eq!(sim.vm().pixel(399, 0), 1, "field: black status bar");
+        let save = sim.flush_save().expect("auto save after the intro");
+        let text = String::from_utf8_lossy(&save).into_owned();
+        assert!(text.contains("room = \"village\""), "{text}");
+
+        // 저장을 넣고 다시 불러온다 → 제목에서 A → 이어하기 (첫 칸) A → 필드
+        let files = p.lua_files();
+        let src = String::from_utf8(files["main.lua"].clone()).unwrap();
+        sim.load_files(files, Some(save), &src, "main.lua");
+        tap(&mut sim, a);
+        tap(&mut sim, a);
+        assert!(sim.error.is_none(), "{:?}", sim.error);
+        assert_eq!(sim.vm().pixel(399, 0), 1, "continued into the field");
+        assert!(!dialog(&sim), "continue skips the intro");
+    }
+
     #[test]
     fn error_is_kept_and_stops() {
         let mut sim = Sim::new();

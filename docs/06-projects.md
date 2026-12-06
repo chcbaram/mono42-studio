@@ -37,13 +37,14 @@ robo-star/
 | 틀 | 파일 | 내용 |
 |---|---|---|
 | `collect` 모으기 (내장) | `main.lua` 규칙 · `story.lua` 내용 | 주인공을 움직여 물건을 목표 개수만큼 모은다. 시작 · 엔딩 대화 (`ui.run` + `ui.dialog`, "이름: 대사" 면 이름 꼬리표), 말풍선, 중간 알림, 완료 횟수 저장 |
+| `rpg` RPG 킷 (내장) | `rpg.lua` 엔진 · `story.lua` 이야기 · `art.lua` 그림 | 칸 이동 · 방 · 대화 · 문답 · 아이템 · 기술 · 차례 전투 · 자동 저장 / 이어하기. 방 3개 예시 모험 ([10-rpg-kit.md](10-rpg-kit.md)) |
 | `blank` 빈 틀 (내장) | `main.lua` | init · update · draw 만 |
 | **내 틀** | 저장한 그대로 | File > **Save as template…** 로 지금 프로젝트를 틀로 |
 
 - `story.lua` (모으기 틀): 제목, 주인공(이름 · 그림 · 속도 · 말), 모을 물건(이름 · 그림), 목표 개수, 시작 · 중간 · 엔딩 대사, 안내 줄. **캐릭터 · 스토리만 바꿀 때는 이 파일만.**
 - 내 틀은 앱 데이터 폴더에 둔다: macOS `~/Library/Application Support/mono42-studio/templates/<이름>/` (`template.json` + 파일들). `CLAUDE.md` 는 빼고 저장하고 새로 만들 때 다시 쓴다.
 - 새로 만들 때 바꾸는 것: 글자 파일 안의 `{{TITLE}}` · `{{ID}}`, `cart.json` 의 `id` · `title` · `template`.
-- 이어서 만들 것: **RPG 틀** (11_game 「바람의 펌웨어 수련기」 흐름: 방 · 대화 · 문답 · 전투, 데이터는 `story.py` 형식에서) — 00-handoff 9절 4번 뒤.
+- `story.lua` (RPG 킷): 주인공 · 기술 · 아이템 · 적 · 방 · 사람 / 물건 · 대사 스크립트. 칸 설명과 `g.*` 표는 틀의 `design.md`, 개요는 [10-rpg-kit.md](10-rpg-kit.md).
 
 ## Studio 에서
 
@@ -84,7 +85,7 @@ robo-star/
 ## 창 없이: `new` · `run`
 
 ```sh
-mono42-studio new DIR [--template collect|blank|<내 틀>] [--title "별 줍는 로봇"]
+mono42-studio new DIR [--template collect|rpg|blank|<내 틀>] [--title "별 줍는 로봇"]
 mono42-studio run DIR [--frames 120] [--press "0-40:right,60:a"] [--png shot.png] [--scale 2]
 ```
 
@@ -118,7 +119,7 @@ API 표는 시험(`claude_md_lists_every_api_function`)이 런타임 API 목록�
 |---|---|
 | `crates/app/src/project.rs` | `Cart` · `Template` · `Project` (열기 · 만들기 · 파일 · 감시 상태 · 틀 저장), `CLAUDE.md` 만들기 |
 | `crates/app/src/cli.rs` | `new` · `run`, `--press` 읽기, PNG 쓰기, `load_project` (앱과 같이 씀) |
-| `crates/app/assets/templates/` | 내장 틀 (`collect` · `blank`) |
+| `crates/app/assets/templates/` | 내장 틀 (`collect` · `rpg` · `blank`) |
 | `crates/app/assets/project/CLAUDE.md` | `CLAUDE.md` 원본 |
 | `runtime/src/m42_lua.c` | `require` · `m42_vm_set_reader` |
 
