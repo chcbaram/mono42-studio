@@ -1130,13 +1130,28 @@ impl App {
             format!("Editor — {}", self.open_file)
         };
         theme::section(ui, &title);
+        // .lua 는 문법 색 (highlight.rs), 그 밖의 파일(md · json)은 그대로
+        let lua = self.open_file.ends_with(".lua");
+        let colors = crate::highlight::Colors::new(self.palette.dark, self.palette.fg);
+        let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
+            let font = egui::TextStyle::Monospace.resolve(ui.style());
+            let job = if lua {
+                crate::highlight::lua_job(buf.as_str(), font, &colors, wrap_width)
+            } else {
+                let mut j = egui::text::LayoutJob::simple(buf.as_str().to_owned(), font, colors.normal, wrap_width);
+                j.wrap.max_width = wrap_width;
+                j
+            };
+            ui.fonts_mut(|f| f.layout_job(job))
+        };
         egui::ScrollArea::both().show(ui, |ui| {
             ui.add(
                 egui::TextEdit::multiline(&mut self.editor)
                     .id(editor_id())
                     .code_editor()
                     .desired_width(f32::INFINITY)
-                    .desired_rows(30),
+                    .desired_rows(30)
+                    .layouter(&mut layouter),
             );
         });
     }
