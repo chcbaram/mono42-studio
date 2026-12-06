@@ -72,7 +72,34 @@ MCP 가 없으면 같은 일을 명령으로 (그림은 PNG 파일을 열어 본
 | `save.set(k, v)` | 게임 저장 (기기를 꺼도 남는다). `k` = 글 (1 ~ 64 바이트), `v` = 불 · 수 · 글 · 표(글 · 정수 열쇠, 안에 같은 값들), `nil` 이면 지움. 그 자리에서 값을 복사해 둔다 (나중에 표를 고쳐도 저장은 그대로 → 바뀌면 다시 `set`). 함수 · 무한 · NaN · 자기를 담은 표는 오류 |
 | `save.get(k, [기본값])` → 값 | 저장한 값 (부를 때마다 새 표). 없으면 기본값 (없으면 `nil`) |
 | `save.keys()` / `save.clear()` | 저장된 열쇠 목록 (정렬) / 모두 지움 |
+| `map.new(rows, legend, [opt])` → 맵 | 타일 맵. `rows` = 같은 길이 글 목록, **글자 하나 = 칸 하나** (ASCII 만). `legend` = 글자 → `{ spr = "이름", fill = 색, solid = true, flip =, scale = }` (`.` 과 빈칸은 범례 없으면 빈 칸). `opt = { tile = 16, solid_edges = true }` (칸 크기 px, 맵 밖을 막힌 칸으로 볼지 — 방 출구가 있으면 `false`) |
+| `m:draw([x, y])` | 칸 (0,0) 을 화면 (x, y) 에. 보이는 칸만 그린다 (스크롤은 x, y 를 음수로) |
+| `m:get(cx, cy)` / `m:set(cx, cy, ch)` | 칸 글자 읽기 (밖이면 `nil`) / 바꾸기 (문 열기 등, 범례에 있는 글자만). **칸 좌표는 0부터** |
+| `m:solid(cx, cy)` / `m:hit(px, py, w, h)` | 막힌 칸인가 / 맵 안 픽셀 상자(맵 왼쪽 위 = 0,0)가 막힌 칸에 닿나 — 움직이기 전에 새 자리로 검사 |
+| `m:cell(px, py)` → cx, cy | 픽셀 → 칸 (`px // tile`) |
+| `m:find(ch)` → cx, cy / `m:all(ch)` → `{ {x=, y=}, … }` | 그 글자가 있는 첫 칸 (없으면 `nil`) / 모든 칸 — 맵 글자로 NPC · 물건 자리를 적어 두고 찾는다 |
+| `m.w` · `m.h` · `m.tile` | 칸 수 · 칸 크기 |
+| `ui.dialog(who, pages, [done 또는 opt])` | 화면 아래 대화창 (글 3줄, `who` 는 이름 꼬리표, `nil` 이면 안내). `pages` = 글 또는 글 목록, A 로 다음 쪽 · 닫기. `opt = { portrait = "스프라이트", done = 함수 }` |
+| `ui.menu(items, [done 또는 opt])` → 번호, 글 | 가운데 메뉴. 위 · 아래 고르기, A 정하기, B 그만 (`nil`). `opt = { index =, cancel = false, x =, y =, done = }` |
+| `ui.ask(who, text, items, [done 또는 opt])` → 번호, 글 | 대화창에 물음 + 위 오른쪽에 고르기 |
+| `ui.run(function() … end)` | 대화 · 메뉴를 **차례대로** (코루틴). 안에서는 `ui.dialog` 가 닫힐 때까지 기다리고 `ui.menu` · `ui.ask` 가 고른 번호를 돌려준다. 이벤트 · 컷신에 |
+| `ui.wait(n)` / `ui.busy()` / `ui.close()` | `ui.run` 안에서 n 프레임 쉬기 / 무엇이 열려 있나 / 모두 닫기 |
 | `require(name)` → 값 | 프로젝트 안 다른 Lua 파일 (`"story"` → `story.lua`, `"data.items"` → `data/items.lua`). 한 번만 실행되고 돌려준 값을 기억 |
+
+**대화창 · 메뉴가 열려 있거나 `ui.run` 이 도는 동안은 런타임이 입력을 맡고 `update()` 를 부르지 않는다** (`draw()` 는 부르고 그 위에 대화창을 그린다). 그래서 대화를 닫은 A 가 게임에 다시 들어가지 않는다. 대화창을 직접 그리지 말고 `ui.*` 를 쓴다.
+
+```lua
+-- NPC 앞에서 A: 차례대로 말하고 묻는다
+if btnp("a") and near_npc then
+  ui.run(function()
+    ui.dialog("선배", {"바람, 수련을 떠난다고?", "그럼 하나만 묻자."})
+    if ui.ask("선배", "printf 는 쓸 줄 알지?", {"물론", "아니요"}) == 1 then
+      ui.dialog(nil, "(커피 두 잔을 얻었다)")
+      save.set("coffee", 2)
+    end
+  end)
+end
+```
 
 표준 라이브러리: `string` · `table` · `math` · `utf8` · `coroutine` · base. **없음**: `io` · `os` · `package` · `debug` · `dofile` · `loadfile` (파일 · OS 에 닿지 않는다).
 
@@ -84,6 +111,7 @@ MCP 가 없으면 같은 일을 명령으로 (그림은 PNG 파일을 열어 본
 | 프레임당 Lua 명령 | 2천만 | "frame too long" 오류로 멈춤 (무한 반복) |
 | 스프라이트 | 128개, 그림 공간 32 KB | `no room` 오류 |
 | 저장 | 16 KB (파일 크기) | `save is full` 오류 |
+| 맵 | 255 × 255 칸, 맵 하나 = 칸 수 바이트 + 약 1 KB (Lua 메모리) | `map.new` 오류 |
 
 저장은 바뀐 뒤 프레임 끝에 파일로 쓰되 1초(30 프레임)에 한 번까지만이다 (기기 SD 카드를 아낀다). 그래도 `save.set` 은 점수 · 단계 · 설정이 바뀔 때만 부른다 (프레임마다 부르지 않는다).
 `run` 명령 · MCP 시험은 늘 **빈 저장**에서 시작하고 파일을 쓰지 않는다 (같은 입력이면 같은 결과). 이어 하기를 시험하려면 한 번 돌리는 동안 `save.set` 다음 `save.get` 으로.

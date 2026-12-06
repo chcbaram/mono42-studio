@@ -1,4 +1,4 @@
--- main.lua — "모으기" 틀의 규칙: 이동 · 줍기 · 대화창 · 알림 · 엔딩.
+-- main.lua — "모으기" 틀의 규칙: 이동 · 줍기 · 대화 · 알림 · 엔딩.
 -- 캐릭터 · 대사 · 목표 개수는 story.lua 에 있다 (이 파일을 고치지 않고 이야기를 바꿀 수 있다).
 local S = require("story")
 
@@ -14,14 +14,17 @@ end
 local HW, HH = size(S.hero.sprite, S.hero.scale)
 local IW, IH = size(S.item.sprite, S.item.scale or 1)
 
--- ── 대화창: lines 를 한 장씩, A 로 넘긴다. 다 보면 after 상태로 ──
+-- ── 대화: story 의 "이름: 대사" 줄을 런타임 대화창(ui.dialog)으로 한 장씩, A 로 넘긴다. 다 보면 after 상태로 ──
+-- ui.run 안에서는 대화창이 닫힐 때까지 기다렸다가 다음 줄로 간다. 그동안 update() 는 쉰다.
 local function say(lines, after)
-  if lines and #lines > 0 then
-    dialog = { lines = lines, i = 1, after = after }
-    state = "dialog"
-  else
+  state = "talk"
+  ui.run(function()
+    for _, line in ipairs(lines or {}) do
+      local who, words = line:match("^(.-):%s*(.*)$")
+      ui.dialog(who, words or line)
+    end
     state = after
-  end
+  end)
 end
 
 local function new_item()
@@ -41,15 +44,6 @@ end
 
 function update()
   if toast_t > 0 then toast_t = toast_t - 1 end
-  if state == "dialog" then
-    if btnp("a") then
-      dialog.i = dialog.i + 1
-      if dialog.i > #dialog.lines then
-        state, dialog = dialog.after, nil
-      end
-    end
-    return
-  end
   if state == "end" then
     if btnp("start") or btnp("a") then init() end
     return
@@ -93,24 +87,6 @@ local function bubble(msg)
   text(bx, by, msg, opt)
 end
 
-local function dialog_box(line)
-  local bx, by, bw, bh = 8, 204, 384, 72
-  rect(bx, by, bw, bh, 0, true)
-  rect(bx, by, bw, bh, 1)
-  rect(bx + 2, by + 2, bw - 4, bh - 4, 1)
-  local name, words = line:match("^(.-):%s*(.*)$")
-  local ty = by + 8
-  if name then
-    text(bx + 10, ty, name, { font = FONT, scale = 1 })
-    text(bx + 11, ty, name, { font = FONT })                -- 한 px 겹쳐 굵게
-    ty = ty + font_height() + 2
-  else
-    words = line
-  end
-  text(bx + 10, ty, words, { font = FONT, wrap = bw - 20 })
-  if frame() // 15 % 2 == 0 then text(bx + bw - 18, by + bh - 16, "▼", { font = "galmuri9" }) end
-end
-
 function draw()
   cls(0)
   rect(0, TOP - 2, 400, BOTTOM - TOP + 2, gray(2), true)   -- 옅은 회색 바탕
@@ -130,7 +106,6 @@ function draw()
     local w = text_width(toast, { font = FONT, scale = 2 })
     text(200 - w // 2, 110, toast, { font = FONT, scale = 2, outline = 0 })
   end
-  if state == "dialog" then dialog_box(dialog.lines[dialog.i]) end
   if state == "end" then
     local msg = save.get("clears", 0) .. "번째 완료 — A: 다시"
     local w = text_width(msg, { font = FONT, scale = 2 })

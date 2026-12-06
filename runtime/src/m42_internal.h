@@ -1,0 +1,29 @@
+/*
+ * m42_lua.c 가 부르는 Lua 확장 모듈들 (save · map · ui) — 런타임 안에서만 쓰는 헤더.
+ */
+#ifndef M42_INTERNAL_H_
+#define M42_INTERNAL_H_
+
+#include "m42.h"
+
+#include "lua.h"
+
+/* ── 게임 저장 (m42_save.c) ── */
+/* 새 VM 에 `save` 표를 만들고 저장 파일(M42_SAVE_FILE)을 읽는다. 파일이 깨졌으면 기록에 알리고 빈 저장으로. */
+void m42_save_open(lua_State *l, m42_read_fn reader, void *ctx);
+/* 바뀐 것이 있으면 파일로 쓴다. force = 0 이면 M42_SAVE_EVERY 프레임에 한 번까지만. 오류는 기록에 남긴다. */
+void m42_save_flush(lua_State *l, int force, uint32_t frame);
+
+/* ── 타일 맵 (m42_map.c) ── `map` 표 */
+void m42_map_open(lua_State *l);
+
+/* ── 대화창 · 메뉴 (m42_ui.c) ── `ui` 표 */
+void m42_ui_open(lua_State *l);
+/* 프레임 처음에 (update 앞). 0 = 열린 것 없음 → 게임 update() 를 부른다,
+ * 1 = 대화창 · 메뉴 · ui.run 이 이번 프레임을 맡았다 → update() 를 건너뛴다,
+ * -1 = 오류 (메시지가 스택 맨 위). */
+int  m42_ui_frame(lua_State *l);
+/* draw() 뒤에 대화창 · 메뉴를 그 위에 그린다. */
+void m42_ui_draw(lua_State *l);
+
+#endif /* M42_INTERNAL_H_ */

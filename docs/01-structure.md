@@ -37,7 +37,7 @@ mono42-studio/
 │  └─ proto/               USB CDC 프로토콜 (no_std, 지금은 화면 크기 · CRC32 만)
 ├─ runtime/                게임 런타임 C 소스 한 벌 — 펌웨어와 시뮬레이터가 같이 쓴다 (02 문서)
 │  ├─ include/m42.h        공개 헤더
-│  ├─ src/                 엔진 (그리기 · 글자 · 스프라이트 · 버튼 · 기록 · Lua 바인딩)
+│  ├─ src/                 엔진 (그리기 · 글자 · 스프라이트 · 버튼 · 기록 · 맵 · 대화창 · 저장 · Lua 바인딩)
 │  ├─ fonts/               내장 글꼴 .m42f (Galmuri 9 · 11, OFL) — tools/gen-fonts.sh 로 만듦
 │  └─ lua/                 Lua 5.4.9 원본 (쓰지 않는 파일만 뺌, VERSION.md)
 ├─ tools/
@@ -66,7 +66,7 @@ mono42-proto  아직 app 이 쓰지 않음 (USB 단계에서 연결)
 | 할 일 | 명령 |
 |---|---|
 | 앱 실행 | `cargo run` (빠르게: `cargo run --release`) |
-| 전체 시험 | `cargo test` — runtime-sys 16개 (그리기 · 한글 · 스프라이트 · 버튼 · 오류 · 무한 반복 · 힙 한도 · 난수 · 회색 · 글꼴 · require · 저장), assets 4개 (BDF · .m42f · 글자 범위), app 36개 (… · MCP 도구 · 찾기 · 문법 색 · 터미널), mcp 3개 (프로토콜 · base64), proto 2개 |
+| 전체 시험 | `cargo test` — runtime-sys 18개 (그리기 · 한글 · 스프라이트 · 버튼 · 오류 · 무한 반복 · 힙 한도 · 난수 · 회색 · 글꼴 · require · 저장 · 맵 · 대화창), assets 4개 (BDF · .m42f · 글자 범위), app 36개 (… · MCP 도구 · 찾기 · 문법 색 · 터미널), mcp 3개 (프로토콜 · base64), proto 2개 |
 | 정적 검사 | `cargo clippy --all-targets` (경고 0 유지) |
 | 서식 | `cargo fmt` |
 | 기기용 컴파일 확인 | `tools/arm-check.sh` — arm-none-eabi-gcc, Cortex-M33, 펌웨어와 같은 `-Wall`. 링크는 안 함 |

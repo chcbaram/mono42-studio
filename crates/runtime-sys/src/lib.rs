@@ -581,4 +581,148 @@ mod tests {
         }
         vm.set_save(None);
     }
+
+    const A: u8 = 1 << 4;
+    const B: u8 = 1 << 5;
+    const DOWN: u8 = 1 << 1;
+
+    #[test]
+    fn map_draw_and_collide() {
+        let mut vm = Vm::lock();
+        vm.set_save(None);
+        vm.load(
+            r#####"
+            sprite("wall", {"####", "####", "####", "####"})
+            room = map.new({
+              "WWWWW",
+              "W..~W",
+              "W.o.W",
+              "WWWWW",
+            }, { W = { spr = "wall", solid = true }, ["~"] = { fill = 1 }, o = {} }, { tile = 4 })
+            log("%s %d %d %d", tostring(room), room.w, room.h, room.tile)
+            log("%s %s %s %s", room:get(0, 0), room:get(3, 1), tostring(room:get(9, 9)), tostring(room:solid(9, 9)))
+            log("%s %s %s", tostring(room:solid(0, 0)), tostring(room:solid(1, 1)), tostring(room:solid(3, 1)))
+            -- 픽셀 상자: (4,4) 4x4 는 빈 칸, (3,4) 은 벽에 걸침
+            log("%s %s", tostring(room:hit(4, 4, 4, 4)), tostring(room:hit(3, 4, 4, 4)))
+            log("%d %d", room:cell(9, 13))
+            local fx, fy = room:find("o")
+            log("%d %d %d %s", fx, fy, #room:all("W"), tostring(room:find("Z")))
+            room:set(1, 1, "W")
+            log(tostring(room:solid(1, 1)))
+            open = map.new({ "..", ".." }, {}, { solid_edges = false })
+            log(tostring(open:solid(-1, 0)))
+            function draw() cls(0) room:draw(100, 50) end
+            "#####,
+            "main.lua",
+        )
+        .unwrap();
+        assert_eq!(
+            vm.drain_log(),
+            vec![
+                "map 5x4 (tile 4) 5 4 4",
+                "W ~ nil true",
+                "true false false",
+                "false true",
+                "2 3",
+                "2 2 14 nil",
+                "true",
+                "false",
+            ]
+        );
+        vm.frame(0).unwrap();
+        assert_eq!(vm.pixel(100, 50), 1, "wall sprite");
+        assert_eq!(vm.pixel(112, 54), 1, "~ fill");
+        assert_eq!(vm.pixel(108, 58), 0, "o is empty");
+        assert_eq!(vm.pixel(104, 54), 1, "set to W");
+        for (src, want) in [
+            ("map.new({'ab', 'a'}, {a = {}, b = {}})", "row 2 must be a string of 2"),
+            ("map.new({'aX'}, {a = {}})", "no legend for 'X'"),
+            ("map.new({'a'}, {a = {spr = 'none'}})", "no sprite 'none'"),
+            ("map.new({'가'}, {})", "only ASCII"),
+            ("map.new({'a'}, {ab = {}})", "one ASCII character"),
+            ("map.new({'a'}, {a = {}}):set(5, 0, 'a')", "outside"),
+        ] {
+            let e = vm.load(src, "main.lua").unwrap_err();
+            assert!(e.contains(want), "{src}: {e}");
+        }
+    }
+
+    #[test]
+    fn ui_dialog_menu_run() {
+        let mut vm = Vm::lock();
+        vm.set_save(None);
+        // 띄우기 · 닫을 때 함수 · 그동안 update 쉼
+        vm.load(
+            r#"
+            n = 0
+            function update() n = n + 1 end
+            ui.dialog("기어", {"첫 쪽", "둘째 쪽"}, function() log("done %d", n) end)
+            "#,
+            "main.lua",
+        )
+        .unwrap();
+        vm.frame(0).unwrap();
+        vm.frame(A).unwrap(); // 둘째 쪽
+        vm.frame(0).unwrap();
+        vm.frame(A).unwrap(); // 닫힘 → done (update 는 아직 0번)
+        vm.frame(A).unwrap(); // 이제 update
+        assert_eq!(vm.drain_log(), vec!["done 0"]);
+
+        // 대화창이 화면 아래에 그려진다 (테두리), 열려 있지 않으면 없다
+        vm.load("ui.dialog(nil, 'hi') function draw() cls(0) end", "main.lua").unwrap();
+        vm.frame(0).unwrap();
+        assert_eq!(vm.pixel(8, 299 - 8), 1, "dialog border");
+        vm.frame(A).unwrap();
+        vm.frame(0).unwrap();
+        assert_eq!(vm.pixel(8, 299 - 8), 0, "closed");
+
+        // ui.run: 차례대로, ask · menu 결과, wait, 그만두기(B)
+        vm.load(
+            r#"
+            ui.run(function()
+              ui.dialog("선배", "커피?")
+              local i, item = ui.ask("선배", "몇 잔?", {"한 잔", "두 잔", "세 잔"})
+              log("ask %s %s", i, item)
+              ui.wait(3)
+              log("menu %s", tostring(ui.menu({"a", "b"})))
+              log("end %s", tostring(ui.busy()))
+            end)
+            log("started %s", tostring(ui.busy()))
+            "#,
+            "main.lua",
+        )
+        .unwrap();
+        for b in [A, DOWN, 0, A, 0, 0, 0, B, 0] {
+            vm.frame(b).unwrap();
+        }
+        assert_eq!(vm.drain_log(), vec!["started true", "ask 2 두 잔", "menu nil", "end true"]);
+        vm.frame(0).unwrap();
+        vm.load("log(tostring(ui.busy()))", "main.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["false"]);
+
+        // 오류: 겹쳐 열기, 스크립트 안 오류 (줄 번호), 기다리지 않는 yield
+        for (src, frames, want) in [
+            ("ui.dialog(nil, 'a') ui.dialog(nil, 'b')", 0, "already open"),
+            ("ui.wait(3)", 0, "only inside ui.run"),
+            ("ui.run(function() ui.dialog(nil, 'x') error('boom') end)", 2, "main.lua:1: boom"),
+            ("ui.run(function() coroutine.yield() end)", 0, "yielded without waiting"),
+            ("ui.menu({})", 0, "must not be empty"),
+        ] {
+            let r = vm.load(src, "main.lua");
+            let e = match r {
+                Err(e) => e,
+                Ok(()) => {
+                    let mut e = String::new();
+                    for _ in 0..frames {
+                        if let Err(x) = vm.frame(A) {
+                            e = x;
+                            break;
+                        }
+                    }
+                    e
+                }
+            };
+            assert!(e.contains(want), "{src}: {e}");
+        }
+    }
 }

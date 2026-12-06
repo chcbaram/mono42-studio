@@ -18,7 +18,7 @@
 #include <string.h>
 
 #include "m42.h"
-#include "m42_save.h"
+#include "m42_internal.h"
 
 #include "lauxlib.h"
 #include "lua.h"

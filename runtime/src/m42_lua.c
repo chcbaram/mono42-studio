@@ -15,6 +15,8 @@
  *   time()  frame()  rnd([n])  log(fmt, ...)  print(...)
  *   require(name) -> 모듈 값  ("story" → story.lua, "data.items" → data/items.lua. 호스트 m42_vm_set_reader 가 읽음)
  *   save.set(k, v)  save.get(k, [기본값])  save.keys()  save.clear()   (m42_save.c, 파일 M42_SAVE_FILE)
+ *   map.new(rows, legend, [opt]) -> room   room:draw/get/set/solid/hit/cell/find/all   (m42_map.c)
+ *   ui.dialog  ui.menu  ui.ask  ui.run  ui.wait  ui.busy  ui.close   (m42_ui.c, 열려 있으면 update() 는 쉰다)
  *   gray(n) -> 회색 색 값 (n = 0 흰색 .. 16 검정, Bayer 4x4 디더)
  *   색 c 는 0 흰색 / 1 검정 / gray(n), 생략하면 1 (cls 는 0).
  */
@@ -23,7 +25,7 @@
 #include <string.h>
 
 #include "m42.h"
-#include "m42_save.h"
+#include "m42_internal.h"
 
 #include "lauxlib.h"
 #include "lua.h"
@@ -489,6 +491,8 @@ int m42_vm_load(const char *src, size_t len, const char *name)
   lua_sethook(L, count_hook, LUA_MASKCOUNT, INSTR_STEP);
   /* 저장 파일도 명령 수 한도 안에서 읽는다 (파일 안의 끝없는 반복) */
   m42_save_open(L, reader, reader_ctx);
+  m42_map_open(L);
+  m42_ui_open(L);
   instr_frame = 0;
 
   char chunk[64];
@@ -520,8 +524,16 @@ int m42_vm_frame(void)
   if (!L || !running) return 1;
   instr_frame = 0;
   frames++;
-  if (call_global("update")) return 1;
+  /* 대화창 · 메뉴 · ui.run 이 열려 있으면 그쪽이 입력을 받고, 게임 update() 는 쉰다 */
+  int u = m42_ui_frame(L);
+  if (u < 0)
+  {
+    set_error("ui: ");
+    return 1;
+  }
+  if (u == 0 && call_global("update")) return 1;
   if (call_global("draw")) return 1;
+  m42_ui_draw(L);
   m42_save_flush(L, 0, frames);
   instr_last = instr_frame;
   return 0;

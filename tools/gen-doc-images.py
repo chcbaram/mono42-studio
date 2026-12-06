@@ -20,6 +20,7 @@ RT = ("#EAF6EC", "#3C8D50")
 GRAY = ("#F4F4F4", "#8A8A8A")
 SAVE = ("#FCEBEF", "#B04A6A")
 ERR = ("#FDECEC", "#C0392B")
+MAP = ("#EEEAF8", "#6A5AA8")
 INK, SUB = "#222", "#555"
 
 
@@ -117,60 +118,63 @@ def overview():
     s.arrow([(325, 110), (325, 62), (650, 62), (650, 96), (680, 96)], "USB 로 보내기 (예정)", at=(470, 56), dash=True)
     # 런타임 소스 한 벌
     s.box(220, 420, 640, 74, RT, "runtime/ — 게임 런타임 소스 한 벌 (C + Lua 5.4)",
-          ["m42_lua.c · m42_fb.c · m42_font.c · m42_spr.c · m42_btn.c · m42_log.c · m42_save.c"])
+          ["m42_lua.c · m42_fb.c · m42_font.c · m42_spr.c · m42_btn.c · m42_log.c · m42_map.c · m42_ui.c · m42_save.c"])
     s.arrow([(560, 420), (560, 290)], "cargo 빌드", at=(568, 400), anchor="start")
     s.arrow([(800, 420), (800, 340)], "펌웨어 빌드 (폴더째)", at=(808, 400), anchor="start")
     s.save("overview.svg")
 
 
 def runtime():
-    s = Svg(960, 600, "MONO42 게임 런타임 계층")
+    s = Svg(960, 680, "MONO42 게임 런타임 계층")
     s.box(20, 20, 920, 64, GRAY, "게임 카트 (Lua)", ["main.lua · story.lua …   전역 함수 init() · update() · draw()"])
-    # API 묶음
-    s.frame(20, 110, 920, 116, RT, "Lua API (m42_lua.c 가 등록)")
+    # API 묶음 (두 줄)
+    s.frame(20, 110, 920, 190, RT, "Lua API (m42_lua.c 가 등록)")
     groups = [
-        ("그리기", "cls pset line", "rect circ gray"),
-        ("글자", "text font", "text_width"),
-        ("스프라이트", "sprite spr", ""),
-        ("입력", "btn btnp", ""),
-        ("시간 · 난수", "time frame", "rnd"),
-        ("기록", "log print", ""),
-        ("모듈", "require", ""),
-        ("저장", "save.set", "save.get"),
+        ("그리기", "cls pset line rect", "circ gray", RT),
+        ("글자", "text font", "text_width", RT),
+        ("스프라이트", "sprite spr", "", RT),
+        ("입력", "btn btnp", "", RT),
+        ("시간 · 난수", "time frame rnd", "", RT),
+        ("기록 · 모듈", "log print", "require", RT),
+        ("타일 맵", "map.new", "m:draw m:hit …", MAP),
+        ("대화창 · 메뉴", "ui.dialog ui.menu", "ui.ask ui.run", MAP),
+        ("저장", "save.set", "save.get", SAVE),
     ]
-    gw = 106
-    for i, (t, a, b) in enumerate(groups):
-        x = 34 + i * (gw + 6)
-        color = SAVE if t == "저장" else RT
-        s.box(x, 148, gw, 64, color, t, [l for l in (a, b) if l], title_size=13, mono_lines=True)
-    s.box(20, 252, 920, 60, RT, "m42_lua.c — Lua 5.4 VM",
+    gw = 172
+    for i, (t, a, b, c) in enumerate(groups):
+        row, col = divmod(i, 5)
+        x = 34 + col * (gw + 6)
+        s.box(x, 144 + row * 76, gw, 66, c, t, [l for l in (a, b) if l], title_size=13, mono_lines=True)
+    s.box(20, 326, 920, 60, RT, "m42_lua.c — Lua 5.4 VM",
           ["API 바인딩 · Lua 힙 한도 256 KB · 프레임당 명령 수 한도 (끝없는 반복 막기) · io / os 없음"])
     # 엔진
     mods = [
-        ("m42_fb.c", "화면 400×300 1비트", "도형 · 회색 디더", RT),
-        ("m42_font.c", "글꼴 · 한글", "배율 · 테두리", RT),
-        ("m42_spr.c", "스프라이트", "뒤집기 · 배율", RT),
-        ("m42_btn.c", "버튼 8개", "난수", RT),
+        ("m42_fb.c", "화면 1비트", "도형 · 회색", RT),
+        ("m42_font.c", "글꼴 · 한글", "", RT),
+        ("m42_spr.c", "스프라이트", "", RT),
+        ("m42_btn.c", "버튼 · 난수", "", RT),
         ("m42_log.c", "기록 64줄", "", RT),
-        ("m42_save.c", "저장 save.m42", "16 KB · 1초에 한 번", SAVE),
+        ("m42_map.c", "타일 맵", "충돌", MAP),
+        ("m42_ui.c", "대화창 · 메뉴", "ui.run", MAP),
+        ("m42_save.c", "save.m42", "16 KB", SAVE),
     ]
-    mw = 144
+    mw = 108
     for i, (t, a, b, c) in enumerate(mods):
-        x = 20 + i * (mw + 11.2)
-        s.box(x, 340, mw, 76, c, t, [l for l in (a, b) if l], title_size=13)
+        x = 20 + i * (mw + 8.857)
+        s.box(x, 414, mw, 76, c, t, [l for l in (a, b) if l], title_size=12.5)
     s.arrow([(480, 84), (480, 110)])
-    s.arrow([(480, 226), (480, 252)])
-    s.arrow([(480, 312), (480, 340)])
-    s.text(490, 332, "엔진 (C)", 11.5, SUB)
+    s.arrow([(480, 300), (480, 326)])
+    s.arrow([(480, 386), (480, 414)])
+    s.text(490, 406, "엔진 (C)", 11.5, SUB)
     # 호스트
-    s.frame(20, 478, 920, 104, DEV, "호스트 — 기기 m42_app.c  /  PC sim.rs (runtime-sys)")
-    hx = [92, 247, 402, 557, 712, 867]
-    s.arrow([(hx[0], 478), (hx[0], 416)], "화면 m42_fb()", at=(hx[0] + 6, 450), anchor="start")
-    s.arrow([(hx[3], 478), (hx[3], 416)], "버튼 m42_btn_set()", at=(hx[3] + 6, 450), anchor="start")
-    s.arrow([(hx[4], 416), (hx[4], 478)], "기록 m42_log_pop()", at=(hx[4] + 6, 470), anchor="start")
-    s.arrow([(hx[5], 416), (hx[5], 478)], "reader · writer", at=(hx[5] - 6, 440), both=True, anchor="end")
-    s.text(40, 540, "m42_vm_load() → init()    매 프레임 m42_vm_frame() → update() · draw()    m42_vm_close()", 12.5, INK, mono=True)
-    s.text(40, 562, "화면 · 버튼 · 파일은 호스트가 맡는다 → runtime/ 에는 하드웨어 · OS 코드가 없다", 12, SUB)
+    s.frame(20, 556, 920, 108, DEV, "호스트 — 기기 m42_app.c  /  PC sim.rs (runtime-sys)")
+    cx = lambda i: 20 + i * (mw + 8.857) + mw / 2
+    s.arrow([(cx(0), 556), (cx(0), 490)], "화면 m42_fb()", at=(cx(0) + 6, 526), anchor="start")
+    s.arrow([(cx(3), 556), (cx(3), 490)], "버튼 m42_btn_set()", at=(cx(3) + 6, 526), anchor="start")
+    s.arrow([(cx(4), 490), (cx(4), 556)], "기록 m42_log_pop()", at=(cx(4) + 6, 546), anchor="start")
+    s.arrow([(cx(7), 490), (cx(7), 556)], "reader · writer", at=(cx(7) - 6, 516), both=True, anchor="end")
+    s.text(40, 620, "m42_vm_load() → init()    매 프레임 m42_vm_frame() → update() · draw()    m42_vm_close()", 12.5, INK, mono=True)
+    s.text(40, 644, "화면 · 버튼 · 파일은 호스트가 맡는다 → runtime/ 에는 하드웨어 · OS 코드가 없다", 12, SUB)
     s.save("runtime.svg")
 
 
@@ -214,7 +218,7 @@ def files():
 
 
 def run_flow():
-    s = Svg(980, 760, "게임 실행 과정")
+    s = Svg(980, 810, "게임 실행 과정")
     x, w = 60, 520
     s.box(x, 20, w, 56, GRAY, "① 시작", ["Studio: F5 · 파일이 바뀜 · 프로젝트 열기   /   기기: GAMES 에서 고르기"])
     s.box(x, 104, w, 74, GRAY, "② 파일 모으기",
@@ -234,28 +238,28 @@ def run_flow():
     s.arrow([(x + w / 2, 76), (x + w / 2, 104)])
     s.arrow([(x + w / 2, 178), (x + w / 2, 206)])
     # 프레임 반복
-    s.frame(x, 452, w, 226, DEV, "④ 프레임 반복  (cart.json fps, 기본 30)")
+    s.frame(x, 452, w, 270, DEV, "④ 프레임 반복  (cart.json fps, 기본 30)")
     loop = [
-        ("버튼 넣기", "m42_btn_set(8개 비트)"),
-        ("update() → draw()", "m42_vm_frame()"),
-        ("저장 쓰기", "바뀌었고 1초 지났으면 save.m42"),
-        ("화면 · 기록 내보내기", "m42_fb() → 화면, m42_log_pop()"),
+        ("버튼 넣기", "m42_btn_set(8개 비트)", DEV),
+        ("update()", "대화창 · 메뉴 · ui.run 중이면 UI 가 입력", MAP),
+        ("draw() → 대화창 · 메뉴", "게임 그림 위에 UI 를 그린다", MAP),
+        ("저장 쓰기", "바뀌었고 1초 지났으면 save.m42", SAVE),
+        ("화면 · 기록 내보내기", "m42_fb() → 화면, m42_log_pop()", DEV),
     ]
-    for i, (t, sub) in enumerate(loop):
+    for i, (t, sub, c) in enumerate(loop):
         y = 490 + i * 44
-        c = SAVE if t == "저장 쓰기" else DEV
         s.box(x + 20, y, w - 80, 38, c, None, [], r=6)
         s.text(x + 34, y + 24, t, 13, INK, True)
-        s.text(x + 210, y + 24, sub, 12, SUB, mono=True)
-    s.arrow([(x + w - 60, 660), (x + w - 30, 660), (x + w - 30, 509), (x + w - 60, 509)], "다음 프레임", at=(x + w - 24, 590), anchor="start")
+        s.text(x + 210, y + 24, sub, 12, SUB, mono=sub.startswith("m42"))
+    s.arrow([(x + w - 60, 704), (x + w - 30, 704), (x + w - 30, 509), (x + w - 60, 509)], "다음 프레임", at=(x + w - 24, 610), anchor="start")
     s.arrow([(x + w / 2, 420), (x + w / 2, 452)])
-    s.box(x, 700, w, 46, GRAY, "⑤ 끝내기  m42_vm_close()", ["남은 저장을 쓰고 런처로 (Studio 는 F5 · 프로젝트 바꾸기 · 끝내기)"])
-    s.arrow([(x + 80, 678), (x + 80, 700)])
+    s.box(x, 746, w, 46, GRAY, "⑤ 끝내기  m42_vm_close()", ["남은 저장을 쓰고 런처로 (Studio 는 F5 · 프로젝트 바꾸기 · 끝내기)"])
+    s.arrow([(x + 80, 722), (x + 80, 746)])
     # 오류
     s.box(680, 380, 270, 120, ERR, "오류가 나면",
           ["Lua 오류 · 메모리 · 끝없는 반복", "→ 게임 멈춤 (VM 은 그대로)", "Studio: 빨간 줄 · 콘솔 (줄로 가기)", "고치고 F5 → ① 부터"])
     s.arrow([(580, 400), (680, 420)], dash=True)
-    s.arrow([(580, 560), (680, 470)], dash=True)
+    s.arrow([(580, 580), (680, 470)], dash=True)
     # 창 없이 시험
     s.box(680, 130, 270, 110, RT, "창 없이 시험",
           ["run 명령 · MCP sim_run · sim_explore", "② 에서 저장 없이 (빈 저장)", "파일은 쓰지 않는다", "같은 입력 → 같은 결과"])

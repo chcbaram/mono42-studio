@@ -11,7 +11,7 @@
         │  Lua API (아래 표)
 m42_lua.c                    Lua VM · API 바인딩 · 힙 한도 · 명령 수 세기
         │
-엔진 (C)                     m42_fb.c  m42_font.c  m42_spr.c  m42_btn.c  m42_log.c  m42_save.c
+엔진 (C)                     m42_fb.c  m42_font.c  m42_spr.c  m42_btn.c  m42_log.c  m42_map.c  m42_ui.c  m42_save.c
         │  프레임버퍼 · 버튼 상태 · 기록 · 저장 파일
 호스트                       기기: 펌웨어 m42_app.c (04 문서)  /  PC: crates/app/src/sim.rs
 ```
@@ -40,7 +40,10 @@ m42_lua.c                    Lua VM · API 바인딩 · 힙 한도 · 명령 수
 | `src/m42_btn.c` | 버튼 상태 (btn · btnp), 난수 (xorshift32) |
 | `src/m42_log.c` | 기록 고리 버퍼 (64줄 × 192자, 가득 차면 오래된 줄부터 버림) |
 | `src/m42_lua.c` | Lua VM · API 바인딩 |
-| `src/m42_save.c` · `m42_save.h` | 게임 저장 `save.*` (아래 "게임 저장") |
+| `src/m42_map.c` | 타일 맵 `map.new` (아래 "타일 맵") |
+| `src/m42_ui.c` | 대화창 · 메뉴 `ui.*` (아래 "대화창 · 메뉴") |
+| `src/m42_save.c` | 게임 저장 `save.*` (아래 "게임 저장") |
+| `src/m42_internal.h` | 위 셋을 m42_lua.c 에 잇는 내부 헤더 |
 | `fonts/` | 내장 `.m42f` 글꼴 (Galmuri 9 · 11, OFL). `.c` 없음 — 호스트가 등록 |
 | `lua/src/` | Lua 5.4.9 원본. 쓰지 않는 `lua.c luac.c linit.c liolib.c loslib.c loadlib.c ldblib.c` 는 뺐다 |
 
@@ -61,6 +64,8 @@ m42_lua.c                    Lua VM · API 바인딩 · 힙 한도 · 명령 수
 | `text_width(s, [opt])` → 폭, 높이 | 그리지 않고 크기만 |
 | `font([name])` → 이전 이름 | 글꼴 바꾸기: `"default"` (16px) · `"galmuri9"` (12px) · `"galmuri11"` (16px). 자세한 것은 [05-fonts.md](05-fonts.md) |
 | `font_height()` → px | 지금 글꼴의 줄 높이 |
+| `map.new(rows, legend, [opt])` → 맵 | 글자 줄로 그린 타일 맵. `m:draw` · `m:hit` · `m:get` · `m:set` … (아래 "타일 맵") |
+| `ui.dialog` · `ui.menu` · `ui.ask` · `ui.run` · `ui.wait` · `ui.busy` · `ui.close` | 대화창 · 메뉴 (아래 "대화창 · 메뉴") |
 | `sprite(name, rows)` | 스프라이트 정의. `rows` = 같은 길이 문자열 목록. `#` 검정, `o` 흰색(불투명), `:` 회색 25%, `+` 50%, `%` 75%, 그 밖(`.` 등) 투명. 최대 128×128 |
 | `spr(name, x, y, [{flip=, flipy=, scale=}])` | 스프라이트 그리기. 없는 이름이면 오류 |
 | `btn(k)` / `btnp(k)` | 누르고 있음 / 이번 프레임에 막 눌림. `k` = `"up" "down" "left" "right" "a" "b" "start" "select"` 또는 0~7 |
@@ -75,6 +80,76 @@ m42_lua.c                    Lua VM · API 바인딩 · 힙 한도 · 명령 수
 없음: `io` · `os` · `package` · `debug` (게임은 파일 · OS 에 직접 닿지 않는다).
 
 예시: 내장 틀 [`crates/app/assets/templates/collect/`](../crates/app/assets/templates/collect/) — 로봇을 움직여 별을 모으는 게임. 규칙 `main.lua` + 캐릭터 · 대사 `story.lua` (스프라이트 · 한글 · 버튼 · 난수 · 기록 · 회색 · 글꼴 · 대화창 · 말풍선 · require).
+
+### 타일 맵 (2026-12-06)
+
+방(지도)을 **글자 줄**로 적는다. 글자 하나 = 칸 하나, 범례(legend)가 글자마다 그림 · 막힘을 정한다. 기존 RPG(`story.py` 의 12×8 문자 방)와 같은 생각이다.
+
+```lua
+sprite("tree", { ... })
+local room = map.new({
+  "TTTTTTTTTTTT",
+  "T....,..s..T",
+  "...~~~......",      -- 양 끝이 열린 줄 = 출구
+  "TTTTTTTTTTTT",
+}, {
+  T = { spr = "tree", solid = true },
+  ["~"] = { fill = gray(8), solid = true },
+  [","] = { fill = gray(2) },
+  s = { solid = true },            -- NPC 자리 (그림은 게임이 그린다)
+}, { tile = 20, solid_edges = false })
+
+local sx, sy = room:find("s")          -- 맵 글자로 적어 둔 자리 찾기
+-- 움직이기: 새 자리의 상자가 막힌 칸에 닿지 않을 때만
+if not room:hit(px + dx, py, 16, 16) then px = px + dx end
+room:draw(0, 30)                       -- 칸 (0,0) 을 화면 (0, 30) 에
+```
+
+| 함수 | 설명 |
+|---|---|
+| `map.new(rows, legend, [opt])` | `rows` = 같은 길이 글 목록 (ASCII, 255 × 255 까지). `legend[글자]` = `{ spr =, fill =, solid =, flip =, flipy =, scale = }`. `.` · 빈칸은 범례가 없으면 빈 칸. `opt.tile` 칸 크기 (기본 16), `opt.solid_edges` 맵 밖을 막힌 칸으로 (기본 true) |
+| `m:draw([x, y])` | 칸 (0,0) 을 화면 (x, y) 에. 화면에 보이는 칸만 그린다. 채우기(`fill`) 다음 스프라이트 |
+| `m:get(cx, cy)` / `m:set(cx, cy, ch)` | 칸 글자 (밖이면 `nil`) / 바꾸기 (범례에 있는 글자만) |
+| `m:solid(cx, cy)` | 막힌 칸인가 (밖은 `solid_edges`) |
+| `m:hit(px, py, [w, h])` | 맵 안 픽셀 상자가 막힌 칸에 닿나 |
+| `m:cell(px, py)` → cx, cy | 픽셀 → 칸 (음수도 바르게 내림) |
+| `m:find(ch)` → cx, cy / `m:all(ch)` | 그 글자의 첫 칸 (없으면 `nil`) / 모든 칸 `{ {x=, y=}, … }` |
+| `m.w` · `m.h` · `m.tile` | 칸 수 · 칸 크기 |
+
+- 칸 좌표는 **0부터** (픽셀과 같게, `cx = px // tile`).
+- 맵은 Lua userdata (칸 수 바이트 + 범례 약 1 KB, Lua 힙에 든다). 스프라이트는 `map.new` 때 번호로 바꿔 두므로 그릴 때 이름을 찾지 않는다 (`m42_spr_find` · `m42_spr_draw`). 화면 밖 스프라이트는 바로 건너뛴다.
+- 기기 코드 크기: `m42_map.o` 약 3.3 KB.
+
+### 대화창 · 메뉴 (2026-12-06)
+
+```lua
+ui.dialog("기어", {"안녕!", "두 번째 쪽"})                  -- 띄우기만
+ui.menu({"예", "아니오"}, function(i, item) ... end)       -- 닫힐 때 부를 함수
+ui.run(function()                                         -- 차례대로 (코루틴)
+  ui.dialog("현자", "어서 오게.")                           -- 닫힐 때까지 기다린다
+  if ui.ask("현자", "차 한 잔?", {"좋아요", "괜찮아요"}) == 1 then
+    ui.dialog(nil, "(기운이 난다!)")
+  end
+  ui.wait(30)                                             -- 1초 쉬기
+end)
+```
+
+| 함수 | 설명 |
+|---|---|
+| `ui.dialog(who, pages, [done 또는 opt])` | 화면 아래 대화창: 글 3줄 (galmuri11), `who` 이름 꼬리표 (`nil` = 안내), `pages` = 글 또는 글 목록, A 로 다음 쪽 · 닫기, ▼ 깜빡임. `opt = { portrait = "스프라이트", done = 함수 }` |
+| `ui.menu(items, [done 또는 opt])` → 번호, 글 | 가운데 메뉴, ▶ 커서. 위 · 아래 (끝에서 돌아감) · A 정하기 · B 그만 → `nil`. 넘치면 스크롤. `opt = { index =, cancel = false, x =, y =, done = }` |
+| `ui.ask(who, text, items, [done 또는 opt])` → 번호, 글 | 대화창에 물음, 그 위 오른쪽에 메뉴 |
+| `ui.run(fn)` | `fn` 을 코루틴으로. 안에서 받을 함수 없이 부른 `ui.dialog` · `ui.menu` · `ui.ask` 는 닫힐 때까지 기다리고 결과를 돌려준다 |
+| `ui.wait(n)` | `ui.run` 안에서 n 프레임 쉬기 (컷신) |
+| `ui.busy()` / `ui.close()` | 무엇이 열려 있나 / 모두 닫기 (받을 함수 부르지 않음, `ui.run` 도 끝) |
+
+- **열려 있는 동안 런타임이 입력을 맡고 `update()` 를 부르지 않는다.** `draw()` 는 부르고 그 뒤에 대화창 · 메뉴를 그린다. 닫힌 프레임에도 `update()` 를 건너뛰므로, 대화를 닫은 A 가 게임에서 다시 "말 걸기" 가 되지 않는다.
+- 이미 열려 있는데 또 열면 오류 — 이어서 열려면 `ui.run` 안에서 차례로, 또는 `done` 함수 안에서.
+- 한 쪽이 3줄을 넘으면 기록에 `ui.dialog: page N is … lines` 경고 (잘라서 쪽을 나누라는 뜻).
+- `ui.run` 안 오류는 그 줄 번호 · 스택으로 게임 오류가 된다. `coroutine.yield()` 를 직접 부르면 오류 (기다릴 것이 없어서).
+- 글꼴은 galmuri11 (없으면 지금 글꼴), 게임의 `font()` 설정은 건드리지 않는다.
+- 기기 코드 크기: `m42_ui.o` 약 4.2 KB.
+- 시험 (`runtime-sys`): `map_draw_and_collide` (그리기 · 막힘 · 상자 · 찾기 · 바꾸기 · 열린 가장자리 · 오류), `ui_dialog_menu_run` (쪽 넘기기 · done · update 쉼 · 그리기 · ask · menu · wait · B 그만 · 겹쳐 열기 · 스크립트 오류 줄 번호).
 
 ### 게임 저장 (2026-12-06)
 
@@ -126,7 +201,7 @@ TODO — **시간 디더링** (프레임마다 점을 번갈아 켜 진짜 중�
 
 ### 아직 없는 것 (00-handoff 5.4절 초안의 나머지)
 
-`spr` 의 에셋 파일 불러오기, `map.load / room:draw / room:walkable`, `sfx / tone / voice`, `save.set / save.get`, `vibrate / tilt`, `ui.dialog / ui.menu`.
+`spr` 의 에셋 파일 불러오기, `sfx / tone / voice`, `vibrate / tilt`. (`map` · `ui` · `save` 는 위에 — 초안의 `map.load(id) / room:walkable` 은 `map.new(rows, …)` · `m:solid` · `m:hit` 로 바뀌었다: 맵도 Lua 파일 안 글자로 두고 `require` 로 읽는다.)
 
 ## 한도 · 안전장치
 

@@ -69,7 +69,7 @@ fn api_names() -> &'static [&'static str] {
         let t = &src[a..];
         let t = &t[..t.find("};").unwrap_or(t.len())];
         let mut v: Vec<&str> = t.split("{ \"").skip(1).filter_map(|s| s.find('"').map(|e| &s[..e])).collect();
-        v.push("save"); // 표 (save.set …, m42_save.c)
+        v.extend(["save", "map", "ui"]); // 표 (save.set · map.new · ui.dialog …)
         v
     })
 }

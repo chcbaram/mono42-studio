@@ -81,11 +81,31 @@ int m42_spr_def(const char *name, int w, int h, const char *rows)
   return 0;
 }
 
-int m42_spr(const char *name, int x, int y, int flip, int scale)
+int m42_spr_find(const char *name)
 {
   spr_t *s = find(name);
-  if (!s) return -1;
+  return s ? (int)(s - sprs) : -1;
+}
+
+void m42_spr_size(int idx, int *w, int *h)
+{
+  int ok = idx >= 0 && idx < spr_count;
+  if (w) *w = ok ? sprs[idx].w : 0;
+  if (h) *h = ok ? sprs[idx].h : 0;
+}
+
+int m42_spr(const char *name, int x, int y, int flip, int scale)
+{
+  return m42_spr_draw(m42_spr_find(name), x, y, flip, scale);
+}
+
+int m42_spr_draw(int idx, int x, int y, int flip, int scale)
+{
+  if (idx < 0 || idx >= spr_count) return -1;
+  const spr_t *s = &sprs[idx];
   if (scale < 1) scale = 1;
+  /* 화면 밖이면 건너뛴다 (맵은 보이는 칸만 부르지만 가장자리 칸이 걸친다) */
+  if (x >= M42_SCREEN_W || y >= M42_SCREEN_H || x + s->w * scale <= 0 || y + s->h * scale <= 0) return 0;
   const uint8_t *data = &pool[s->off];
 
   for (int sy = 0; sy < s->h; sy++)

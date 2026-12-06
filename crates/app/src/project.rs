@@ -483,14 +483,26 @@ mod tests {
         for n in names {
             assert!(CLAUDE_TEMPLATE.contains(&format!("`{n}(")), "CLAUDE.md 에 `{n}(` 가 없다");
         }
-        // save.* (m42_save.c 의 fns[])
-        let src = include_str!("../../../runtime/src/m42_save.c");
-        let table = &src[src.find("static const luaL_Reg fns[]").unwrap()..];
-        let table = &table[..table.find("};").unwrap()];
-        let names: Vec<&str> = table.split("{ \"").skip(1).map(|s| &s[..s.find('"').unwrap()]).collect();
-        assert_eq!(names, ["set", "get", "keys", "clear"]);
-        for n in names {
-            assert!(CLAUDE_TEMPLATE.contains(&format!("`save.{n}(")), "CLAUDE.md 에 `save.{n}(` 가 없다");
+        // 표 모듈: save.* · map.new · m:메서드 · ui.* (각 파일의 luaL_Reg 표)
+        fn reg(src: &str, table: &str) -> Vec<String> {
+            let t = &src[src.find(table).unwrap()..];
+            let t = &t[..t.find("};").unwrap()];
+            t.split("{ \"").skip(1).map(|s| s[..s.find('"').unwrap()].to_string()).collect()
+        }
+        let save = include_str!("../../../runtime/src/m42_save.c");
+        let map = include_str!("../../../runtime/src/m42_map.c");
+        let ui = include_str!("../../../runtime/src/m42_ui.c");
+        for (src, table, prefix, min) in [
+            (save, "static const luaL_Reg fns[]", "save.", 4),
+            (map, "static const luaL_Reg fns[]", "map.", 1),
+            (map, "static const luaL_Reg methods[]", "m:", 8),
+            (ui, "static const luaL_Reg fns[]", "ui.", 7),
+        ] {
+            let names = reg(src, table);
+            assert!(names.len() >= min, "{prefix} {names:?}");
+            for n in names {
+                assert!(CLAUDE_TEMPLATE.contains(&format!("`{prefix}{n}(")), "CLAUDE.md 에 `{prefix}{n}(` 가 없다");
+            }
         }
     }
 }

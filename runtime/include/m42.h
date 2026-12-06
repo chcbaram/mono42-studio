@@ -107,6 +107,10 @@ int  m42_text_width(const char *s);
 int  m42_spr_def(const char *name, int w, int h, const char *rows);
 /* flip: 1 = 좌우 뒤집기, 2 = 상하 뒤집기 (같이 쓰려면 3). scale: 1 이상 정수 배. 0 성공, -1 이름 없음. */
 int  m42_spr(const char *name, int x, int y, int flip, int scale);
+/* 이름 → 번호 (없으면 -1). 번호는 m42_spr_clear 까지 그대로다 (같은 이름으로 다시 정의해도). 자주 그리는 곳(맵)은 번호로. */
+int  m42_spr_find(const char *name);
+int  m42_spr_draw(int idx, int x, int y, int flip, int scale);
+void m42_spr_size(int idx, int *w, int *h);
 void m42_spr_clear(void);
 
 /* ── 버튼 (m42_btn.c) ──────────────────────────────────────
