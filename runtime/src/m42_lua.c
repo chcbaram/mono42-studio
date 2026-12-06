@@ -10,7 +10,7 @@
  *   rect(x,y,w,h,[c],[fill])  circ(x,y,r,[c],[fill])
  *   text(x,y,s,[c | {c=, font=, scale=, outline=, wrap=}]) -> w   text_width(s,[opt]) -> w, h
  *   font([name]) -> 이전 이름   font_height() -> 줄 높이
- *   sprite(name, {"..##..", ...})   spr(name,x,y,[{flip=bool, flipy=bool, scale=n}])
+ *   sprite(name, {"..##..", ...} 또는 [[ 줄들 ]]) -> w, h   spr(name,x,y,[{flip=bool, flipy=bool, scale=n}])
  *   btn(k)  btnp(k)        k = "up" "down" "left" "right" "a" "b" "start" "select" (또는 0..7)
  *   time()  frame()  rnd([n])  log(fmt, ...)  print(...)
  *   require(name) -> 모듈 값  ("story" → story.lua, "data.items" → data/items.lua. 호스트 m42_vm_set_reader 가 읽음)
@@ -213,35 +213,68 @@ static int l_font_height(lua_State *l)
 
 /* ── 스프라이트 ── */
 
+/* sprite(name, rows) → w, h
+ * rows = 같은 길이 글 목록 {"..##..", ...} 또는 줄바꿈으로 나눈 글 하나 ([[ ... ]]).
+ * 글 하나일 때는 줄마다 앞뒤 빈칸 · 탭 · \r 을 떼고 빈 줄은 건너뛴다 (Lua 파일 안에서 들여 써도 된다). */
 static int l_sprite(lua_State *l)
 {
   const char *name = luaL_checkstring(l, 1);
   luaL_argcheck(l, strlen(name) <= M42_SPR_NAME_MAX, 1, "name too long");
-  luaL_checktype(l, 2, LUA_TTABLE);
-  int h = (int)luaL_len(l, 2), w = 0;
-  luaL_argcheck(l, h > 0 && h <= M42_SPR_SIZE_MAX, 2, "1..128 rows");
-  for (int y = 1; y <= h; y++)
+  int         h = 0, w = 0;
+  luaL_Buffer b;
+  if (lua_type(l, 2) == LUA_TSTRING)
   {
-    lua_geti(l, 2, y);
-    size_t n;
-    luaL_checklstring(l, -1, &n);
-    if (y == 1) w = (int)n;
-    else if ((int)n != w) return luaL_error(l, "sprite '%s': row %d has %d chars, row 1 has %d", name, y, (int)n, w);
-    lua_pop(l, 1);
+    size_t      len;
+    const char *s = lua_tolstring(l, 2, &len), *end = s + len;
+    luaL_buffinit(l, &b);
+    while (s < end)
+    {
+      const char *e = memchr(s, '\n', (size_t)(end - s));
+      if (!e) e = end;
+      const char *a = s, *z = e;
+      while (a < z && (*a == ' ' || *a == '\t' || *a == '\r')) a++;
+      while (z > a && (z[-1] == ' ' || z[-1] == '\t' || z[-1] == '\r')) z--;
+      if (z > a)
+      {
+        h++;
+        if (h == 1) w = (int)(z - a);
+        else if ((int)(z - a) != w)
+          return luaL_error(l, "sprite '%s': row %d has %d chars, row 1 has %d", name, h, (int)(z - a), w);
+        luaL_addlstring(&b, a, (size_t)(z - a));
+      }
+      s = e + 1;
+    }
+    luaL_argcheck(l, h > 0 && h <= M42_SPR_SIZE_MAX, 2, "1..128 rows");
+  }
+  else
+  {
+    luaL_checktype(l, 2, LUA_TTABLE);
+    h = (int)luaL_len(l, 2);
+    luaL_argcheck(l, h > 0 && h <= M42_SPR_SIZE_MAX, 2, "1..128 rows");
+    for (int y = 1; y <= h; y++)
+    {
+      lua_geti(l, 2, y);
+      size_t n;
+      luaL_checklstring(l, -1, &n);
+      if (y == 1) w = (int)n;
+      else if ((int)n != w) return luaL_error(l, "sprite '%s': row %d has %d chars, row 1 has %d", name, y, (int)n, w);
+      lua_pop(l, 1);
+    }
+    luaL_buffinit(l, &b);
+    for (int y = 1; y <= h; y++)
+    {
+      lua_geti(l, 2, y);
+      luaL_addvalue(&b);
+    }
   }
   luaL_argcheck(l, w > 0 && w <= M42_SPR_SIZE_MAX, 2, "1..128 columns");
-  luaL_Buffer b;
-  luaL_buffinit(l, &b);
-  for (int y = 1; y <= h; y++)
-  {
-    lua_geti(l, 2, y);
-    luaL_addvalue(&b);
-  }
   luaL_pushresult(&b);
   int r = m42_spr_def(name, w, h, lua_tostring(l, -1));
   if (r == -1) return luaL_error(l, "sprite '%s': no room (max %d sprites, %d bytes, 4 bits per pixel)", name, M42_SPR_MAX, (int)M42_SPR_POOL_BYTES);
   if (r != 0) return luaL_error(l, "sprite '%s': bad size", name);
-  return 0;
+  lua_pushinteger(l, w);
+  lua_pushinteger(l, h);
+  return 2;
 }
 
 static int l_spr(lua_State *l)

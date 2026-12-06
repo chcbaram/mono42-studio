@@ -243,6 +243,34 @@ mod tests {
         assert!(!dialog(&sim), "continue skips the intro");
     }
 
+    /// games/baram (「바람의 펌웨어 수련기」를 RPG 킷으로 옮긴 것): 엔진이 틀과 같고, 불러와 소개 대사 → 필드까지 돈다.
+    #[test]
+    fn baram_game_runs() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/baram");
+        let engine = std::fs::read_to_string(dir.join("rpg.lua")).unwrap();
+        assert_eq!(
+            engine,
+            include_str!("../assets/templates/rpg/rpg.lua"),
+            "games/baram/rpg.lua 를 틀의 rpg.lua 와 같게 (cp crates/app/assets/templates/rpg/rpg.lua games/baram/)"
+        );
+        let p = crate::project::Project::open(&dir).unwrap();
+        let mut sim = Sim::new();
+        crate::cli::load_project(&mut sim, &p, None, false);
+        let a = Buttons(1 << crate::shell::Btn::A as u8);
+        for _ in 0..4 {
+            sim.frame(a);
+            for _ in 0..5 {
+                sim.frame(Buttons::default());
+            }
+        }
+        for _ in 0..30 {
+            sim.frame(Buttons(1 << crate::shell::Btn::Down as u8));
+        }
+        assert!(sim.error.is_none(), "{:?}", sim.error);
+        assert_eq!(sim.vm().pixel(399, 0), 1, "field: black status bar");
+        assert!(sim.vm().heap_peak() < 240 * 1024, "lua heap peak {}", sim.vm().heap_peak());
+    }
+
     #[test]
     fn error_is_kept_and_stops() {
         let mut sim = Sim::new();

@@ -18,7 +18,7 @@ MONO42(RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트)용 게임을 �
 | [07-mcp.md](07-mcp.md) | MCP 서버: Claude Code 연결 (`.mcp.json`), 도구 `sim_run` (화면 그림) · `sim_explore` (무작위 시험) 등, 예산 경고 |
 | [08-terminal.md](08-terminal.md) | Studio 안 터미널: Claude Code 를 TERMINAL 탭에서, 키 · 한글 IME · 복사 · 붙여넣기, 구조 |
 | [09-game-lifecycle.md](09-game-lifecycle.md) | **그림으로 보는 구조**: 전체 블록도, 게임 파일 (`save.m42` 포함), 런타임 계층, 실행 과정 (불러오기 → 프레임 반복 → 끝내기) |
-| [10-rpg-kit.md](10-rpg-kit.md) | **RPG 킷**: 무엇인가 (엔진 `rpg.lua` + 이야기 `story.lua` + 그림 `art.lua`), 예시 모험, 흐름, 데이터 형식, 기존 `story.py` 와 견주기, 한도 |
+| [10-rpg-kit.md](10-rpg-kit.md) | **RPG 킷**: 무엇인가 (엔진 `rpg.lua` + 이야기 `story.lua` + 그림 `art.lua`), 예시 모험, 흐름, 데이터 형식, 기존 `story.py` 와 견주기, 「바람의 펌웨어 수련기」 전체 옮김 (`games/baram/`), 한도 |
 
 ## 지금 상태 (2026-12-06)
 
@@ -34,5 +34,5 @@ MONO42(RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트)용 게임을 �
 | 9절 5번 한글 IME 확인 | 완료 — 편집기 · 터미널에서 사용자가 확인 (2026-12-06) |
 | 게임 저장 `save.*` | 완료 — `save.m42` (Lua 값 글자, 16 KB, 1초에 한 번 쓰기) |
 | 타일 맵 `map.*` · 대화창 · 메뉴 `ui.*` | 완료 — 글자 줄 맵 · 충돌, 대화창 · 메뉴 · `ui.run` 차례대로 |
-| RPG 킷 (`rpg` 틀) | 1차 완료 — 엔진 + 방 3개 예시 (대화 · 문답 · 아이템 · 기술 · 전투 · 자동 저장 · 이어하기). 다음: 「바람의 펌웨어 수련기」 전체 옮기기 |
+| RPG 킷 (`rpg` 틀) | 완료 — 엔진 + 방 3개 예시. 「바람의 펌웨어 수련기」 전체 (방 13개)를 `games/baram/` 으로 옮겨 끝까지 플레이 확인 (소리 빼고) |
 | 기기 | PCB 아트웍 중. 런타임은 arm 컴파일만 확인 (`tools/arm-check.sh`) |

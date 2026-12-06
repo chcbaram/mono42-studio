@@ -45,6 +45,7 @@ robo-star/
 - 내 틀은 앱 데이터 폴더에 둔다: macOS `~/Library/Application Support/mono42-studio/templates/<이름>/` (`template.json` + 파일들). `CLAUDE.md` 는 빼고 저장하고 새로 만들 때 다시 쓴다.
 - 새로 만들 때 바꾸는 것: 글자 파일 안의 `{{TITLE}}` · `{{ID}}`, `cart.json` 의 `id` · `title` · `template`.
 - `story.lua` (RPG 킷): 주인공 · 기술 · 아이템 · 적 · 방 · 사람 / 물건 · 대사 스크립트. 칸 설명과 `g.*` 표는 틀의 `design.md`, 개요는 [10-rpg-kit.md](10-rpg-kit.md).
+- 큰 예시: 저장소의 [`games/baram/`](../games/baram/) — 「바람의 펌웨어 수련기」 전체를 RPG 킷으로 옮긴 게임 폴더. Studio 에서 File > Open 으로 연다 (`.mcp.json` · `CLAUDE.md` · `save.m42` 는 git 에 넣지 않는다).
 
 ## Studio 에서
 

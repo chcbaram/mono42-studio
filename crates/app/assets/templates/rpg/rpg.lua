@@ -2,13 +2,17 @@
 --   이야기 · 방 · 사람 · 적 · 아이템 · 기술 → story.lua      그림 · 바닥 타일 → art.lua
 --
 -- 하는 일: 칸 단위 이동 · 방 넘어가기 (가장자리 · 문) · 사람 / 물건에 A 로 말 걸기 (스크립트) ·
---          문답 · 아이템 · 기술 · 차례 전투 · 진행 깃발 · 자동 저장 / 이어하기 · 엔딩.
--- 스크립트(talk · enter · intro)는 ui.run 안에서 돌아서 g.say · g.ask · g.battle 이 끝날 때까지 기다린다.
+--          문답 · 아이템 · 기술 · 차례 전투 · 레벨 · 진행 깃발 · 쉼터 · 자동 저장 / 이어하기 · 엔딩.
+-- 스크립트(talk · enter · intro · win)는 ui.run 안에서 돌아서 g.say · g.ask · g.battle 이 끝날 때까지 기다린다.
 -- 스크립트가 쓰는 g.* 함수 목록은 design.md "RPG 킷 사용법" 에 있다.
 
 local M = {}
 
-local T, SCALE = 20, 2          -- 칸 크기 px, 10×10 그림을 2 배로
+-- 쓰레기를 조금 더 자주 치운다 (기본은 살아 있는 메모리의 2 배까지 쌓아 둔다 — 256 KB 한도에 빠듯).
+-- main.lua 가 이 파일을 맨 먼저 require 하므로 story · art 를 읽는 동안에도 적용된다
+collectgarbage("incremental", 110)
+
+local T, SCALE = 20, 2          -- 칸 크기 px · 그림 배율 (story.tile · story.scale 로 바꾼다)
 local TOP = 20                  -- 위 상태 줄 높이 (맵은 그 아래 400×280)
 local VIEW_W, VIEW_H = 400, 300 - TOP
 local STEP = 4                  -- 한 칸 가는 데 걸리는 프레임
@@ -21,8 +25,32 @@ local DIRS = { left = { -1, 0 }, right = { 1, 0 }, up = { 0, -1 }, down = { 0, 1
 local ORDER = { "left", "right", "up", "down" }
 local ABORT = {}                -- 전투에 져서 스크립트를 그만둘 때 던지는 표시
 
+-- 전투 · 알림 문구. story.lua 의 words 로 바꾼다.
+-- {e} 적 · {h} 주인공 · {i} 아이템 · {q} 따옴표 친 기술 이름 · {n} 수 · {lv} · {max} · {msg}
+-- 이름 뒤에 이 · 을 · 은 · 과 를 붙이면 받침에 맞춰 바꾼다 ({e이} → "버그가", {q을} → "'중단점'을")
+local WORDS = {
+  appear   = "{e이} 나타났다!",
+  hit      = "{e}에게 {n} 피해!",
+  weak     = "약점이다! 효과가 크다!",
+  hard     = "잘 듣지 않는다...",
+  boosted  = "모아 둔 힘으로 {n} 배!",
+  attack   = "{e}의 공격! {msg}",
+  hurt     = "{h은} {n} 피해를 입었다.",
+  win      = "{e을} 물리쳤다!",
+  level    = "레벨 업! Lv{lv}, 최대 HP {max}",
+  lose     = { "눈앞이 캄캄해졌다...", "마지막으로 쉰 곳에서 다시 시작한다." },
+  run_ok   = "무사히 도망쳤다.",
+  run_fail = "도망치지 못했다!",
+  no_run   = "이 싸움에서는 도망칠 수 없다!",
+  heal     = "{i을} 썼다. HP +{n}",
+  boost    = "{i을} 썼다. 다음 공격이 {n} 배!",
+  got      = "({i을} 얻었다!)",
+  learned  = "(기술 {q을} 배웠다!)",
+}
+
 local S, A                      -- story, art
-local G                         -- 저장되는 진행 상태 { room, x, y, dir, hp, flags, items, skills }
+local W                         -- 문구 (WORDS + story.words)
+local G                         -- 저장되는 진행 상태 (아래 new_game)
 local cur                       -- 지금 방 { id, def, map, things }
 local mode = "title"            -- title · field · battle · end
 local mv                        -- 걷는 중 { dx, dy, t }
@@ -34,12 +62,37 @@ local g = {}                    -- 스크립트에 넘기는 도구 모음
 
 local function fail(fmt, ...) error(string.format(fmt, ...), 0) end
 
--- 받침에 맞는 조사: pp("커피", "을", "를") → "를"
+-- 받침에 맞는 조사: pp("커피", "을", "를") → "를". 끝의 따옴표 · 괄호는 건너뛰고 본다
+local CLOSE = { [39] = true, [34] = true, [41] = true, [93] = true, [0x300D] = true, [0x300F] = true }
 local function pp(word, a, b)
   local last
-  for _, c in utf8.codes(word) do last = c end
+  for _, c in utf8.codes(word) do
+    if not CLOSE[c] then last = c end
+  end
   if last and last >= 0xAC00 and last <= 0xD7A3 and (last - 0xAC00) % 28 ~= 0 then return a end
+  if last and last >= 0x30 and last <= 0x39 then   -- 숫자: 0 1 3 6 7 8 은 받침이 있다
+    local d = last - 0x30
+    if d == 0 or d == 1 or d == 3 or d == 6 or d == 7 or d == 8 then return a end
+  end
   return b
+end
+local PAIR = { ["이"] = { "이", "가" }, ["을"] = { "을", "를" }, ["은"] = { "은", "는" }, ["과"] = { "과", "와" } }
+
+-- 문구 채우기: fill("{e이} 나타났다!", { e = "버그" }) → "버그가 나타났다!"
+local function fill(tpl, v)
+  if type(tpl) == "table" then
+    local out = {}
+    for i, s in ipairs(tpl) do out[i] = fill(s, v) end
+    return out
+  end
+  return (tpl:gsub("{(%a+)([^}]*)}", function(k, p)
+    local w = v[k]
+    if w == nil then return "{" .. k .. p .. "}" end
+    w = tostring(w)
+    local pr = PAIR[p]
+    if pr then return w .. pp(w, pr[1], pr[2]) end
+    return w .. p
+  end))
 end
 
 local function test(cond)
@@ -67,21 +120,39 @@ local function gear()          -- 가진 장비 중 가장 센 것
   return best, name
 end
 
+-- 대화창: 이름에 초상화(story.faces)가 있으면 같이
+local function face(who, extra)
+  local p = who and S.faces and S.faces[who]
+  if not p and not extra then return nil end
+  local o = extra or {}
+  o.portrait = p
+  return o
+end
+
 -- ── 방 ──
+
+local function look_of(legend, ch)
+  local f = ch and legend[ch] or {}
+  return { spr = f.spr, fill = f.fill, flip = f.flip, flipy = f.flipy, scale = f.scale }
+end
 
 local function build_room(id)
   local def = S.rooms[id] or fail("story.lua: no room '%s' (rooms.%s)", tostring(id), tostring(id))
   local legend = {}
   for k, v in pairs(A.tiles or {}) do legend[k] = v end
   for k, v in pairs(def.tiles or {}) do legend[k] = v end
-  -- 사람 · 물건 · 문 · 시작 자리 글자는 바닥(floor) 모양으로 (막히지 않음)
-  local f = def.floor and legend[def.floor] or {}
-  local under = { spr = f.spr, fill = f.fill, flip = f.flip, scale = f.scale }
-  local marks = { "@" }
-  for ch in pairs(def.things or {}) do marks[#marks + 1] = ch end
-  for ch in pairs(def.doors or {}) do marks[#marks + 1] = ch end
-  for _, ch in ipairs(marks) do
-    if not legend[ch] then legend[ch] = under end
+  -- 사람 · 물건 · 문 · 시작 자리 글자는 바닥 모양으로 (막히지 않음). 사람 · 물건마다 floor 로 바꿀 수 있다
+  local base = {}
+  for k, v in pairs(legend) do base[k] = v end
+  for ch, td in pairs(def.things or {}) do
+    if td.floor then legend[ch] = look_of(base, td.floor)
+    elseif not legend[ch] then legend[ch] = look_of(base, def.floor) end
+  end
+  for _, ch in ipairs({ "@" }) do
+    if not legend[ch] then legend[ch] = look_of(base, def.floor) end
+  end
+  for ch in pairs(def.doors or {}) do
+    if not legend[ch] then legend[ch] = look_of(base, def.floor) end
   end
   local lg = {}
   for k, v in pairs(legend) do
@@ -126,6 +197,10 @@ local function enter_room(id, x, y)
   cur = build_room(id)
   G.room, G.x, G.y = id, x, y
   mv = nil
+  local r = cur.def.rest            -- 쉼터: 쓰러지면 여기서 다시 (true = 들어온 자리, { x =, y = } = 그 칸)
+  if r then
+    G.rest = { room = id, x = type(r) == "table" and r.x or x, y = type(r) == "table" and r.y or y }
+  end
 end
 
 local function spot(id, ch)    -- 방 id 의 글자 ch 자리
@@ -141,12 +216,16 @@ local function save_game()
   if mode == "field" then save.set("game", G) end
 end
 
+local function fix(s)          -- 예전 판 저장에 없던 칸 채우기
+  s.flags, s.items, s.skills = s.flags or {}, s.items or {}, s.skills or {}
+  s.max, s.lv, s.step = s.max or S.hero.hp, s.lv or 1, s.step or 0
+  return s
+end
+
 local function restore()
   local s = save.get("game")
-  if not s then return false end
-  G = s
-  G.flags, G.items, G.skills = G.flags or {}, G.items or {}, G.skills or {}
-  if not S.rooms[G.room] then return false end
+  if not s or not S.rooms[s.room] then return false end
+  G = fix(s)
   enter_room(G.room, G.x, G.y)
   mode = "field"
   return true
@@ -167,21 +246,21 @@ end
 
 -- ── 스크립트 도구 g.* (ui.run 안에서) ──
 
-g.say = function(who, pages) ui.dialog(who, pages) end
-g.wait = function(n) ui.wait(n) end
+function g.say(who, pages) ui.dialog(who, pages, face(who)) end
+function g.wait(n) ui.wait(n) end
 
 function g.ask(who, text, choices)
   if type(text) == "table" then
-    for i = 1, #text - 1 do ui.dialog(who, text[i]) end
+    for i = 1, #text - 1 do g.say(who, text[i]) end
     text = text[#text]
   end
-  return ui.ask(who, text, choices, { cancel = false })
+  return ui.ask(who, text, choices, face(who, { cancel = false }))
 end
 
 function g.quiz(who, q, choices, answer, right, wrong)
   local ok = g.ask(who, q, choices) == answer
   local reply = ok and right or wrong
-  if reply then ui.dialog(who, reply) end
+  if reply then g.say(who, reply) end
   return ok
 end
 
@@ -204,8 +283,7 @@ function g.give(id, n, quiet)
   local it = item(id)
   G.items[id] = (G.items[id] or 0) + n
   if not quiet then
-    local what = n > 1 and (it.name .. " " .. n .. "개") or it.name
-    local s = "(" .. what .. pp(what, "을", "를") .. " 얻었다!)"
+    local s = fill(W.got, { i = n > 1 and (it.name .. " " .. n .. "개") or it.name })
     if it.atk then s = s .. "\n(가지고 있으면 공격력 +" .. it.atk .. ")" end
     ui.dialog(nil, s)
   end
@@ -221,15 +299,13 @@ end
 function g.learn(id, quiet)
   local sk = S.skills[id] or fail("story.lua: no skill '%s' (skills.%s)", tostring(id), tostring(id))
   G.skills[id] = true
-  if not quiet then ui.dialog(nil, "(기술 '" .. sk.name .. "'" .. pp(sk.name, "을", "를") .. " 배웠다!)") end
+  if not quiet then ui.dialog(nil, fill(W.learned, { s = sk.name, q = "'" .. sk.name .. "'" })) end
 end
 function g.knows(id) return G.skills[id] == true end
 
-function g.heal(n)
-  local max = S.hero.hp
-  G.hp = n and math.min(max, G.hp + n) or max
-end
-function g.hp() return G.hp, S.hero.hp end
+function g.heal(n) G.hp = n and math.min(G.max, G.hp + n) or G.max end
+function g.hp() return G.hp, G.max end
+function g.level() return G.lv end
 
 -- 다른 방(또는 같은 방)의 글자 at 자리로. 그 방의 enter 도 돈다
 function g.warp(room, at)
@@ -254,7 +330,7 @@ local function bag_list(battle)
   local list = {}
   for _, e in ipairs(sorted(G.items, function(e) return S.items[e.id] and S.items[e.id].name or e.id end)) do
     local it = S.items[e.id]
-    if it and e.v > 0 and (not battle or it.heal) then list[#list + 1] = { id = e.id, it = it, n = e.v } end
+    if it and e.v > 0 and (not battle or it.heal or it.boost) then list[#list + 1] = { id = e.id, it = it, n = e.v } end
   end
   return list
 end
@@ -272,17 +348,24 @@ local function bag(battle, mx, my)
   if not i then return false end
   local e = list[i]
   if e.it.heal then
-    if G.hp >= S.hero.hp then
+    if G.hp >= G.max then
       ui.dialog(nil, "지금은 쓸 필요가 없다.")
       return false
     end
     local before = G.hp
     g.heal(e.it.heal > 0 and e.it.heal or nil)
     g.take(e.id)
-    ui.dialog(nil, e.it.name .. pp(e.it.name, "을", "를") .. " 썼다. HP +" .. (G.hp - before))
+    ui.dialog(nil, fill(e.it.msg or W.heal, { i = e.it.name, n = G.hp - before }))
     return true
   end
-  ui.dialog(nil, e.it.info or (e.it.atk and ("가지고 있으면 공격력 +" .. e.it.atk) or e.it.name))
+  if e.it.boost and battle then
+    G.boost = e.it.boost
+    g.take(e.id)
+    ui.dialog(nil, fill(e.it.msg or W.boost, { i = e.it.name, n = e.it.boost }))
+    return true
+  end
+  ui.dialog(nil, e.it.info or (e.it.atk and ("가지고 있으면 공격력 +" .. e.it.atk))
+    or (e.it.boost and "싸울 때 쓴다.") or e.it.name)
   return false
 end
 
@@ -291,16 +374,33 @@ local function battle_menu(items, cancel)
   return ui.menu(items, { x = 16, y = MENU_BOTTOM - (#items * LH + 16), cancel = cancel })
 end
 
+-- 쓰러졌다: 쉼터(없으면 마지막 저장)로, HP 가득. 스크립트는 거기서 그친다
+local function knocked_out()
+  ui.dialog(nil, fill(W.lose, { h = S.hero.name }))
+  bt = nil
+  mode = "field"
+  if G.rest and S.rooms[G.rest.room] then
+    G.boost = nil
+    enter_room(G.rest.room, G.rest.x, G.rest.y)
+    G.hp = G.max
+    save_game()
+  else
+    if not restore() then fail("no save to return to") end
+    G.hp = G.max
+  end
+  error(ABORT, 0)
+end
+
 function g.battle(id)
   local e = S.enemies[id] or fail("story.lua: no enemy '%s' (enemies.%s)", tostring(id), tostring(id))
   local back = mode
+  local v = { e = e.name, h = S.hero.name }
   bt = { e = e, hp = e.hp, flash = 0, shake = 0 }
   mode = "battle"
-  ui.dialog(nil, e.name .. pp(e.name, "이", "가") .. " 나타났다!" .. (e.info and ("\n" .. e.info) or ""))
+  ui.dialog(nil, fill(W.appear, v) .. (e.info and ("\n" .. e.info) or ""))
   local result
   while result == nil do
-    local cmds = e.boss and { "싸우기", "가방" } or { "싸우기", "가방", "도망" }
-    local c = battle_menu(cmds, false)
+    local c = battle_menu({ "싸우기", "가방", "도망" }, false)
     local acted = false
     if c == 1 then
       local list = sorted(G.skills, function(s) return S.skills[s.id] and S.skills[s.id].min or 0 end)
@@ -311,42 +411,59 @@ function g.battle(id)
         local sid = list[i].id
         local sk = S.skills[sid]
         local dmg = sk.min + rnd(sk.max - sk.min + 1) + gear()
-        local note = ""
+        local notes = {}
+        if G.boost then
+          dmg = dmg * G.boost
+          notes[#notes + 1] = fill(W.boosted, { n = G.boost })
+          G.boost = nil
+        end
         if e.weak == sid then
           dmg = dmg * 2
-          note = "\n약점이다! 효과가 크다!"
+          notes[#notes + 1] = W.weak
         elseif e.hard then
           dmg = math.max(1, dmg // 3)
-          note = "\n잘 듣지 않는다..."
+          notes[#notes + 1] = W.hard
         end
         bt.flash = frame() + 16
         ui.wait(16)
         bt.hp = math.max(0, bt.hp - dmg)
-        ui.dialog(nil, (sk.msg or (sk.name .. "!")) .. note .. "\n" .. e.name .. "에게 " .. dmg .. " 피해!")
+        v.n = dmg
+        local lines = { sk.msg or (sk.name .. "!") }
+        if #notes > 0 then lines[#lines + 1] = table.concat(notes, " ") end
+        lines[#lines + 1] = fill(W.hit, v)
+        ui.dialog(nil, table.concat(lines, "\n"))
         acted = true
       end
     elseif c == 2 then
       acted = bag(true, 16, MENU_BOTTOM)
-    else
-      ui.dialog(nil, "무사히 도망쳤다.")
+    elseif e.boss then
+      ui.dialog(nil, fill(W.no_run, v))
+      acted = true
+    elseif rnd(100) < (S.run_chance or 70) then
+      ui.dialog(nil, fill(W.run_ok, v))
       result = false
+    else
+      ui.dialog(nil, fill(W.run_fail, v))
+      acted = true
     end
 
-    if acted and bt.hp <= 0 then
-      ui.dialog(nil, e.name .. pp(e.name, "을", "를") .. " 물리쳤다!")
+    if result == nil and acted and bt.hp <= 0 then
+      local msg = fill(W.win, v)
+      if S.hero.grow then
+        G.lv = G.lv + 1
+        G.max = G.max + S.hero.grow
+        G.hp = G.max
+        msg = msg .. "\n" .. fill(W.level, { lv = G.lv, max = G.max })
+      end
+      ui.dialog(nil, msg)
       result = true
-    elseif acted then
+    elseif result == nil and acted then
       local dmg = math.max(1, e.atk - 1 + rnd(3))
       bt.shake = frame() + 12
       G.hp = math.max(0, G.hp - dmg)
-      ui.dialog(nil, e.name .. "의 공격! " .. (e.msg or "") .. "\n" .. S.hero.name .. pp(S.hero.name, "은", "는") .. " " .. dmg .. " 피해를 입었다.")
-      if G.hp <= 0 then
-        ui.dialog(nil, { "눈앞이 캄캄해졌다...", "마지막으로 저장한 곳에서 다시 시작한다." })
-        bt = nil
-        if not restore() then fail("no save to return to") end
-        G.hp = S.hero.hp
-        error(ABORT, 0)
-      end
+      v.n, v.msg = dmg, e.msg or ""
+      ui.dialog(nil, fill(W.attack, v) .. "\n" .. fill(W.hurt, v))
+      if G.hp <= 0 then knocked_out() end
     end
   end
   bt = nil
@@ -359,7 +476,7 @@ end
 local function interact(g, th)
   local d = th.def
   if d.talk then
-    if type(d.talk) == "function" then d.talk(g, th) else ui.dialog(d.name, d.talk) end
+    if type(d.talk) == "function" then d.talk(g, th) else g.say(d.name, d.talk) end
   elseif d.foe then
     if g.battle(d.foe) then
       G.flags["beat:" .. th.id] = true
@@ -383,18 +500,28 @@ local function field_menu(g)
     ui.dialog("기술", #pages > 0 and pages or "아직 아는 기술이 없다.")
   elseif i == 3 then
     local atk, name = gear()
-    ui.dialog(S.hero.name, string.format("HP %d / %d\n공격력 +%d%s", G.hp, S.hero.hp, atk, name and (" (" .. name .. ")") or ""))
+    local lv = S.hero.grow and ("Lv" .. G.lv .. "  ") or ""
+    ui.dialog(S.hero.name, string.format("%sHP %d / %d\n공격력 +%d%s", lv, G.hp, G.max, atk,
+      name and (" (" .. name .. ")") or ""))
   end
 end
 
 -- ── 시작 · 이어하기 ──
 
 local function new_game(g)
-  G = { room = S.start.room, hp = S.hero.hp, dir = "down", flags = {}, items = {}, skills = {} }
+  G = fix({ room = S.start.room, hp = S.hero.hp, dir = S.start.dir or "down" })
   for id, sk in pairs(S.skills) do
     if sk.known then G.skills[id] = true end
   end
+  -- 시험용: 장 하나를 바로 해 보려면 start 에 깃발 · 기술 · 아이템 · 레벨을 미리 준다
   for id, n in pairs(S.start.items or {}) do G.items[id] = n end
+  for _, k in ipairs(S.start.flags or {}) do G.flags[k] = true end
+  for _, id in ipairs(S.start.skills or {}) do G.skills[id] = true end
+  if S.start.lv and S.hero.grow then
+    G.lv = S.start.lv
+    G.max = S.hero.hp + (G.lv - 1) * S.hero.grow
+    G.hp = G.max
+  end
   local x, y = S.start.x, S.start.y      -- 칸 번호로 (방 하나를 바로 시험할 때)
   if not x then x, y = spot(S.start.room, S.start.at or "@") end
   enter_room(S.start.room, x, y)
@@ -443,12 +570,14 @@ local function leave(dir, dx, dy)
 end
 
 local function field_update()
+  local walking = false          -- 이번 프레임에 한 칸을 막 다 걸었다 (누르고 이어 걷는 중)
   if mv then
     mv.t = mv.t + 1
     if mv.t < STEP then return end
     G.x, G.y = G.x + mv.dx, G.y + mv.dy
     mv = nil
     if arrived() then return end
+    walking = true
     -- 같은 프레임에 다음 칸으로 (누르고 있으면 멈칫하지 않고 이어 걷는다)
   end
   if btnp("b") or btnp("start") then return run(field_menu) end
@@ -464,8 +593,15 @@ local function field_update()
       local nx, ny = G.x + dx, G.y + dy
       if nx < 0 or ny < 0 or nx >= cur.map.w or ny >= cur.map.h then
         leave(dir, dx, dy)
-      elseif not cur.map:solid(nx, ny) and not thing_at(nx, ny) then
-        mv = { dx = dx, dy = dy, t = 0 }
+      else
+        local th = thing_at(nx, ny)
+        if th then
+          -- 적에게 걸어 들어가면 싸운다 (touch = false 면 A 로만)
+          if (btnp(dir) or walking) and (th.def.touch or (th.def.foe and th.def.touch ~= false)) then return run(interact, th) end
+        elseif not cur.map:solid(nx, ny) then
+          mv = { dx = dx, dy = dy, t = 0 }
+          G.step = G.step + 1
+        end
       end
       return
     end
@@ -489,16 +625,28 @@ local function camera()
   return -cx, TOP - cy, hx, hy
 end
 
-local function hero_sprite()
+-- 주인공 그림: <spr>_up · <spr>_down · <spr>_side (없으면 <spr>, 왼쪽은 뒤집기). 끝에 2 가 붙은 것은 걸음 그림
+local function hero_sprite(dir, step)
   local base = S.hero.spr
-  if G.dir == "up" and size[base .. "_up"] then return base .. "_up", false end
-  if G.dir == "down" and size[base .. "_down"] then return base .. "_down", false end
-  return base, G.dir == "left"
+  local name, flip
+  if dir == "up" and size[base .. "_up"] then name = base .. "_up"
+  elseif dir == "down" and size[base .. "_down"] then name = base .. "_down"
+  else
+    name = size[base .. "_side"] and (base .. "_side") or base
+    flip = dir == "left"
+  end
+  if step % 2 == 1 and size[name .. "2"] then name = name .. "2" end
+  return name, flip
 end
 
 local function bar(x, y, w, v, max)
   rect(x, y, w, 8, 1)
   rect(x + 2, y + 2, math.floor((w - 4) * v / max + 0.5), 4, 1, true)
+end
+
+local function status_text()
+  local lv = S.hero.grow and (" Lv" .. G.lv) or ""
+  return string.format("%s%s  HP %d/%d", S.hero.name, lv, G.hp, G.max)
 end
 
 local function draw_field()
@@ -511,14 +659,15 @@ local function draw_field()
       if s then spr(s, ox + th.cx * T, oy + th.cy * T, { scale = SCALE, flip = th.def.flip }) end
     end
   end
-  local s, flip = hero_sprite()
-  local bob = (mv and mv.t % 2 == 1) and -1 or 0
+  local s, flip = hero_sprite(G.dir, G.step)
+  local frames = size[s .. "2"] or s:sub(-1) == "2"       -- 걸음 그림이 있으면 통통 튀지 않는다
+  local bob = (mv and mv.t % 2 == 1 and not frames) and -1 or 0
   spr(s, ox + hx, oy + hy + bob, { scale = SCALE, flip = flip })
 
   rect(0, 0, 400, TOP, 1, true)
   text(6, 2, cur.def.name or cur.id, TX0)
-  local hp = string.format("%s  HP %d/%d", S.hero.name, G.hp, S.hero.hp)
-  text(394 - text_width(hp, TX), 2, hp, TX0)
+  local st = status_text()
+  text(394 - text_width(st, TX), 2, st, TX0)
 end
 
 local function draw_battle()
@@ -526,24 +675,25 @@ local function draw_battle()
   local e = bt.e
   local sx = (bt.shake > frame()) and ((frame() % 2) * 6 - 3) or 0
   -- 적
-  rect(12 + sx, 10, 170, 40, 1)
+  rect(12 + sx, 10, 190, 40, 1)
   text(20 + sx, 14, e.name, TX)
-  bar(20 + sx, 34, 150, bt.hp, e.hp)
+  bar(20 + sx, 34, 174, bt.hp, e.hp)
   local sz = size[e.spr] or { 10, 10 }
-  local sc = e.scale or 6
+  local sc = e.scale or math.max(1, 64 // sz[1])
   local ew, eh = sz[1] * sc, sz[2] * sc
   if not (bt.flash > frame() and frame() % 4 < 2) then
-    spr(e.spr, 200 - ew // 2 + sx, 130 - eh // 2, { scale = sc })
+    spr(e.spr, 200 - ew // 2 + sx, 150 - eh, { scale = sc })
   end
-  line(40, 132 + eh // 2, 360, 132 + eh // 2, gray(8))
+  line(40, 152, 360, 152, gray(8))
   -- 주인공
   local hx, hy = 230 + sx, 166
   rect(hx, hy, 160, 48, 0, true)
   rect(hx, hy, 160, 48, 1)
-  text(hx + 8, hy + 4, S.hero.name, TX)
-  local hp = string.format("HP %d/%d", G.hp, S.hero.hp)
+  local name = S.hero.name .. (S.hero.grow and (" Lv" .. G.lv) or "")
+  text(hx + 8, hy + 4, name, TX)
+  local hp = string.format("HP %d/%d", G.hp, G.max)
   text(hx + 152 - text_width(hp, TX), hy + 4, hp, TX)
-  bar(hx + 8, hy + 28, 144, G.hp, S.hero.hp)
+  bar(hx + 8, hy + 28, 144, G.hp, G.max)
 end
 
 local function draw_title()
@@ -551,11 +701,13 @@ local function draw_title()
   local t = S.title or "RPG"
   local w = text_width(t, TX2)
   text(200 - w // 2, 60, t, TX2)
-  local sz = size[S.hero.spr] or { 10, 10 }
-  spr(S.hero.spr, 200 - sz[1] * 2, 110, { scale = 4 })
+  local s = hero_sprite("down", 0)
+  local sz = size[s] or { 10, 10 }
+  local sc = math.max(1, 40 // sz[1])
+  spr(s, 200 - sz[1] * sc // 2, 110, { scale = sc })
   if not ui.busy() and (frame() // 15) % 2 == 0 then
-    local s = "A 버튼을 누르세요"
-    text(200 - text_width(s, TX) // 2, 230, s, TX)
+    local h = "A 버튼을 누르세요"
+    text(200 - text_width(h, TX) // 2, 230, h, TX)
   end
 end
 
@@ -577,7 +729,13 @@ local function check()
     if not S[k] then fail("story.lua: '%s' is missing", k) end
   end
   S.skills, S.items, S.enemies = S.skills or {}, S.items or {}, S.enemies or {}
-  if not size[S.hero.spr] then fail("story.lua: hero.spr '%s' is not in art.lua sprites", tostring(S.hero.spr)) end
+  local h = S.hero.spr
+  if not (size[h] or size[h .. "_side"] or size[h .. "_down"]) then
+    fail("story.lua: hero.spr '%s' is not in art.lua sprites (or %s_side · %s_down)", tostring(h), tostring(h), tostring(h))
+  end
+  for who, p in pairs(S.faces or {}) do
+    if not size[p] then fail("story.lua: faces['%s'] '%s' is not in art.lua sprites", who, tostring(p)) end
+  end
   for id, e in pairs(S.enemies) do
     if not size[e.spr] then fail("story.lua: enemies.%s.spr '%s' is not in art.lua sprites", id, tostring(e.spr)) end
     if e.weak and not S.skills[e.weak] then fail("story.lua: enemies.%s.weak '%s' is not in skills", id, e.weak) end
@@ -605,12 +763,15 @@ end
 
 function M.start(story, art)
   S, A = story, art
-  -- 쓰레기를 조금 더 자주 치운다 (기본은 살아 있는 메모리의 2 배까지 쌓아 둔다 — 256 KB 한도에 빠듯)
-  collectgarbage("incremental", 120)
+  T, SCALE = S.tile or T, S.scale or SCALE
+  W = {}
+  for k, v in pairs(WORDS) do W[k] = v end
+  for k, v in pairs(S.words or {}) do W[k] = v end
   for name, rows in pairs(A.sprites or {}) do
-    sprite(name, rows)
-    size[name] = { #rows[1], #rows }
+    local w, h = sprite(name, rows)
+    size[name] = { w, h }
   end
+  A.sprites = nil   -- 런타임에 등록했으니 글자 그림은 버린다 (Lua 메모리 아끼기)
   check()
 
   function init()

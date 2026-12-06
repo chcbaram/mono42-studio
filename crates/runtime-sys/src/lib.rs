@@ -331,6 +331,27 @@ mod tests {
         assert_eq!((vm.pixel(20, 2), vm.pixel(21, 3)), (0, 0)); // 2배: 'o' 가 2x2
     }
 
+    /// sprite(name, [[ 줄들 ]]): 글 하나로도 정의 (줄 앞뒤 빈칸 · 빈 줄 무시), 크기를 돌려준다.
+    #[test]
+    fn sprite_from_one_string() {
+        let mut vm = Vm::lock();
+        let src = r####"
+            local w, h = sprite("p", [[
+              #.
+              o#
+            ]])
+            log("%d %d", w, h)
+            log("%d %d", sprite("t", { "###", "###" }))
+            function draw() cls(1) spr("p", 0, 0) end
+        "####;
+        vm.load(src, "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["2 2", "3 2"]);
+        vm.frame(0).unwrap();
+        assert_eq!((vm.pixel(0, 0), vm.pixel(1, 0), vm.pixel(0, 1), vm.pixel(1, 1)), (1, 1, 0, 1));
+        let e = vm.load("sprite('x', [[\n##\n#\n]])", "t.lua").unwrap_err();
+        assert!(e.contains("row 2 has 1 chars"), "{e}");
+    }
+
     #[test]
     fn buttons_btn_and_btnp() {
         let mut vm = Vm::lock();

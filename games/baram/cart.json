@@ -1,0 +1,10 @@
+{
+  "id": "baram",
+  "title": "바람의 펌웨어 수련기",
+  "author": "",
+  "version": "0.1.0",
+  "api": 1,
+  "fps": 30,
+  "entry": "main.lua",
+  "template": "rpg"
+}

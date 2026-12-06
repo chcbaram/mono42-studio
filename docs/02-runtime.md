@@ -66,7 +66,7 @@ m42_lua.c                    Lua VM · API 바인딩 · 힙 한도 · 명령 수
 | `font_height()` → px | 지금 글꼴의 줄 높이 |
 | `map.new(rows, legend, [opt])` → 맵 | 글자 줄로 그린 타일 맵. `m:draw` · `m:hit` · `m:get` · `m:set` … (아래 "타일 맵") |
 | `ui.dialog` · `ui.menu` · `ui.ask` · `ui.run` · `ui.wait` · `ui.busy` · `ui.close` | 대화창 · 메뉴 (아래 "대화창 · 메뉴") |
-| `sprite(name, rows)` | 스프라이트 정의. `rows` = 같은 길이 문자열 목록. `#` 검정, `o` 흰색(불투명), `:` 회색 25%, `+` 50%, `%` 75%, 그 밖(`.` 등) 투명. 최대 128×128 |
+| `sprite(name, rows)` → w, h | 스프라이트 정의. `rows` = 같은 길이 문자열 목록, 또는 줄바꿈으로 나눈 글 하나 (`[[` … `]]`, 줄 앞뒤 빈칸 · 빈 줄 무시 — 표보다 Lua 메모리가 덜 든다). `#` 검정, `o` 흰색(불투명), `:` 회색 25%, `+` 50%, `%` 75%, 그 밖(`.` 등) 투명. 최대 128×128 |
 | `spr(name, x, y, [{flip=, flipy=, scale=}])` | 스프라이트 그리기. 없는 이름이면 오류 |
 | `btn(k)` / `btnp(k)` | 누르고 있음 / 이번 프레임에 막 눌림. `k` = `"up" "down" "left" "right" "a" "b" "start" "select"` 또는 0~7 |
 | `time()` / `frame()` | 불러온 뒤 지난 초 (프레임 수 ÷ fps) / 프레임 수 |

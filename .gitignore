@@ -3,3 +3,8 @@
 .DS_Store
 __pycache__/
 /dist
+
+# games/<게임>/ 에서 기기 · 사람마다 다른 것 (Studio 가 만들거나 다시 씀)
+/games/*/.mcp.json
+/games/*/CLAUDE.md
+/games/*/save.m42

@@ -79,29 +79,54 @@ return {
 |---|---|---|
 | `SKILLS` (이름, 최소, 최대, 메시지) | `skills = { id = { name, min, max, msg, known } }` | 번호 대신 id |
 | `ENEMIES` (… 약점, 설명, 단단함) | `enemies = { id = { name, spr, hp, atk, msg, weak, info, hard, boss } }` | `boss` (도망 못 감) 추가 |
-| `ITEMS` heal · duck, `EQUIPS` | `items = { id = { name, heal } 또는 { name, atk } }` | 장비도 아이템 (가진 것 중 센 것). duck 은 아직 없음 |
+| `ITEMS` heal · duck, `EQUIPS` | `items = { id = { name, heal } · { name, boost = 2 } · { name, atk } }` | 장비도 아이템 (가진 것 중 센 것) |
 | `FLAGS` (최대 32) | `g.flag` · `g.set` · `g.once` (아무 이름, 개수 제한 없음) | 미리 적을 필요 없음 |
 | `ROOMS` 12×8 글자 맵, 동서 출구 | `rooms = { id = { map, east/west/north/south, doors } }` 20×14 (더 크면 스크롤) | 네 방향 + 문 |
 | `ENTITIES` (방, x, y, 그림, 종류, 이름) | 맵 글자 + `things = { 글자 = { spr, name, talk, foe, hide, need } }` | 자리는 맵에 글자로 |
 | `SCRIPTS` (조건 need/nope, 블록, 문답, 행동 set/skill/item/battle/chain/end) | `talk = function(g) … end` (if · `g.*`) | 조건 · 행동 표 대신 Lua 코드. 갈래 · 되풀이가 자유롭다 |
 | `QUIZZES` | `g.quiz(who, q, 고르기, 정답, 맞을때, 틀릴때)` | 스크립트 안에 바로 |
-| `INTRO` · `GATE_OPEN` | `intro = function(g)`, 문은 `hide` 깃발 | |
+| `INTRO` · `GATE_OPEN` | `intro = function(g)`, 문은 `hide` 깃발 + 보스의 `win` 에서 대사 | |
+| 체크포인트 방 · 레벨 업 · 초상화 | 방의 `rest`, 주인공 `grow`, `faces` | |
 
 스크립트를 표가 아닌 **Lua 함수**로 바꾼 것이 가장 큰 차이다. 조건 · 행동 종류를 미리 정해 둘 필요가 없고, Claude Code 가 읽고 쓰기에도 이쪽이 자연스럽다.
 
+## 「바람의 펌웨어 수련기」 전체를 옮김 — `games/baram/`
+
+| 마을 (초상화 대화) | 광장 (철문 · 버그) | 하드폴트 전투 |
+|---|---|---|
+| ![마을](images/baram-village.png) | ![광장](images/baram-square.png) | ![전투](images/baram-battle.png) |
+
+킷이 실제 게임 하나를 끝까지 담을 수 있는지 보려고, 원본 게임 전체 (7 장 · 방 13 개 · 스승 7 · 버그 14 · 문답 8 · 대사 전부 · 그림 59 장)를 옮겼다.
+Studio 에서 `games/baram` 폴더를 열면 바로 플레이된다. 설계서는 [`games/baram/design.md`](../games/baram/design.md) (원본과 다른 점 표 포함).
+
+- **변환기** `tools/port-baram.py`: 원본 `story.py` · `gen_assets.py` 를 읽어 `story.lua` · `art.lua` 를 만든다. 한 번 옮길 때 쓴 것 — 이제 Lua 파일이 원본.
+  - 스크립트 표 (조건 need · nope, 블록, 문답, 행동, chain · end) → `talk = function(g)` 의 `if … elseif …` (chain 이면 `while` 로 다시 찾기). 문답은 `repeat until g.quiz(…)` (맞힐 때까지).
+  - 엔티티 (방, x, y) → 맵에 숫자 글자 + `things`, 그 칸의 원래 타일은 `floor`. 표지판 · 문 · 상자 · 제단 타일도 `things`.
+  - 경계 문자 · 풀 무늬(칸 자리 계산)는 맵 글자로 굳혔다. 그림 글자 `# . x -` → `# o + :`, 공백 → 투명.
+- **옮기며 킷에 넣은 것** (예시 모험도 그대로 돈다):
+  칸 크기 · 배율 (`tile` · `scale`), 걸음 그림 · 옆모습 (`hero_side` · `…2`), 초상화 (`faces`), 레벨 업 (`grow`), 다음 공격 2 배 아이템 (`boost`),
+  도망 70 % (`run_chance`, 보스는 못 함), 쉼터 (`rest`: 쓰러지면 진행은 두고 그곳으로), 사람 · 물건 밑 바닥 (`floor`), 걸어 들어가면 싸우기 (`touch`),
+  전투 문구 바꾸기 (`words`, 받침 맞춤), 시험용 `start` (`flags` · `skills` · `items` · `lv` · `dir`).
+- **런타임**: `sprite(name, [[ 줄들 ]])` — 그림을 글 하나로도 받고 크기 (w, h) 를 돌려준다. 줄마다 Lua 글 하나씩이던 것이 그림 하나에 글 하나가 되어 메모리가 줄었다.
+- 확인 (창 없이 `run`): 시작 → 소개 대화 (초상화), 광장 잔상 유령 전투 → 철문 열림 · 레벨 업, 13 방 끝까지 걷기, 커널 사당 수련 3 단계 (문답 → 수련용 버그 → 문답 · 근본원인) → 하드폴트 → 엔딩, 하드폴트에게 짐 → 쉼터 · HP 가득. 시험 `baram_game_runs` (엔진이 틀과 같은지 · 불러와 필드까지 · 힙 240 KB 아래).
+
 ## 한도
 
-- Lua 메모리: 엔진 약 59 KB + 예시 이야기 · 그림 약 30 KB, 불러온 뒤 살아 있는 것 약 106 KB (한도 256 KB). 방 하나 + 대사가 대략 5 ~ 8 KB. 엔진은 쓰레기를 조금 더 자주 치우게 해 둔다 (`collectgarbage("incremental", 120)`), 예시를 끝까지 해도 최고 약 170 KB.
-- 그림은 10×10 을 2 배 (20px 칸). 적은 전투에서 6 배 (`enemies.<id>.scale` 로 바꿈).
+- Lua 메모리 (한도 256 KB): 엔진 약 73 KB. 예시 모험은 불러온 뒤 약 110 KB · 최고 약 170 KB, `games/baram` 은 약 156 KB · 최고 약 207 KB.
+  - 엔진은 맨 앞에서 쓰레기를 자주 치우게 하고 (`collectgarbage("incremental", 110)` — 기본은 살아 있는 것의 2 배까지 쌓아 둔다), 그림을 등록한 뒤 글자 그림을 버린다.
+  - 이것 없이 처음 옮겼을 때는 `art.lua` 를 읽는 순간 최고치가 한도 (256 KB) 에 닿았다 (줄마다 글 하나 + 표 + 쓰레기).
+  - 더 큰 게임: 장마다 파일을 나눠 그 장에 들어갈 때 읽기, 또는 한도를 올리기 (기기 Lua 힙은 PSRAM 8 MB 에 둔다, 04 문서).
+- 그림은 칸 크기 / 배율 (기본 10×10 을 2 배 = 20px 칸, baram 은 16×16 을 2 배 = 32px 칸). 적은 전투에서 `enemies.<id>.scale` (기본 폭 64px 쯤).
 - 대사 한 쪽은 3줄 (넘치면 콘솔에 경고).
 
 ## 시험
 
 - `crates/app/src/sim.rs` `rpg_kit_new_game_and_continue`: 제목 → 새 게임 (소개 대화창) → 걷기 → 자동 저장 → 저장을 넣고 다시 불러 이어하기 (소개 없이 필드).
-- 창 없이 돌려 화면 확인 (`run --press`): 선배 대화 · 커피 받기, 현자 문답, 애벌레 전투 (이겨서 사라짐), 대장 전투 (약점 2 배) → 엔딩, 대장에게 짐 → 저장 자리 · HP 가득. 방 하나를 바로 시험하려면 `start = { room = "cave", x = 11, y = 6 }`.
+- `baram_game_runs`: `games/baram/rpg.lua` 가 틀의 `rpg.lua` 와 같은지 (엔진을 고치면 `cp crates/app/assets/templates/rpg/rpg.lua games/baram/`), 불러와 필드까지, 힙.
+- 창 없이 돌려 화면 확인 (`run --press`): 예시는 선배 대화 · 커피, 현자 문답, 애벌레 전투 (부딪혀 시작 · 이겨서 사라짐), 대장 → 엔딩, 대장에게 짐 → 저장 자리.
 
 ## 아직 없는 것 (다음 후보)
 
-- 「바람의 펌웨어 수련기」 전체 (7 장 · 방 13개)를 이 킷으로 옮기기 — 로드맵 2단계 "RPG 킷" 의 끝
-- 대화창 초상화 (런타임 `ui.dialog` 는 `portrait` 를 받는다, 킷에서 이름 → 그림 연결만 하면 됨), 고무오리(다음 공격 2 배) 같은 특수 아이템, 경험치 · 레벨
-- 움직이는 NPC · 밟으면 도는 칸 (함정 · 이벤트 칸), 음성 (`gen_voice.py`)
+- 소리: 원본의 beep · 대사 음성 (`gen_voice.py` WAV). 런타임에 소리 API 가 먼저 필요하다
+- 움직이는 NPC · 밟으면 도는 칸 (함정 · 이벤트 칸), 경험치 (지금 레벨은 이길 때마다 1)
+- 실제 기기에서 메모리 · 속도 재기 (PSRAM 위 Lua 힙)
