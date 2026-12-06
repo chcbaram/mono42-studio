@@ -18,6 +18,7 @@ const KEY_RLCD: &str = "rlcd_view";
 const KEY_FRAME: &str = "device_frame";
 const KEY_PROJECT: &str = "project_dir";
 const KEY_ROOT: &str = "projects_root";
+const KEY_TERM: &str = "terminal_app";
 /// 프로젝트 폴더를 훑어 바뀐 파일을 찾는 간격.
 const WATCH_EVERY: Duration = Duration::from_millis(500);
 /// 편집기에서 여는 파일 (글자 파일).
@@ -74,6 +75,10 @@ pub struct App {
     sim_tex: Option<TextureHandle>,
     about: bool,
     mcp_dlg: bool,
+    /// Ask Claude Code 창: 첫 요청 글 (None = 닫힘).
+    ask: Option<String>,
+    /// macOS 터미널 앱 (terminal::MAC_APPS).
+    term_app: String,
     /// Studio 창 ↔ MCP 프로세스 연결 (studio_* 도구). 열지 못하면 None.
     link: Option<(crate::link::Link, std::sync::mpsc::Receiver<crate::link::Req>)>,
     shot: Option<crate::dev::Shot>,
@@ -122,6 +127,8 @@ impl App {
             sim_tex: None,
             about: false,
             mcp_dlg: false,
+            ask: None,
+            term_app: get(KEY_TERM).unwrap_or_else(|| crate::terminal::MAC_APPS[0].to_string()),
             link: crate::link::link_file().and_then(|f| {
                 let ctx = cc.egui_ctx.clone();
                 crate::link::Link::start(&f, move || ctx.request_repaint()).ok()
@@ -516,6 +523,61 @@ impl App {
         }
     }
 
+    /// 터미널 창에서 이 프로젝트의 Claude Code 를 켠다. `.mcp.json` 이 없으면 먼저 쓴다 (예전에 만든 프로젝트).
+    fn open_terminal(&mut self, prompt: Option<&str>) {
+        let Some(dir) = self.project.dir.clone() else {
+            self.sim.note("메모리 예시는 폴더가 없다 — File > New project 로 먼저 만든다", true);
+            return;
+        };
+        self.save_current();
+        if !self.project.has_mcp_json() {
+            if let Err(e) = self.project.write_claude_files() {
+                self.sim.note(format!(".mcp.json: {e}"), true);
+            }
+        }
+        match crate::terminal::open_claude(&dir, prompt, &self.term_app) {
+            Ok(()) => self.sim.note(format!("터미널에서 Claude Code 를 켬: {}", dir.display()), false),
+            Err(e) => self.sim.note(format!("터미널을 열지 못함: {e}"), true),
+        }
+    }
+
+    fn ask_dialog_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut text) = self.ask.take() else { return };
+        let mut open = true;
+        let mut go = false;
+        let mut cancel = false;
+        theme::window_centered(ctx, "Ask Claude Code", &mut open, [560.0, 360.0], false, [true, false], |ui| {
+            ui.label(theme::text(
+                ui,
+                "만들고 싶은 게임을 적는다 (장르 · 스토리 · 캐릭터 · 규칙). 터미널에서 Claude Code 가 이 프로젝트 폴더로 켜지고 이 글을 첫 요청으로 받는다.",
+                Tone::Dim,
+            ));
+            ui.add_space(6.0);
+            ui.add(
+                egui::TextEdit::multiline(&mut text)
+                    .hint_text("예: 우주 고양이가 생선을 모으는 게임. 주인공 이름은 나비, 생선 15개를 모으면 엔딩. 말투는 반말.")
+                    .desired_rows(8)
+                    .desired_width(f32::INFINITY),
+            );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!text.trim().is_empty(), egui::Button::new("Open in terminal")).clicked() {
+                    go = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if go {
+            self.open_terminal(Some(&text));
+            return;
+        }
+        if open && !cancel {
+            self.ask = Some(text);
+        }
+    }
+
     fn template_dialog(&mut self) {
         let c = &self.project.cart;
         self.tpl_dlg = Some(TplDlg {
@@ -631,6 +693,13 @@ impl App {
                         Err(e) => self.sim.note(format!("CLAUDE.md: {e}"), true),
                     }
                 }
+                let has_dir = self.project.dir.is_some();
+                if ui.add_enabled(has_dir, egui::Button::new(m.item("Open Claude Code in terminal"))).clicked() {
+                    self.open_terminal(None);
+                }
+                if ui.add_enabled(has_dir, egui::Button::new(m.item("Ask Claude Code…"))).clicked() {
+                    self.ask = Some(String::new());
+                }
                 if let Some(d) = self.project.dir.clone() {
                     if ui.button(m.item("Copy Claude Code command")).clicked() {
                         ui.ctx().copy_text(format!("cd \"{}\" && claude", d.display()));
@@ -665,6 +734,16 @@ impl App {
             theme::menu_top(ui, "AI", false, false, |ui, m| {
                 if ui.button(m.item("MCP server settings…")).clicked() {
                     self.mcp_dlg = true;
+                }
+                if cfg!(target_os = "macos") {
+                    m.sub(ui, "Terminal app", true, |ui, m| {
+                        for app in crate::terminal::MAC_APPS {
+                            let mut cur = self.term_app.clone();
+                            if m.radio(ui, &mut cur, app.to_string(), app).clicked() {
+                                self.term_app = app.to_string();
+                            }
+                        }
+                    });
                 }
                 ui.add_enabled(false, egui::Button::new(m.item("Chat (API key) — TODO")));
             });
@@ -917,6 +996,7 @@ impl eframe::App for App {
             storage.set_string(KEY_PROJECT, dir);
         }
         storage.set_string(KEY_ROOT, self.projects_root.display().to_string());
+        storage.set_string(KEY_TERM, self.term_app.clone());
     }
 
     fn on_exit(&mut self) {
@@ -991,6 +1071,7 @@ impl eframe::App for App {
         });
         self.about = about;
         self.mcp_dialog_ui(&ctx);
+        self.ask_dialog_ui(&ctx);
         self.new_dialog_ui(&ctx);
         self.template_dialog_ui(&ctx);
     }

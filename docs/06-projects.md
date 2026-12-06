@@ -54,13 +54,30 @@ robo-star/
 | File > Save as template… | 지금 프로젝트를 내 틀로 |
 | Project > Open design.md | 설계서를 편집기에 |
 | Project > Update CLAUDE.md · .mcp.json | 안내 · MCP 설정을 지금 Studio 판으로 다시 씀 (API 가 늘었거나 실행 파일을 옮겼을 때) |
+| Project > Open Claude Code in terminal | 터미널 창을 띄워 이 폴더에서 `claude` 를 켠다 |
+| Project > Ask Claude Code… | 만들고 싶은 게임(장르 · 스토리 · 캐릭터)을 적으면, 그 글을 첫 요청으로 `claude` 를 켠다 |
 | Project > Copy Claude Code command | `cd "<폴더>" && claude` 를 클립보드에 |
+| AI > Terminal app (macOS) | Terminal / iTerm |
 
 - PROJECT 구역: 제목 · 폴더 · 틀 · 파일 목록. 파일을 누르면 편집기로 (고친 것이 있으면 먼저 저장). 글자 파일(`.lua .json .md .txt`)만 연다.
 - **파일 감시**: 0.5초마다 폴더를 훑는다 (숨은 파일 빼고, 깊이 4 · 500개까지). `.lua` · `cart.json` 이 바뀌면 콘솔에 `↻ 바뀜: …` 을 남기고 다시 실행. 편집기에 연 파일이 바뀌면 다시 읽는다 — 편집기에 저장 안 한 것이 있으면 덮지 않고 경고.
 - F5 는 저장 안 한 편집기 내용으로 돌린다 (파일은 그대로).
 - 지난 프로젝트를 다음에 다시 연다. 프로젝트가 없으면 메모리 예시(모으기 틀).
 - 개발용: `MONO42_PROJECT=DIR` 이면 그 프로젝트로 시작.
+
+## 터미널에서 Claude Code (`terminal.rs`)
+
+| OS | 방법 |
+|---|---|
+| macOS | 임시 폴더에 실행 스크립트(`.command`)를 쓰고 `open -a Terminal` (또는 iTerm) |
+| Windows | Windows Terminal(`wt -d <폴더> powershell …`), 없으면 새 PowerShell 창 — **아직 실제 Windows 에서 확인 안 함** |
+| Linux | x-terminal-emulator · gnome-terminal · konsole · xterm 중 있는 것 — **확인 안 함** |
+
+- 스크립트: 폴더로 이동 → `claude` 찾기 (GUI 앱은 PATH 가 짧아 사용자 셸에 묻고, 없으면 `~/.local/bin/claude`) → 실행 → 끝나면 셸이 남는다. 못 찾으면 설치 주소를 보인다.
+- 첫 요청은 파일로 넘긴다 (따옴표 · 줄바꿈 · 한글이 셸 인용에 걸리지 않게). 시험이 가짜 `claude` 로 폴더 · 인자를 확인한다.
+- 켜기 전에 편집기를 저장하고, `.mcp.json` 이 없으면 만든다 (예전 프로젝트).
+- 메모리 예시(폴더 없음)에서는 꺼져 있다.
+- 다음 (큰 작업): Studio 안 터미널 패널 (PTY + 터미널 해석 + egui 그리기, 한글 IME 확인과 같이).
 
 ## 창 없이: `new` · `run`
 
@@ -78,8 +95,9 @@ mono42-studio run DIR [--frames 120] [--press "0-40:right,60:a"] [--png shot.png
 ## Claude Code 로 만들기 (지금 되는 흐름)
 
 1. Studio: File > New project… (틀: 모으기 또는 빈 틀)
-2. Project > Copy Claude Code command → 터미널에 붙여 넣기
-3. Claude Code 에게: "우주 고양이가 생선을 모으는 게임으로 바꿔 줘. 엔딩은 …"
+2. Project > **Ask Claude Code…** 에 "우주 고양이가 생선을 모으는 게임. 엔딩은 …" 을 적고 Open in terminal
+   (또는 Open Claude Code in terminal 로 켜서 거기에 말한다)
+3. 처음이면 Claude Code 가 MCP 서버(mono42)를 쓸지 묻는다 → 승인
 4. Claude 는 `CLAUDE.md` 를 따라 `design.md` → `story.lua` (필요하면 `main.lua`) → MCP `sim_run` 으로 시험 · 화면 확인 (MCP 가 없으면 `run` 명령 + PNG)
 5. 저장할 때마다 Studio 시뮬레이터가 다시 실행 → 사람이 플레이
 

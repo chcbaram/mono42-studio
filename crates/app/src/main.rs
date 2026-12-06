@@ -12,6 +12,7 @@ mod mcp_tools;
 mod project;
 mod shell;
 mod sim;
+mod terminal;
 mod theme;
 
 /// Windows GUI 프로그램은 콘솔이 없다: 터미널에서 실행했으면 그 콘솔에 붙인다 (`icon` 의 출력이 보이게).
