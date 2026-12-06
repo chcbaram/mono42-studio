@@ -27,7 +27,7 @@ Rust + egui(eframe 0.37), macOS · Linux · Windows. 모양은 baram-can-studio 
 | STATS | FRAME · API · BUTTONS(눌린 버튼) · LUA HEAP(지금 / 한도 / 최고) · LUA OPS(프레임당 명령 수, 최근 1초 평균 · 최대. 자리 폭 고정이라 떨리지 않음) | 기기 프레임 시간 추정 |
 | 상태 줄 | SIM 상태(실행 · 멈춤 · 오류) · Lua 힙 | 기기 · SD · MCP 상태 |
 
-메뉴는 Run · View · Help(About) · File(Quit) 만 동작한다. 나머지는 자리만 있다.
+메뉴는 Run · View · Help(About: 버전 · GitHub 링크) · File(Quit) 만 동작한다. 나머지는 자리만 있다.
 
 ## 실행 흐름
 

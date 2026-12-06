@@ -229,3 +229,4 @@ ap/modules/
   - 시험: runtime-sys 14개, assets 4개 통과. clippy 경고 0, arm-check 경고 0 (런타임 코드 약 21 KB)
   - 남은 것: TTF 변환, Studio 글꼴 미리보기 · 부분 집합 화면, 카트 `fonts/` 불러오기
 - **2026-12-06 — STATS LUA OPS 떨림 고침**: 프레임마다 값 · 글자 길이가 바뀌어 좌우로 떨렸다 → 최근 1초 평균 · 최대를 자리 폭 고정으로 (`sim.rs` `ops_stats`). LUA HEAP 숫자도 자리 폭 고정
+- **2026-12-06 — GitHub 공개**: https://github.com/chcbaram/mono42-studio (public). About 창에 저장소 링크 (`Cargo.toml` `repository` 값)
