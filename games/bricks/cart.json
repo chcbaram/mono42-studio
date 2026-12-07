@@ -1,0 +1,10 @@
+{
+  "id": "bricks",
+  "title": "벽돌 깨기",
+  "author": "",
+  "version": "0.1.0",
+  "api": 1,
+  "fps": 30,
+  "entry": "main.lua",
+  "template": "blank"
+}

@@ -48,8 +48,10 @@ mono42-studio/
 ├─ games/
 │  ├─ baram/               「바람의 펌웨어 수련기」 RPG 킷 판 (게임 폴더 — Studio 에서 열면 플레이, 10 문서)
 │  ├─ bugtap/              버그 잡기 — 터치 API 예제 (02 문서 "터치")
-│  └─ tiltball/            공 굴리기 — 기울기 · 진동 API 예제 (02 문서 "진동 · 기울기")
-│                          둘 다 앱에 넣어 File > Examples 로 바로 연다 (project.rs EXAMPLES)
+│  ├─ tiltball/            공 굴리기 — 기울기 · 진동 API 예제 (02 문서 "진동 · 기울기")
+│  ├─ blocks/              블록 쌓기 — 떨어지는 블록 퍼즐 (줄 지우기 · 단계)
+│  └─ bricks/              벽돌 깨기 — 판으로 공을 튕겨 벽돌을 깸 (방향키 · 끌기 · 기울이기)
+│                          모두 앱에 넣어 File > Examples 로 바로 연다 (project.rs EXAMPLES)
 └─ docs/                  문서 (목차 README.md), images/ 는 블록도 SVG
 ```
 

@@ -122,6 +122,16 @@ const EXAMPLES: &[Example] = &[
         "기울기 · 진동 API 예제 — 기울여 공을 굴려 별을 모은다 (STATS 의 TILT 패드)",
         ["cart.json", "main.lua", "design.md"]
     ),
+    example!(
+        "blocks",
+        "떨어지는 블록 퍼즐 — 옮기고 돌려 가로줄을 채우면 지워진다",
+        ["cart.json", "main.lua", "design.md"]
+    ),
+    example!(
+        "bricks",
+        "벽돌 깨기 — 판을 움직여 공을 튕겨 벽돌을 깬다 (방향키 · 끌기 · 기울이기)",
+        ["cart.json", "main.lua", "design.md"]
+    ),
 ];
 
 pub fn examples() -> Vec<Template> {
@@ -592,7 +602,7 @@ mod tests {
     #[test]
     fn examples_open_run_and_copy() {
         let ex = examples();
-        for n in ["baram", "bugtap", "tiltball"] {
+        for n in ["baram", "bugtap", "tiltball", "blocks", "bricks"] {
             assert!(ex.iter().any(|t| t.info.name == n), "{n}");
         }
         for t in &ex {
