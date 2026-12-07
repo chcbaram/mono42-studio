@@ -75,7 +75,7 @@ mono42-proto  아직 app 이 쓰지 않음 (USB 단계에서 연결)
 | 할 일 | 명령 |
 |---|---|
 | 앱 실행 | `cargo run` (빠르게: `cargo run --release`) |
-| 전체 시험 | `cargo test` — runtime-sys 24개 (그리기 · 한글 · 스프라이트 · 버튼 · 오류 · 무한 반복 · 힙 한도 · 난수 · 회색 · 글꼴 · require · 저장 · 맵 · 대화창 · 소리 · 터치 · 진동 · 기울기 · 시각), assets 4개 (BDF · .m42f · 글자 범위), app 39개 (… · MCP 도구 · 찾기 · 문법 색 · 터미널 · RPG 킷 · games/baram · 예제 여섯 · 입력 기록 문법), mcp 3개 (프로토콜 · base64), proto 2개 |
+| 전체 시험 | `cargo test` — runtime-sys 24개 (그리기 · 한글 · 스프라이트 · 버튼 · 오류 · 무한 반복 · 힙 한도 · 난수 · 회색 · 글꼴 · require · 저장 · 맵 · 대화창 · 소리 · 터치 · 진동 · 기울기 · 시각), assets 4개 (BDF · .m42f · 글자 범위), app 40개 (… · MCP 도구 · 찾기 · 문법 색 · 터미널 · RPG 킷 · games/baram · 예제 여섯 · 입력 기록 문법), mcp 3개 (프로토콜 · base64), proto 2개 |
 | 정적 검사 | `cargo clippy --all-targets` (경고 0 유지) |
 | 서식 | `cargo fmt` |
 | 기기용 컴파일 확인 | `tools/arm-check.sh` — arm-none-eabi-gcc, Cortex-M33, 펌웨어와 같은 `-Wall`. 링크는 안 함 |

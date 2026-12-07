@@ -84,6 +84,13 @@ pub struct App {
     touch: Option<(i32, i32)>,
     /// 기울기 (g, STATS 의 패드로 정함). 놓은 판 = (0, 0).
     tilt: (f32, f32),
+    /// date() 시각 = PC 현지 시각 + 이 차이 (초, STATS 의 CLOCK 으로 바꿈). 앱을 다시 켜면 0.
+    clock_off: i64,
+    /// CLOCK 값을 눌러 고치는 중인 글.
+    clock_edit: Option<String>,
+    /// 오른쪽 패널에서 시뮬레이터가 쓸 폭 (스크롤 막대 몫을 늘 뺀 값). 스크롤 막대가 생기고 없어질 때마다
+    /// 폭이 바뀌면, 경계 크기에서 본체 ↔ 화면만이 프레임마다 번갈아 겹쳐 보였다.
+    right_w: f32,
     show_left: bool,
     show_right: bool,
     show_console: bool,
@@ -155,6 +162,9 @@ impl App {
             mouse: Buttons::default(),
             touch: None,
             tilt: (0.0, 0.0),
+            clock_off: 0,
+            clock_edit: None,
+            right_w: 0.0,
             show_left: true,
             show_right: true,
             show_console: true,
@@ -1512,7 +1522,7 @@ impl App {
         }
         if let Some(t) = self.sim_tex.as_ref().map(|t| t.id()) {
             // 정수 배율 (실제 픽셀 기준, 1비트 픽셀이 뭉개지지 않게). 본체를 두르면 1배도 안 들어갈 때만 화면만.
-            let avail = ui.available_width();
+            let avail = self.right_w;
             let ppp = ui.ctx().pixels_per_point();
             // 실제 픽셀 배율. 1pt 보다 작게는 줄이지 않는다 (Retina 에서 1배 = 반 크기라 너무 작다).
             let fit = |w: f32| ((avail * ppp) / w).floor().min(3.0 * ppp.ceil());
@@ -1566,13 +1576,23 @@ impl App {
                 None => theme::text(ui, "--", Tone::Dim),
             });
             ui.end_row();
-            theme::field(ui, "tilt");
-            ui.horizontal(|ui| {
-                tilt_pad(ui, &mut self.tilt);
-                let (x, y) = self.tilt;
-                let t = if x == 0.0 && y == 0.0 { Tone::Dim } else { Tone::Info };
-                ui.label(theme::text(ui, format!("x {x:+.2}\ny {y:+.2}"), t));
-            });
+            // 이름 칸과 값 칸을 같은 높이 (패드 높이) 로 잡고 그 안에서 세로 가운데 — ui.horizontal 은 첫 높이가
+            // 한 줄이라 그보다 큰 패드가 아래로 밀려 이름과 어긋났다
+            let h = 2.0 * ui.spacing().interact_size.y; // tilt_pad 크기
+            theme::field_h(ui, "tilt", h);
+            ui.allocate_ui_with_layout(
+                egui::vec2(ui.available_width(), h),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    tilt_pad(ui, &mut self.tilt);
+                    let (x, y) = self.tilt;
+                    let t = if x == 0.0 && y == 0.0 { Tone::Dim } else { Tone::Info };
+                    ui.label(theme::text(ui, format!("x {x:+.2}\ny {y:+.2}"), t));
+                },
+            );
+            ui.end_row();
+            theme::field(ui, "clock");
+            self.clock_row(ui);
             ui.end_row();
             theme::field(ui, "vibrate");
             let v = self.sim.vm().vibe();
@@ -1618,6 +1638,54 @@ impl App {
                 None => "--".to_string(),
             });
             ui.end_row();
+        });
+    }
+
+    /// STATS 의 CLOCK: 시뮬레이터 시각 (date()) 보기 · 바꾸기. 값을 누르면 글로 고치고, 단추로 ±1분 · ±1시간 · 지금.
+    fn clock_row(&mut self, ui: &mut egui::Ui) {
+        let now = pc_clock() + self.clock_off;
+        ui.vertical(|ui| {
+            ui.add_space(6.0); // 위 줄 (TILT 패드) 과 붙지 않게
+            if let Some(buf) = &mut self.clock_edit {
+                let r = ui.add(
+                    egui::TextEdit::singleline(buf)
+                        .desired_width(170.0)
+                        .font(egui::TextStyle::Monospace)
+                        .hint_text("2026-12-07 06:59:50"),
+                );
+                if !r.has_focus() && !r.lost_focus() {
+                    r.request_focus();
+                }
+                if r.lost_focus() {
+                    if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        match parse_clock(buf.trim(), now) {
+                            Some(t) => self.clock_off = t - pc_clock(),
+                            None => self.sim.note(format!("CLOCK: '{}' 를 못 읽었다 (예: 2026-12-07 06:59:50 · 06:59)", buf.trim()), true),
+                        }
+                    }
+                    self.clock_edit = None;
+                }
+            } else {
+                let tone = if self.clock_off == 0 { Tone::Normal } else { Tone::Warn };
+                let r = ui
+                    .add(egui::Label::new(theme::text(ui, clock_text(now), tone)).sense(egui::Sense::click()))
+                    .on_hover_text("date() 가 보는 시각. 눌러서 바꾸기 (2026-12-07 06:59:50 · 06:59:50 · 06:59), Enter 로 정함 · Esc 그만");
+                if r.clicked() {
+                    self.clock_edit = Some(clock_text(now)[..19].to_string());
+                }
+            }
+            ui.horizontal(|ui| {
+                for (label, d) in [("-1h", -3600), ("-1m", -60), ("+1m", 60), ("+1h", 3600)] {
+                    if ui.small_button(label).clicked() {
+                        self.clock_off += d;
+                    }
+                }
+                let off = self.clock_off != 0;
+                if ui.add_enabled(off, egui::Button::new("now").small()).on_hover_text("PC 시각으로 되돌리기").clicked() {
+                    self.clock_off = 0;
+                }
+            });
+            ui.add_space(4.0);
         });
     }
 
@@ -1862,7 +1930,7 @@ impl eframe::App for App {
             self.sim.paused = true;
             self.sim.frame(self.keys | self.mouse);
         }
-        self.sim.set_clock(chrono::Local::now().naive_local().and_utc().timestamp()); // date() = PC 의 현지 시각
+        self.sim.set_clock(pc_clock() + self.clock_off); // date() = PC 의 현지 시각 (+ STATS 에서 바꾼 만큼)
         self.sim.tick(self.keys | self.mouse, std::time::Instant::now());
         let sound = self.sim.take_audio(usize::MAX);
         if self.sound_on && self.sim.running() {
@@ -1906,15 +1974,20 @@ impl eframe::App for App {
                 .show(ui, |ui| self.term_right_panel(ui));
         }
         if self.show_right {
-            // 최소 폭: LCD 픽셀 하나가 1pt 이상 (Retina 에서 실제 2배) 으로 들어가게. 패널 안쪽 여백 · 스크롤바 몫 30.
-            let min_w = if self.device_frame { shell::BODY_W } else { rt::SCREEN_W as f32 } + 30.0;
+            // 최소 폭: LCD 픽셀 하나가 1pt 이상 (Retina 에서 실제 2배) 으로 들어가게. 패널 안쪽 여백 30 + 스크롤바 몫
+            // (시뮬레이터 폭은 막대 몫을 늘 빼고 잰다 — right_w)
+            let bar = ui.spacing().scroll.allocated_width().max(ui.spacing().scroll.bar_width);
+            let min_w = if self.device_frame { shell::BODY_W } else { rt::SCREEN_W as f32 } + 30.0 + bar;
             egui::Panel::right("right")
                 .resizable(true)
                 .default_size(min_w)
                 .min_size(min_w)
                 .frame(frame)
                 .show(ui, |ui| {
-                    // 시뮬레이터를 크게 하면 STATS 가 패널 아래로 넘친다
+                    // 시뮬레이터를 크게 하면 STATS 가 패널 아래로 넘친다. 시뮬레이터 폭은 스크롤 막대가 있든 없든
+                    // 같게 (막대 몫을 늘 뺀다) — 아니면 막대 때문에 배율 · 본체 여부가 프레임마다 바뀐다
+                    let bar = ui.spacing().scroll.allocated_width().max(ui.spacing().scroll.bar_width);
+                    self.right_w = (ui.available_width() - bar).max(1.0);
                     egui::ScrollArea::vertical().id_salt("right").auto_shrink([false, false]).show(ui, |ui| self.right_panel(ui));
                 });
         }
@@ -2076,6 +2149,33 @@ fn short_path(ui: &egui::Ui, dir: &std::path::Path, width: f32) -> String {
     format!("…/{}", parts.last().copied().unwrap_or_default())
 }
 
+/// PC 의 현지 시각 (1970-01-01 00:00 부터 초, 시간대를 더한 값) — 런타임 m42_clock_set 에 넣는 꼴.
+fn pc_clock() -> i64 {
+    chrono::Local::now().naive_local().and_utc().timestamp()
+}
+
+/// `2026-12-07 06:59:50 Mon` (현지 시각 초 → 글).
+fn clock_text(sec: i64) -> String {
+    chrono::DateTime::from_timestamp(sec, 0).map_or("--".into(), |t| t.format("%Y-%m-%d %H:%M:%S %a").to_string())
+}
+
+/// CLOCK 에 친 글 → 현지 시각 초. `YYYY-MM-DD HH:MM[:SS]` 또는 `HH:MM[:SS]` (날짜는 지금 것 그대로).
+fn parse_clock(s: &str, now: i64) -> Option<i64> {
+    use chrono::{NaiveDateTime, NaiveTime};
+    for f in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"] {
+        if let Ok(t) = NaiveDateTime::parse_from_str(s, f) {
+            return Some(t.and_utc().timestamp());
+        }
+    }
+    let day = chrono::DateTime::from_timestamp(now, 0)?.date_naive();
+    for f in ["%H:%M:%S", "%H:%M"] {
+        if let Ok(t) = NaiveTime::parse_from_str(s, f) {
+            return Some(day.and_time(t).and_utc().timestamp());
+        }
+    }
+    None
+}
+
 /// 기울기 패드: 점을 끌어 기울인다 (원 안 = -1 ~ 1 g, 오른쪽 · 아래로 끌면 그쪽이 내려감). 두 번 누르면 평평하게.
 fn tilt_pad(ui: &mut egui::Ui, tilt: &mut (f32, f32)) {
     use egui::{pos2, vec2, Stroke};
@@ -2104,4 +2204,21 @@ fn tilt_pad(ui: &mut egui::Ui, tilt: &mut (f32, f32)) {
     let col = if *tilt == (0.0, 0.0) { theme::tone(ui, Tone::Dim) } else { p.info };
     painter.circle_filled(dot, 4.0, col);
     resp.on_hover_text("끌어서 기울이기 (오른쪽 · 아래로 끌면 그쪽이 내려감) · 두 번 누르면 평평하게");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clock_text, parse_clock};
+
+    #[test]
+    fn clock_text_and_parse() {
+        let t = crate::sim::TEST_CLOCK; // 2026-01-01 (목) 09:00:00
+        assert_eq!(clock_text(t), "2026-01-01 09:00:00 Thu");
+        assert_eq!(parse_clock("2026-01-01 09:00:00", 0), Some(t));
+        assert_eq!(parse_clock("2026-01-01 09:00", 0), Some(t));
+        assert_eq!(parse_clock("06:59:50", t), Some(t - 2 * 3600 - 10), "날짜는 그대로");
+        assert_eq!(parse_clock("23:30", t), Some(t + 14 * 3600 + 30 * 60));
+        assert_eq!(parse_clock("내일", t), None);
+        assert_eq!(parse_clock("25:00", t), None);
+    }
 }
