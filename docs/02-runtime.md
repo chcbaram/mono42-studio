@@ -282,7 +282,7 @@ TODO — **시간 디더링** (프레임마다 점을 번갈아 켜 진짜 중�
 - **동시 음은 8 개**: 더 많은 화음은 오래된 음부터 끊긴다 (1단계의 음 고르기 그대로). 효과음 4 채널은 따로라 게임 배경 음악 + 효과음이 함께 된다.
 - C 에서: `m42_midi_play(path, loop, vol 0~256, speed 256=1배, &why)` · `m42_midi_stop()` · `m42_midi_busy()` · `m42_midi_length_ms()`. 서스테인 · 벤드: `m42_snd_sustain(part, on)` · `m42_snd_bend(part, -8192~8191)`.
 - 시뮬레이터: 메모리 프로젝트 (예제) 는 `.mid` 도 런타임에 넘기고, 폴더 프로젝트는 폴더에서 바로 읽는다. 음성과 MIDI 가 같이 읽으니 연 파일을 4 개까지 들고 있는다. Studio 파일 목록에서 `.mid` 는 `.wav` 와 같은 소리 표시.
-- 예제 `games/jukebox` (주크박스): 곡 목록에서 골라 재생 · 빠르기 · 반복 · 다음 곡, 진행 막대. 곡 5 개는 Mutopia Project 의 Public Domain MIDI (출처 `games/jukebox/design.md`).
+- 예제 `games/jukebox` (주크박스): 곡 목록에서 골라 재생 · 빠르기 · 반복 · 다음 곡, 진행 막대, 소리 크기 (`snd.volume`, save 로 기억). 곡 5 개는 Mutopia Project 의 Public Domain MIDI (출처 `games/jukebox/design.md`).
 - 기기 크기: `m42_midi.o` 코드 약 2.4 KB · RAM 약 1 KB.
 
 ### 터치 (2026-12-06)
