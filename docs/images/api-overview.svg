@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="590" viewBox="0 0 960 590">
+<title>MONO42 Lua API 한눈에</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+<rect width="960" height="590" fill="#FFFFFF"/>
+<text x="24" y="38" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="22" fill="#222" font-weight="bold" text-anchor="start">MONO42 Lua API</text>
+<text x="206" y="38" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13" fill="#555" text-anchor="start">— 게임은 Lua 로, 아래 함수만 부르면 기기와 시뮬레이터에서 똑같이 돈다</text>
+<rect x="24" y="56" width="180" height="46" rx="6" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="1.6"/>
+<text x="114.0" y="75.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13.5" fill="#222" font-weight="bold" text-anchor="middle">init()</text>
+<text x="114.0" y="93.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">불러올 때 한 번</text>
+<rect x="234" y="56" width="180" height="46" rx="6" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="1.6"/>
+<text x="324.0" y="75.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13.5" fill="#222" font-weight="bold" text-anchor="middle">update()</text>
+<text x="324.0" y="93.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">30 fps · 입력 · 움직임</text>
+<path d="M204,79 L232,79" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="444" y="56" width="180" height="46" rx="6" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="1.6"/>
+<text x="534.0" y="75.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13.5" fill="#222" font-weight="bold" text-anchor="middle">draw()</text>
+<text x="534.0" y="93.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">화면 그리기</text>
+<path d="M414,79 L442,79" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M624,79 L658,79 L658,112 L324,112 L324,103" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="700" y="74" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">색: 0 흰색 · 1 검정 · gray(n)</text>
+<text x="700" y="94" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">좌표: 화면 픽셀 (0,0 = 왼쪽 위)</text>
+<rect x="24" y="128" width="296" height="102" rx="8" fill="#FFFFFF" stroke="#3C8D50" stroke-width="1.6"/>
+<path d="M24,158 L24,136 Q24,128 32,128 L312,128 Q320,128 320,136 L320,158 Z" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
+<text x="36" y="149" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">그리기</text>
+<text x="36" y="180" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#3C8D50" font-weight="bold" text-anchor="start">cls  pset  line  rect  circ  gray</text>
+<text x="36" y="202" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">400×300 1비트 화면</text>
+<text x="36" y="219" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">회색 17단계 (디더)</text>
+<rect x="332" y="128" width="296" height="102" rx="8" fill="#FFFFFF" stroke="#3C8D50" stroke-width="1.6"/>
+<path d="M332,158 L332,136 Q332,128 340,128 L620,128 Q628,128 628,136 L628,158 Z" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
+<text x="344" y="149" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">글자</text>
+<text x="344" y="180" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#3C8D50" font-weight="bold" text-anchor="start">text  text_width  font</text>
+<text x="344" y="202" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">한글 16×16 · 영문 8×16</text>
+<text x="344" y="219" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">글꼴 3종 · 배율 · 테두리 · 줄바꿈</text>
+<rect x="640" y="128" width="296" height="102" rx="8" fill="#FFFFFF" stroke="#3C8D50" stroke-width="1.6"/>
+<path d="M640,158 L640,136 Q640,128 648,128 L928,128 Q936,128 936,136 L936,158 Z" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
+<text x="652" y="149" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">스프라이트</text>
+<text x="652" y="180" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#3C8D50" font-weight="bold" text-anchor="start">sprite  spr</text>
+<text x="652" y="202" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">글자 격자로 그리는 그림</text>
+<text x="652" y="219" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">뒤집기 · 정수 배 · 회색</text>
+<rect x="24" y="242" width="296" height="102" rx="8" fill="#FFFFFF" stroke="#4A78B0" stroke-width="1.6"/>
+<path d="M24,272 L24,250 Q24,242 32,242 L312,242 Q320,242 320,250 L320,272 Z" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1.6"/>
+<text x="36" y="263" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">버튼</text>
+<text x="36" y="294" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#4A78B0" font-weight="bold" text-anchor="start">btn  btnp</text>
+<text x="36" y="316" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">방향키 · A · B · START · SELECT</text>
+<text x="36" y="333" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">누르고 있음 / 막 눌림</text>
+<rect x="332" y="242" width="296" height="102" rx="8" fill="#FFFFFF" stroke="#4A78B0" stroke-width="1.6"/>
+<path d="M332,272 L332,250 Q332,242 340,242 L620,242 Q628,242 628,250 L628,272 Z" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1.6"/>
+<text x="344" y="263" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">터치</text>
+<text x="344" y="294" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#4A78B0" font-weight="bold" text-anchor="start">touch  touchp  touchr</text>
+<text x="344" y="316" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">LCD 터치 한 점 (x, y)</text>
+<text x="344" y="333" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">닿음 · 톡 · 뗌</text>
+<rect x="640" y="242" width="296" height="102" rx="8" fill="#FFFFFF" stroke="#4A78B0" stroke-width="1.6"/>
+<path d="M640,272 L640,250 Q640,242 648,242 L928,242 Q936,242 936,250 L936,272 Z" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1.6"/>
+<text x="652" y="263" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">진동 · 기울기</text>
+<text x="652" y="294" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#4A78B0" font-weight="bold" text-anchor="start">vibrate  tilt</text>
+<text x="652" y="316" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">진동 모터 (ms · 무늬 · 세기)</text>
+<text x="652" y="333" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">IMU 기울기 (g)</text>
+<rect x="24" y="356" width="296" height="102" rx="8" fill="#FFFFFF" stroke="#C9A227" stroke-width="1.6"/>
+<path d="M24,386 L24,364 Q24,356 32,356 L312,356 Q320,356 320,364 L320,386 Z" fill="#FFF6D6" stroke="#C9A227" stroke-width="1.6"/>
+<text x="36" y="377" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">소리</text>
+<text x="36" y="408" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#8A6A00" font-weight="bold" text-anchor="start">snd.tone  snd.play  snd.voice</text>
+<text x="36" y="430" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">합성 4 채널 · 음표 글 "C5 E5 G5"</text>
+<text x="36" y="447" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">WAV 음성 (대사)</text>
+<rect x="332" y="356" width="296" height="102" rx="8" fill="#FFFFFF" stroke="#6A5AA8" stroke-width="1.6"/>
+<path d="M332,386 L332,364 Q332,356 340,356 L620,356 Q628,356 628,364 L628,386 Z" fill="#EEEAF8" stroke="#6A5AA8" stroke-width="1.6"/>
+<text x="344" y="377" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">타일 맵</text>
+<text x="344" y="408" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#6A5AA8" font-weight="bold" text-anchor="start">map.new  m:draw  m:hit</text>
+<text x="344" y="430" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">글자 한 칸 = 타일 한 칸</text>
+<text x="344" y="447" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">그리기 · 충돌 · 찾기</text>
+<rect x="640" y="356" width="296" height="102" rx="8" fill="#FFFFFF" stroke="#6A5AA8" stroke-width="1.6"/>
+<path d="M640,386 L640,364 Q640,356 648,356 L928,356 Q936,356 936,364 L936,386 Z" fill="#EEEAF8" stroke="#6A5AA8" stroke-width="1.6"/>
+<text x="652" y="377" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">대화창 · 메뉴</text>
+<text x="652" y="408" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#6A5AA8" font-weight="bold" text-anchor="start">ui.dialog  ui.menu  ui.ask  ui.run</text>
+<text x="652" y="430" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">초상화 대화 · 고르기</text>
+<text x="652" y="447" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">차례대로 쓰는 이벤트 (코루틴)</text>
+<rect x="24" y="470" width="296" height="102" rx="8" fill="#FFFFFF" stroke="#B04A6A" stroke-width="1.6"/>
+<path d="M24,500 L24,478 Q24,470 32,470 L312,470 Q320,470 320,478 L320,500 Z" fill="#FCEBEF" stroke="#B04A6A" stroke-width="1.6"/>
+<text x="36" y="491" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">저장</text>
+<text x="36" y="522" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#B04A6A" font-weight="bold" text-anchor="start">save.set  save.get</text>
+<text x="36" y="544" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">기기를 꺼도 남는다 (16 KB)</text>
+<text x="36" y="561" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">수 · 글 · 표</text>
+<rect x="332" y="470" width="296" height="102" rx="8" fill="#FFFFFF" stroke="#8A8A8A" stroke-width="1.6"/>
+<path d="M332,500 L332,478 Q332,470 340,470 L620,470 Q628,470 628,478 L628,500 Z" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="1.6"/>
+<text x="344" y="491" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">시간 · 난수</text>
+<text x="344" y="522" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#4A4A4A" font-weight="bold" text-anchor="start">time  frame  rnd</text>
+<text x="344" y="544" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">30 fps 프레임 · 초</text>
+<text x="344" y="561" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">같은 입력 → 같은 결과</text>
+<rect x="640" y="470" width="296" height="102" rx="8" fill="#FFFFFF" stroke="#8A8A8A" stroke-width="1.6"/>
+<path d="M640,500 L640,478 Q640,470 648,470 L928,470 Q936,470 936,478 L936,500 Z" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="1.6"/>
+<text x="652" y="491" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">모듈 · 기록</text>
+<text x="652" y="522" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#4A4A4A" font-weight="bold" text-anchor="start">require  log  print</text>
+<text x="652" y="544" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">파일 나누기 (story.lua …)</text>
+<text x="652" y="561" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">Studio 콘솔 · 시험 출력</text>
+</svg>

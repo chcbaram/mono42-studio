@@ -124,6 +124,116 @@ def overview():
     s.save("overview.svg")
 
 
+def runtime_simple():
+    """런타임 계층을 한눈에: 게임 → 런타임 (기기 · PC 공통) → 호스트 둘 → 장치."""
+    s = Svg(760, 470, "MONO42 런타임 계층 (간단히)")
+    s.box(20, 20, 720, 60, GRAY, "게임 카트 (Lua)", ["main.lua · story.lua · art.lua …    init() · update() · draw()"])
+    s.arrow([(380, 80), (380, 112)], "Lua API (cls · text · btn · snd · ui · save …)", at=(392, 101), anchor="start")
+    s.frame(20, 112, 720, 120, RT, "MONO42 런타임  runtime/ (C + Lua 5.4)")
+    chips = ["Lua VM", "화면 · 글자", "입력", "소리", "맵 · 대화창", "저장"]
+    cw = 106
+    for i, t in enumerate(chips):
+        s.box(36 + i * (cw + 10), 150, cw, 40, ("#FFFFFF", RT[1]), t, title_size=12.5, r=6)
+    s.text(380, 218, "기기와 PC 가 같은 C 소스 한 벌 — 하드웨어 · OS 코드가 없다", 12, SUB, anchor="middle")
+    s.arrow([(195, 232), (195, 270)], both=True)
+    s.arrow([(565, 232), (565, 270)], both=True)
+    s.text(380, 256, "m42_*() — 프레임 · 화면 · 입력 · 소리 · 파일", 11.5, SUB, anchor="middle")
+    s.box(20, 270, 350, 70, DEV, "기기 펌웨어", ["RP2350 · m42_app.c"])
+    s.box(390, 270, 350, 70, PC, "PC 시뮬레이터", ["Studio · runtime-sys · sim.rs"])
+    s.arrow([(195, 340), (195, 372)], both=True)
+    s.arrow([(565, 340), (565, 372)], both=True)
+    s.box(20, 372, 350, 78, GRAY, "기기 장치", ["LCD 400×300 · 버튼 · 터치", "스피커 · 진동 · IMU · SD"])
+    s.box(390, 372, 350, 78, GRAY, "PC", ["창 · 키보드 · 마우스", "스피커 · 프로젝트 폴더"])
+    s.save("runtime-simple.svg")
+
+
+def runtime_stack():
+    """02 문서 "계층" 의 층 표: 층 이름 | 하는 일, 층 사이에 주고받는 것."""
+    s = Svg(780, 520, "MONO42 런타임 층과 주고받는 것")
+    lw, rx, rw = 170, 210, 550
+
+    def row(y, h, color, name, sub, lines):
+        s.box(20, y, lw, h, color, name, [sub] if sub else [], title_size=13.5, mono_lines=True)
+        s.box(rx, y, rw, h, ("#FFFFFF", color[1]), None, lines, center=False)
+
+    def link(y, label):
+        s.arrow([(105, y), (105, y + 34)])
+        s.text(120, y + 22, label, 12, SUB)
+
+    row(20, 56, GRAY, "게임 스크립트", "main.lua …", ["전역 함수 init() · update() · draw() 를 정의한다", "story.lua · art.lua 등은 require 로"])
+    link(76, "Lua API — cls · text · spr · btn · touch · tilt · vibrate · snd · map · ui · save (아래 표)")
+    row(110, 56, RT, "m42_lua.c", "Lua 5.4 VM", ["API 바인딩 · Lua 힙 한도 256 KB", "프레임당 명령 수 세기 (끝없는 반복 막기) · io / os 없음"])
+    link(166, "C 함수 호출")
+    # 엔진: 모듈 칩 두 줄
+    s.box(20, 200, lw, 120, RT, "엔진 (C)", ["하드웨어를 모른다"], title_size=13.5)
+    s.box(rx, 200, rw, 120, ("#FFFFFF", RT[1]), None, [])
+    mods = [
+        ("m42_fb", "화면 1비트"), ("m42_font", "글꼴 · 한글"), ("m42_spr", "스프라이트"), ("m42_btn", "버튼 · 터치"),
+        ("m42_log", "기록"), ("m42_map", "타일 맵"), ("m42_ui", "대화창 · 메뉴"), ("m42_save", "저장"),
+        ("m42_snd", "소리"), ("m42_io", "진동 · 기울기"),
+    ]
+    mw = 98
+    for i, (t, d) in enumerate(mods):
+        r_, c = divmod(i, 5)
+        c_ = MAP if t in ("m42_map", "m42_ui") else SAVE if t == "m42_save" else RT
+        s.box(rx + 12 + c * (mw + 8), 212 + r_ * 54, mw, 46, c_, t, [d], title_size=12, r=6)
+    s.arrow([(105, 320), (105, 372)], both=True)
+    s.text(120, 338, "호스트가 넣는 것: 버튼 · 터치 · 기울기 · 파일 읽기 (require · 저장 · 음성)", 12, SUB)
+    s.text(120, 358, "호스트가 꺼내는 것: 프레임버퍼 · 소리 샘플 · 진동 세기 · 기록 · 저장 쓰기", 12, SUB)
+    s.box(20, 372, lw, 128, DEV, "호스트", ["하드웨어 · OS"], title_size=13.5)
+    s.box(rx, 372, 268, 128, DEV, "기기 펌웨어", ["m42_app.c (04 문서)", "LCD · 버튼 · 터치 · IMU", "I2S 스피커 · 진동 모터 · SD"])
+    s.box(rx + 282, 372, 268, 128, PC, "PC 시뮬레이터", ["crates/app/src/sim.rs", "창 · 키보드 · 마우스", "스피커 (cpal) · 프로젝트 폴더"])
+    s.save("runtime-stack.svg")
+
+
+# Lua API 한눈에 (공유용): (묶음, 색, 대표 함수, 설명 두 줄). 모든 함수가 아니라 주요 기능만 — 전체는 02 문서 표.
+API_GROUPS = [
+    ("그리기", RT, "cls  pset  line  rect  circ  gray", ["400×300 1비트 화면", "회색 17단계 (디더)"]),
+    ("글자", RT, "text  text_width  font", ["한글 16×16 · 영문 8×16", "글꼴 3종 · 배율 · 테두리 · 줄바꿈"]),
+    ("스프라이트", RT, "sprite  spr", ["글자 격자로 그리는 그림", "뒤집기 · 정수 배 · 회색"]),
+    ("버튼", PC, "btn  btnp", ["방향키 · A · B · START · SELECT", "누르고 있음 / 막 눌림"]),
+    ("터치", PC, "touch  touchp  touchr", ["LCD 터치 한 점 (x, y)", "닿음 · 톡 · 뗌"]),
+    ("진동 · 기울기", PC, "vibrate  tilt", ["진동 모터 (ms · 무늬 · 세기)", "IMU 기울기 (g)"]),
+    ("소리", DEV, "snd.tone  snd.play  snd.voice", ["합성 4 채널 · 음표 글 \"C5 E5 G5\"", "WAV 음성 (대사)"]),
+    ("타일 맵", MAP, "map.new  m:draw  m:hit", ["글자 한 칸 = 타일 한 칸", "그리기 · 충돌 · 찾기"]),
+    ("대화창 · 메뉴", MAP, "ui.dialog  ui.menu  ui.ask  ui.run", ["초상화 대화 · 고르기", "차례대로 쓰는 이벤트 (코루틴)"]),
+    ("저장", SAVE, "save.set  save.get", ["기기를 꺼도 남는다 (16 KB)", "수 · 글 · 표"]),
+    ("시간 · 난수", GRAY, "time  frame  rnd", ["30 fps 프레임 · 초", "같은 입력 → 같은 결과"]),
+    ("모듈 · 기록", GRAY, "require  log  print", ["파일 나누기 (story.lua …)", "Studio 콘솔 · 시험 출력"]),
+]
+
+
+def api_overview():
+    s = Svg(960, 590, "MONO42 Lua API 한눈에")
+    s.text(24, 38, "MONO42 Lua API", 22, INK, True)
+    s.text(206, 38, "— 게임은 Lua 로, 아래 함수만 부르면 기기와 시뮬레이터에서 똑같이 돈다", 13, SUB)
+    # 생명주기 줄
+    flow = [("init()", "불러올 때 한 번"), ("update()", "30 fps · 입력 · 움직임"), ("draw()", "화면 그리기")]
+    for i, (f, d) in enumerate(flow):
+        x = 24 + i * 210
+        s.box(x, 56, 180, 46, GRAY, f, [d], title_size=13.5, r=6)
+        if i:
+            s.arrow([(x - 30, 79), (x - 2, 79)])
+    s.arrow([(24 + 2 * 210 + 180, 79), (24 + 2 * 210 + 214, 79), (24 + 2 * 210 + 214, 112), (24 + 210 + 90, 112), (24 + 210 + 90, 103)])
+    s.text(700, 74, "색: 0 흰색 · 1 검정 · gray(n)", 12, SUB)
+    s.text(700, 94, "좌표: 화면 픽셀 (0,0 = 왼쪽 위)", 12, SUB)
+    cw, ch, gx, gy = 296, 102, 12, 12
+    for i, (name, color, funcs, desc) in enumerate(API_GROUPS):
+        r, c = divmod(i, 3)
+        x, y = 24 + c * (cw + gx), 128 + r * (ch + gy)
+        fill, stroke = color
+        s.parts.append(
+            f'<rect x="{x}" y="{y}" width="{cw}" height="{ch}" rx="8" fill="#FFFFFF" stroke="{stroke}" stroke-width="1.6"/>'
+        )
+        s.parts.append(f'<path d="M{x},{y + 30} L{x},{y + 8} Q{x},{y} {x + 8},{y} L{x + cw - 8},{y} Q{x + cw},{y} {x + cw},{y + 8} L{x + cw},{y + 30} Z" fill="{fill}" stroke="{stroke}" stroke-width="1.6"/>')
+        s.text(x + 12, y + 21, name, 14, INK, True)
+        ink = {GRAY[1]: "#4A4A4A", DEV[1]: "#8A6A00"}.get(stroke, stroke)  # 흐린 테두리 색은 글자에서 진하게
+        s.text(x + 12, y + 52, funcs, 12.5, ink, True, mono=True)
+        for k, d in enumerate(desc):
+            s.text(x + 12, y + 74 + k * 17, d, 12, SUB)
+    s.save("api-overview.svg")
+
+
 def runtime():
     s = Svg(960, 680, "MONO42 게임 런타임 계층")
     s.box(20, 20, 920, 64, GRAY, "게임 카트 (Lua)", ["main.lua · story.lua …   전역 함수 init() · update() · draw()"])
@@ -269,6 +379,9 @@ def run_flow():
 
 if __name__ == "__main__":
     overview()
+    runtime_simple()
+    runtime_stack()
+    api_overview()
     runtime()
     files()
     run_flow()

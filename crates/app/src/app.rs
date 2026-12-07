@@ -630,6 +630,15 @@ impl App {
         }
     }
 
+    /// 폴더가 있는 프로젝트인가. 메모리 프로젝트면 Save copy as 를 띄우고, 복사했으면 true.
+    fn ensure_dir(&mut self, ctx: &egui::Context) -> bool {
+        if self.project.dir.is_none() {
+            self.sim.note("메모리 프로젝트라 Claude Code 를 켤 폴더가 없다 — 먼저 폴더로 복사한다", false);
+            self.copy_dialog(ctx);
+        }
+        self.project.dir.is_some()
+    }
+
     /// File > Save copy as: 새 폴더 이름을 받아 지금 파일을 복사하고 그 폴더를 연다.
     fn copy_dialog(&mut self, ctx: &egui::Context) {
         let Some(dir) = rfd::FileDialog::new()
@@ -1259,17 +1268,23 @@ impl App {
                 let _ = ui.button(m.item("Screenshot"));
             });
             theme::menu_top(ui, "AI", false, false, |ui, m| {
-                // Claude Code 켜기 (자주 쓰는 순서)
-                let has_dir = self.project.dir.is_some();
-                if ui.add_enabled(has_dir, egui::Button::new(m.item("Claude Code in Studio"))).clicked() {
+                // Claude Code 켜기 (자주 쓰는 순서). Claude Code 는 폴더에서 일하므로, 메모리 프로젝트 (예제 · 처음 예시) 면
+                // 먼저 Save copy as 로 폴더에 복사하고 이어서 켠다 (꺼 두면 왜 안 되는지 모른다)
+                let tip = if self.project.dir.is_some() { "" } else { "메모리 프로젝트 — 먼저 폴더로 복사한다 (Save copy as)" };
+                let item = |ui: &mut egui::Ui, label: &str| {
+                    let r = ui.button(m.item(label));
+                    if tip.is_empty() { r } else { r.on_hover_text(tip) }
+                };
+                if item(ui, "Claude Code in Studio").clicked() && self.ensure_dir(ui.ctx()) {
                     self.start_term(ui.ctx(), None);
                 }
-                if ui.add_enabled(has_dir, egui::Button::new(m.item("Ask Claude Code…"))).clicked() {
+                if item(ui, "Ask Claude Code…").clicked() && self.ensure_dir(ui.ctx()) {
                     self.ask = Some(String::new());
                 }
-                if ui.add_enabled(has_dir, egui::Button::new(m.item("Open in terminal window"))).clicked() {
+                if item(ui, "Open in terminal window").clicked() && self.ensure_dir(ui.ctx()) {
                     self.open_terminal(None);
                 }
+                let has_dir = self.project.dir.is_some();
                 if let Some(d) = self.project.dir.clone() {
                     if ui.button(m.item("Copy command")).clicked() {
                         ui.ctx().copy_text(format!("cd \"{}\" && claude", d.display()));

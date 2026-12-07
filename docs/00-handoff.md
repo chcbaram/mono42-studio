@@ -187,13 +187,16 @@ ap/modules/
 - AI 품질: 빈 프로젝트 생성은 들쭉날쭉 → 킷 + 설계서 확인 + 자동 시험으로 범위 좁힘
 - egui 한글 IME (2절 확인 항목)
 
-## 9. 다음 세션에서 먼저 할 일 (제안)
+## 9. 다음 세션에서 먼저 할 일 (제안, 2026-12-06 갱신)
 
-1. 저장소 `mono42-studio` (사용자가 생성, 이 문서는 `docs/00-handoff.md` 로 둠) 에 Cargo 워크스페이스 구성 ( `crates/app`, `crates/runtime-sys`(C 런타임 빌드), `crates/mcp`, `crates/proto`(USB), `runtime/`(C + Lua 소스, 펌웨어와 공유))
-2. baram-can-studio 에서 `theme.rs`·글꼴 가져와 빈 창 + 메뉴 막대 + 상태 줄 + STUDIO 3단 배치
-3. `runtime/`: 1비트 프레임버퍼 + `cls/spr/text/btn` 최소 API + Lua 바인딩 → Studio 시뮬레이터 패널에 표시
-4. `app_api.h` 와 `story.py` 를 읽고 API v1·RPG 킷 데이터 형식 문서(`docs/`) 작성
-5. 한글 IME 확인 결과를 이 문서 2절에 기록
+처음 계획의 1~5 (워크스페이스 · 테마 · 런타임 최소 API · 시뮬레이터 · 한글 IME) 는 끝났다. 지금 되는 것: 런타임 API (그리기 · 글꼴 · 스프라이트 · 맵 · 대화창 · 저장 · 소리 · 터치 · 진동 · 기울기), RPG 킷, 예제 셋 (File > Examples), MCP · CLI 시험 도구. 아래는 남은 것.
+
+1. **기기 연결 · RUN/STOP** (Device 메뉴, 5.6절 USB 프로토콜) — 사용자가 보류함. 꺼내기 전에 물어본다
+2. **실기기 (PCB 도착 후)**: 런타임을 펌웨어로 (rp2350-pico2 구조 bsp/hw/ap, `runtime/` 은 `ap/modules/` 아래). 호스트가 할 일 — 프레임마다 `m42_btn_set` · `m42_touch_set` (터치 I2C1) · `m42_tilt_set` (IMU I2C0 0x6A) 넣기, `m42_vm_frame` 뒤 `m42_vibe()` → 모터, `m42_snd_mix` → I2S DMA, `m42_snd_set_stream` → SD 읽기. 메모리 · 속도 실측 (baram 힙 최고 약 223 KB / 시험 한도 240 KB — 지켜볼 것, `OPS_BUDGET` 추정값 바꾸기)
+3. API v1 확정 문서 (README 표의 "다음") — 지금 API 표는 `crates/app/assets/project/CLAUDE.md` 가 기준
+4. Studio 한 / 영 전환 — 지금은 메뉴 · 패널 글자 영문, 안내 · 콘솔 글은 한국어로 섞여 있음 (사용자 질문, 아직 없음)
+5. baram 대사 음성 배포 — 저장소에서 뺐다 (`.gitignore`). 필요하면 Releases 첨부 · Git LFS 중에서 정한다
+6. 필요할 때: 여러 점 터치 · 끌기 몸짓, 자이로
 
 ### 진행 기록
 - **2026-12-06 — 1번 · 2번 완료**
@@ -290,3 +293,6 @@ ap/modules/
 - **2026-12-06 — Run 메뉴를 열면 Studio 가 꺼지던 것 고침**: 소리 때 넣은 `Run > Sound` 체크 항목이 체크 칸 없는 메뉴 (`menu_top(.., gutter = false, ..)`) 에 있어 `theme.rs` 의 debug_assert 에 걸렸다 (디버그 빌드만). Run 메뉴를 체크 칸 메뉴로. 메뉴를 열린 채로 찍어 확인
 - **2026-12-06 — 터치 API · 예제 바로 열기** (02-runtime.md "터치", 06-projects.md): 런타임 `touch()` · `touchp()` · `touchr()` → x, y (한 점, 화면 픽셀, 호스트가 `m42_touch_set`). 런타임 대화창은 톡 = A, 메뉴는 항목을 톡 = 고름. 시뮬레이터: LCD 화면을 마우스로 누르면 터치 (STATS `TOUCH`), 창 없이 `--press` · MCP 에 `@XxY`. 입력 기록을 `cli::Press` (버튼 + 터치) 로. 예제 게임 `games/bugtap` (버그 잡기: 톡 · 방향키 + A, 최고 기록 저장, 끝 메뉴도 톡). File > Examples ▸ (예제 게임 baram · bugtap 을 앱에 넣어 둠 + 내장 틀, 메모리로 바로 열림) · File > Save copy as… (새 폴더로 복사해 열기). 오른쪽 패널도 스크롤 (시뮬레이터를 크게 하면 STATS 가 넘침, 사용자). 시험 `touch_api_and_ui` · `examples_open_run_and_copy` · press 문법 (runtime-sys 22 · app 39), arm-check 경고 0. 창 없이 확인: 칸마다 톡 → 8 마리, 끝 메뉴 "처음으로" 톡 → 제목. 다음: 진동 · 기울기 (IMU)
 - **2026-12-06 — 진동 · 기울기 API** (02-runtime.md "진동 · 기울기"): 런타임 `m42_io.c` — `vibrate(ms | {켬, 끔, …}, [세기])` · `vibrating()` · `tilt()` → x, y, z (g). 진동 시간은 `m42_vm_frame` 이 프레임마다 줄이고 호스트는 `m42_vibe()` 세기를 읽는다, 기울기는 호스트가 `m42_tilt_set` (mg). Studio: 진동이 나면 본체가 떨림 (원래 있던 `shake` 자리), STATS `TILT` 패드 (끌기 · 두 번 눌러 평평) · `VIBRATE`. 창 없이 `^XxY` · `-- vibrate: N frames`. 예제 `games/tiltball` (공 굴리기: 기울여 별 다섯, 벽 부딪힘 = 빠르기만큼 진동, 구멍 = 무늬, 방향키로도) 를 File > Examples 에. 만들다 걸린 것: `snd.tone(90 + speed * 20, …)` 처럼 소수 Hz 가 오류 → `snd.tone` · `opt` 의 수를 반올림해 받게. 시험 `vibrate_and_tilt` (100 ms = 3 프레임, 무늬, 세기, 멈춤, 16 칸 넘으면 오류, tilt 값) · press `^` 문법 · 예제 셋 (runtime-sys 23 · app 39). 다음: 기기 연결 · 실기기 (보류 중), 여러 점 터치 · 자이로는 필요할 때
+- **2026-12-07 — 메모리 프로젝트에서 AI 메뉴가 꺼져 있던 것** (06-projects.md): Claude Code 항목이 폴더 있는 프로젝트에서만 켜져서, File > Examples 로 연 예제에서는 회색이라 이유를 알 수 없었다 (사용자). 이제 늘 켜 두고, 폴더가 없으면 먼저 Save copy as (`ensure_dir`) → 복사했으면 이어서 켠다. 마우스를 올리면 까닭 안내
+- **2026-12-07 — 단순 런타임 블록도 · 문서 맞추기**: `docs/images/runtime-simple.svg` (게임 → 런타임 한 벌 → 기기 펌웨어 / PC 시뮬레이터 → 장치, `tools/gen-doc-images.py` `runtime_simple`) 를 02-runtime "계층" · 09 3절에서 기존 자세한 그림 앞에 (기존 `runtime.svg` 는 그대로, 사용자). 지금까지 한 것을 문서에 맞춤: 02 호스트 할 일 (터치 · 기울기 · 진동 · 소리 · 음성 스트림) · 파일 표 (`m42_snd.c` · `m42_io.c`) · 기기 크기 (코드 약 39 KB · RAM 약 68 KB), 09 층 표, 01 시험 개수 (23 · 39), 03 STATS (TOUCH · TILT · VIBRATE). 02 "계층" 의 글 그림 (코드 블록) 은 그림 `runtime-stack.svg` 로 (층 이름 | 하는 일, 층 사이 주고받는 것, 엔진 모듈 10 개, 사용자). 자세한 `runtime.svg` 에는 아직 소리 · 터치 · 진동 · 기울기 모듈이 없다
+- **2026-12-07 — Lua API 한눈에 (공유용)**: `docs/images/api-overview.svg` (`gen-doc-images.py` `api_overview`, 묶음 12 개 카드 + init → update → draw 흐름 · 색 · 좌표) 와 같은 내용의 표를 02-runtime "Lua API" 맨 앞에 (전체 표는 그 아래 "전체"), README 첫머리에도 그림. 모든 함수가 아니라 주요 기능만 (사용자)

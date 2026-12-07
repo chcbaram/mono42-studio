@@ -4,24 +4,24 @@
 
 ## 계층
 
+한눈에 — 게임은 Lua API 만 부르고, 런타임 (C) 은 기기 · PC 가 같은 소스 한 벌이며, 하드웨어는 호스트가 맡는다.
+
+![런타임 계층 (간단히)](images/runtime-simple.svg)
+
+자세히 — 모듈 · 호스트 함수까지:
+
 ![런타임 계층](images/runtime.svg)
 
-```
-게임 스크립트 main.lua       init() · update() · draw()
-        │  Lua API (아래 표)
-m42_lua.c                    Lua VM · API 바인딩 · 힙 한도 · 명령 수 세기
-        │
-엔진 (C)                     m42_fb.c  m42_font.c  m42_spr.c  m42_btn.c  m42_log.c  m42_map.c  m42_ui.c  m42_save.c
-        │  프레임버퍼 · 버튼 상태 · 기록 · 저장 파일
-호스트                       기기: 펌웨어 m42_app.c (04 문서)  /  PC: crates/app/src/sim.rs
-```
+층마다 하는 일과 층 사이에 주고받는 것:
 
-규칙: **하드웨어 · OS 코드를 runtime/ 에 두지 않는다.** 호스트가 할 일은 셋뿐이다.
+![런타임 층과 주고받는 것](images/runtime-stack.svg)
 
-0. 파일을 읽고 쓰는 함수를 준다 — `m42_vm_set_reader(fn, ctx)` (require · 저장 읽기), `m42_vm_set_writer(fn, ctx)` (저장 쓰기). 없으면 require 는 실패, 저장은 VM 안에만
-1. 프레임마다 버튼 상태를 넣는다 — `m42_btn_set(mask)`
+규칙: **하드웨어 · OS 코드를 runtime/ 에 두지 않는다.** 호스트가 할 일은 이것뿐이다.
+
+0. 파일을 읽고 쓰는 함수를 준다 — `m42_vm_set_reader(fn, ctx)` (require · 저장 읽기), `m42_vm_set_writer(fn, ctx)` (저장 쓰기), `m42_snd_set_stream(fn, ctx)` (음성 WAV 를 조금씩). 없으면 require 는 실패, 저장은 VM 안에만, 음성은 "no file"
+1. 프레임마다 입력을 넣는다 — 버튼 `m42_btn_set(mask)`, 터치 `m42_touch_set(down, x, y)`, 기울기 `m42_tilt_set(x, y, z)` (mg, 바뀔 때만이라도)
 2. `m42_vm_frame()` 을 부른다 (`update()` → `draw()`)
-3. 프레임버퍼 `m42_fb()` 를 화면에 내보낸다
+3. 프레임버퍼 `m42_fb()` 를 화면에, `m42_vibe()` 세기를 진동 모터에, `m42_snd_mix(buf, 16000 / fps)` 소리를 스피커에 내보낸다
 4. 끝내기 전에 `m42_vm_close()` (또는 `m42_vm_save_flush()`) — 미뤄 둔 저장을 쓴다
 
 그림으로 보는 구조 · 실행 순서는 [09-game-lifecycle.md](09-game-lifecycle.md).
@@ -37,17 +37,40 @@ m42_lua.c                    Lua VM · API 바인딩 · 힙 한도 · 명령 수
 | `src/m42_font.c` | UTF-8 글자 출력 · 글꼴 등록부. 내장 `default`(영문 8×16, 한글 음절 16×16 조합형) + 등록한 `.m42f` (비례폭). 배율 · 테두리 · 줄바꿈 (05 문서) |
 | `src/m42_font_data.h` | 글꼴 비트맵 (nu40dk-kit `hangul` 에서 자동 추출, 직접 고치지 않음) |
 | `src/m42_spr.c` | 글자 격자 스프라이트: 정의 · 이름으로 그리기 · 좌우/상하 뒤집기 · 정수 배 · 회색 (한 점 4비트) |
-| `src/m42_btn.c` | 버튼 상태 (btn · btnp), 난수 (xorshift32) |
+| `src/m42_btn.c` | 버튼 상태 (btn · btnp), 터치 (touch · touchp · touchr), 난수 (xorshift32) |
 | `src/m42_log.c` | 기록 고리 버퍼 (64줄 × 192자, 가득 차면 오래된 줄부터 버림) |
 | `src/m42_lua.c` | Lua VM · API 바인딩 |
 | `src/m42_map.c` | 타일 맵 `map.new` (아래 "타일 맵") |
 | `src/m42_ui.c` | 대화창 · 메뉴 `ui.*` (아래 "대화창 · 메뉴") |
 | `src/m42_save.c` | 게임 저장 `save.*` (아래 "게임 저장") |
-| `src/m42_internal.h` | 위 셋을 m42_lua.c 에 잇는 내부 헤더 |
+| `src/m42_snd.c` | 소리 `snd.*`: 합성 4 채널 + WAV 음성 채널, `m42_snd_mix` (아래 "소리") |
+| `src/m42_io.c` | 진동 `vibrate` · 기울기 `tilt` (아래 "진동 · 기울기") |
+| `src/m42_internal.h` | 맵 · 대화창 · 저장 · 소리 · 진동을 m42_lua.c 에 잇는 내부 헤더 (`m42_*_open`) |
 | `fonts/` | 내장 `.m42f` 글꼴 (Galmuri 9 · 11, OFL). `.c` 없음 — 호스트가 등록 |
 | `lua/src/` | Lua 5.4.9 원본. 쓰지 않는 `lua.c luac.c linit.c liolib.c loslib.c loadlib.c ldblib.c` 는 뺐다 |
 
 ## Lua API (지금 되는 것)
+
+한눈에 (주요 기능만 — 공유용. 전체는 아래 표):
+
+![MONO42 Lua API 한눈에](images/api-overview.svg)
+
+| 묶음 | 주요 함수 | 무엇 |
+|---|---|---|
+| 그리기 | `cls` `pset` `line` `rect` `circ` `gray` | 400×300 1비트 화면, 회색 17단계 (디더) |
+| 글자 | `text` `text_width` `font` | 한글 16×16 · 영문 8×16, 글꼴 3종 · 배율 · 테두리 · 줄바꿈 |
+| 스프라이트 | `sprite` `spr` | 글자 격자로 그리는 그림, 뒤집기 · 정수 배 · 회색 |
+| 버튼 | `btn` `btnp` | 방향키 · A · B · START · SELECT, 누르고 있음 / 막 눌림 |
+| 터치 | `touch` `touchp` `touchr` | LCD 터치 한 점 — 닿음 · 톡 · 뗌 |
+| 진동 · 기울기 | `vibrate` `tilt` | 진동 모터 (ms · 무늬 · 세기), IMU 기울기 (g) |
+| 소리 | `snd.tone` `snd.play` `snd.voice` | 합성 4 채널 · 음표 글 `"C5 E5 G5"`, WAV 음성 |
+| 타일 맵 | `map.new` `m:draw` `m:hit` | 글자 한 칸 = 타일 한 칸, 그리기 · 충돌 · 찾기 |
+| 대화창 · 메뉴 | `ui.dialog` `ui.menu` `ui.ask` `ui.run` | 초상화 대화 · 고르기, 차례대로 쓰는 이벤트 |
+| 저장 | `save.set` `save.get` | 기기를 꺼도 남는다 (16 KB) |
+| 시간 · 난수 | `time` `frame` `rnd` | 30 fps, 같은 입력 → 같은 결과 |
+| 모듈 · 기록 | `require` `log` `print` | 파일 나누기, Studio 콘솔 · 시험 출력 |
+
+### 전체
 
 생명주기: `init()` 은 불러올 때 한 번, 그 뒤 30 fps 로 `update()` → `draw()`. 셋 다 없어도 된다.
 색 `c`: **0 = 흰색, 1 = 검정, `gray(n)` = 회색**. 생략하면 1 (`cls` 만 0). 좌표는 정수로 자른다. 화면 밖은 잘린다.
@@ -290,7 +313,7 @@ LCD 터치 한 점 (기기: I2C1 터치 칩). 버튼처럼 호스트가 프레�
 
 | 부분 | 코드 (flash) | 고정 RAM |
 |---|---|---|
-| 런타임 | 약 21 KB (그중 `default` 글꼴 14 KB). Galmuri `.m42f` 는 따로 (05 문서) | 약 65 KB (화면 15 KB · 스프라이트 37 KB · 기록 12 KB) |
+| 런타임 | 약 39 KB (그중 `default` 글꼴 15 KB). Galmuri `.m42f` 는 따로 (05 문서) | 약 68 KB (화면 15 KB · 스프라이트 38 KB · 기록 12 KB · 소리 2.4 KB) |
 | Lua 5.4.9 | 약 90 KB | — (힙은 실행 중 할당) |
 
 경고 0 으로 컴파일된다. pico-sdk 없이 컴파일만 하므로 링크 · 실제 동작은 기기가 나온 뒤 확인한다.

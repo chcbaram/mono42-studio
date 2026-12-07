@@ -4,6 +4,10 @@ MONO42(RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트)용 게임을 �
 
 ![MONO42 전체 구조](images/overview.svg)
 
+게임은 Lua 로 만든다. 주요 기능 (전체 표는 [02-runtime.md](02-runtime.md) "Lua API"):
+
+![MONO42 Lua API 한눈에](images/api-overview.svg)
+
 처음이면 [09-game-lifecycle.md](09-game-lifecycle.md) 부터: 게임이 어떤 파일로 저장되고 어떻게 실행되는지 그림으로 설명한다.
 
 | 문서 | 내용 |
