@@ -194,7 +194,7 @@ API_GROUPS = [
     ("버튼", PC, "btn  btnp", ["방향키 · A · B · START · SELECT", "누르고 있음 / 막 눌림"]),
     ("터치", PC, "touch  touchp  touchr", ["LCD 터치 한 점 (x, y)", "닿음 · 톡 · 뗌"]),
     ("진동 · 기울기", PC, "vibrate  tilt", ["진동 모터 (ms · 무늬 · 세기)", "IMU 기울기 (g)"]),
-    ("소리", DEV, "snd.play  snd.note_on  snd.voice", ["음표 글 · 악기 12 가지 · 8 음 동시", "WAV 음성 (대사)"]),
+    ("소리", DEV, "snd.play  snd.note_on  snd.midi", ["음표 글 · 악기 12 가지 · 8 음 동시", "WAV 음성 (대사) · MIDI 파일"]),
     ("타일 맵", MAP, "map.new  m:draw  m:hit", ["글자 한 칸 = 타일 한 칸", "그리기 · 충돌 · 찾기"]),
     ("대화창 · 메뉴", MAP, "ui.dialog  ui.menu  ui.ask  ui.run", ["초상화 대화 · 고르기", "차례대로 쓰는 이벤트 (코루틴)"]),
     ("저장", SAVE, "save.set  save.get", ["기기를 꺼도 남는다 (16 KB)", "수 · 글 · 표"]),

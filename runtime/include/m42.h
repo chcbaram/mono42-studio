@@ -224,7 +224,7 @@ void m42_snd_set_stream(m42_stream_fn fn, void *ctx);
 int  m42_snd_tone(int chan, uint32_t hz, uint32_t ms, uint32_t to, int wave, int vol);
 /* 음성 재생. 1 성공, 0 실패 (why = 까닭). vol 0 ~ 256. */
 int  m42_snd_voice(const char *path, int vol, const char **why);
-/* chan 0 = 모두, 1 ~ = 채널, -1 = 음성, -2 = 악기 음 (note_on). */
+/* chan 0 = 모두, 1 ~ = 채널, -1 = 음성, -2 = 악기 음 (note_on), -3 = MIDI 재생. */
 void m42_snd_stop(int chan);
 int  m42_snd_busy(int chan);
 /* 악기 (MIDI 처럼). part 1 ~ 16 (10 = 드럼), key = MIDI 음 번호 (60 = C4), vel 1 ~ 127 (0 = 뗌).
@@ -236,6 +236,15 @@ int         m42_snd_part_inst(int part);
 int         m42_snd_inst_find(const char *name); /* 없으면 -1 */
 const char *m42_snd_inst_name(int inst);
 int         m42_snd_gm(int program);
+/* 서스테인 페달 (켜 있는 동안 뗀 음은 울린 채로, 끄면 R) · 피치 벤드 (-8192 ~ 8191 = ±2 반음). */
+void        m42_snd_sustain(int part, int on);
+void        m42_snd_bend(int part, int value);
+/* MIDI 파일 (표준, 형식 0 · 1) 재생 — m42_midi.c. 파일은 stream 함수로 조금씩 읽는다.
+ * vol 0 ~ 256, speed 256 = 1 배. 1 성공 (why = NULL), 0 실패 (why = 까닭). */
+int         m42_midi_play(const char *path, int loop, int vol, int speed, const char **why);
+void        m42_midi_stop(void);
+int         m42_midi_busy(void);
+uint32_t    m42_midi_length_ms(void);
 
 /* 스크립트를 불러 init() 까지 부른다 (이전 게임 · 스프라이트는 지운다). 0 성공, 실패면 m42_vm_error. */
 int         m42_vm_load(const char *src, size_t len, const char *name);

@@ -2085,7 +2085,7 @@ impl TreeRow<'_> {
                 "lua" => (theme::series(ui, 1), 1),
                 "json" => (theme::series(ui, 2), 1),
                 "md" | "txt" => (theme::series(ui, 6), 1),
-                "wav" => (theme::series(ui, 3), 2),
+                "wav" | "mid" => (theme::series(ui, 3), 2),
                 "m42" => (dim, 3),
                 _ => (dim, 0),
             };

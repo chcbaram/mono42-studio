@@ -28,6 +28,12 @@ void m42_ui_draw(lua_State *l);
 
 /* ── 소리 (m42_snd.c) ── `snd` 표. 채널 · 음성을 비운다 */
 void m42_snd_open(lua_State *l);
+/* m42_snd.c: 호스트 stream 함수로 파일 읽기 (음성 · MIDI). 읽은 바이트, 파일이 없으면 -1 */
+int  m42_snd_read(const char *path, uint32_t off, void *buf, uint32_t len);
+/* m42_midi.c */
+void m42_midi_reset(void);
+void m42_midi_sample(void);
+void m42_midi_register(lua_State *l); /* snd 표가 맨 위에 있을 때 */
 void m42_io_open(lua_State *l);
 
 #endif /* M42_INTERNAL_H_ */

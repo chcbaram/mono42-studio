@@ -18,7 +18,7 @@
 
 규칙: **하드웨어 · OS 코드를 runtime/ 에 두지 않는다.** 호스트가 할 일은 이것뿐이다.
 
-0. 파일을 읽고 쓰는 함수를 준다 — `m42_vm_set_reader(fn, ctx)` (require · 저장 읽기), `m42_vm_set_writer(fn, ctx)` (저장 쓰기), `m42_snd_set_stream(fn, ctx)` (음성 WAV 를 조금씩). 없으면 require 는 실패, 저장은 VM 안에만, 음성은 "no file"
+0. 파일을 읽고 쓰는 함수를 준다 — `m42_vm_set_reader(fn, ctx)` (require · 저장 읽기), `m42_vm_set_writer(fn, ctx)` (저장 쓰기), `m42_snd_set_stream(fn, ctx)` (음성 WAV · MIDI 를 조금씩). 없으면 require 는 실패, 저장은 VM 안에만, 음성은 "no file"
 1. 프레임마다 입력을 넣는다 — 버튼 `m42_btn_set(mask)`, 터치 `m42_touch_set(down, x, y)`, 기울기 `m42_tilt_set(x, y, z)` (mg, 바뀔 때만이라도), 시각 `m42_clock_set(초)` (처음과 가끔)
 2. `m42_vm_frame()` 을 부른다 (`update()` → `draw()`)
 3. 프레임버퍼 `m42_fb()` 를 화면에, `m42_vibe()` 세기를 진동 모터에, `m42_snd_mix(buf, 16000 / fps)` 소리를 스피커에 내보낸다
@@ -43,7 +43,8 @@
 | `src/m42_map.c` | 타일 맵 `map.new` (아래 "타일 맵") |
 | `src/m42_ui.c` | 대화창 · 메뉴 `ui.*` (아래 "대화창 · 메뉴") |
 | `src/m42_save.c` | 게임 저장 `save.*` (아래 "게임 저장") |
-| `src/m42_snd.c` | 소리 `snd.*`: 합성 4 채널 + WAV 음성 채널, `m42_snd_mix` (아래 "소리") |
+| `src/m42_snd.c` | 소리 `snd.*`: 합성 4 채널 + WAV 음성 채널 + 악기 음 8 개, `m42_snd_mix` (아래 "소리") |
+| `src/m42_midi.c` | MIDI 파일 재생 `snd.midi` · `snd.midi_time` (아래 "MIDI 파일 재생") |
 | `src/m42_io.c` | 진동 `vibrate` · 기울기 `tilt` (아래 "진동 · 기울기") |
 | `src/m42_internal.h` | 맵 · 대화창 · 저장 · 소리 · 진동을 m42_lua.c 에 잇는 내부 헤더 (`m42_*_open`) |
 | `fonts/` | 내장 `.m42f` 글꼴 (Galmuri 9 · 11, OFL). `.c` 없음 — 호스트가 등록 |
@@ -63,7 +64,7 @@
 | 버튼 | `btn` `btnp` | 방향키 · A · B · START · SELECT, 누르고 있음 / 막 눌림 |
 | 터치 | `touch` `touchp` `touchr` | LCD 터치 한 점 — 닿음 · 톡 · 뗌 |
 | 진동 · 기울기 | `vibrate` `tilt` | 진동 모터 (ms · 무늬 · 세기), IMU 기울기 (g) |
-| 소리 | `snd.tone` `snd.play` `snd.voice` `snd.note_on` | 합성 4 채널 · 음표 글 `"C5 E5 G5"`, WAV 음성, 악기 12 가지 · 8 음 동시 |
+| 소리 | `snd.tone` `snd.play` `snd.voice` `snd.note_on` `snd.midi` | 합성 4 채널 · 음표 글 `"C5 E5 G5"`, WAV 음성, 악기 12 가지 · 8 음 동시, MIDI 파일 |
 | 타일 맵 | `map.new` `m:draw` `m:hit` | 글자 한 칸 = 타일 한 칸, 그리기 · 충돌 · 찾기 |
 | 대화창 · 메뉴 | `ui.dialog` `ui.menu` `ui.ask` `ui.run` | 초상화 대화 · 고르기, 차례대로 쓰는 이벤트 |
 | 저장 | `save.set` `save.get` | 기기를 꺼도 남는다 (16 KB) |
@@ -264,7 +265,25 @@ TODO — **시간 디더링** (프레임마다 점을 번갈아 켜 진짜 중�
 - C 에서 (펌웨어 · 2단계 MIDI 플레이어): `m42_snd_note_on(part, key, vel 1~127)` · `m42_snd_note_off(part, key 또는 -1)` · `m42_snd_program(part, 악기)` · `m42_snd_gm(GM 번호)` · `m42_snd_inst_find("piano")`.
 - 예제 `games/piano` (건반 톡 · 끌기, ↑ ↓ 악기, A 데모 곡 「환희의 송가」 — 멜로디 · 베이스 · 드럼 세 파트를 Lua 로 차례대로).
 - 기기 크기: `m42_snd.o` 코드 약 8 KB (악기 표 포함), RAM 약 3.3 KB.
-- 다음 (2단계): 표준 MIDI 파일 (`.mid`, 형식 0 · 1) 을 읽어 이 음들로 재생 — `snd.midi(file, { loop, vol, tempo })`, 이벤트를 프레임이 아니라 표본 단위로.
+
+### MIDI 파일 재생 (2026-12-07, MIDI 2단계)
+
+`m42_midi.c` — 표준 MIDI 파일 (`.mid`, 형식 0 · 1, 트랙 16 개까지) 을 위 악기 음으로 연주한다.
+
+| 함수 | 하는 일 |
+|---|---|
+| `snd.midi(file, [opt])` → `true, 길이(초)` 또는 `false, 까닭` | 재생 (앞 곡은 멈춤). `opt = { loop = 반복, vol = 0~1 (기본 1), tempo = 빠르기 0.125~4 배 }`. 길이는 1 배 기준. 까닭: `no file` · `not a MIDI file` · `only MIDI format 0 or 1` · `SMPTE time not supported` · `too many tracks (max 16)` |
+| `snd.midi_time()` → 초 또는 `nil` | 재생을 시작한 뒤 지난 시간 (반복하면 처음부터), 멈춰 있으면 nil |
+| `snd.stop("midi")` · `snd.busy("midi")` | MIDI 만 멈춤 · 재생 중인가 (끝나면 false). `snd.stop()` · `snd.busy()` 도 MIDI 를 포함 |
+
+- **조금씩 읽는다**: 파일을 메모리에 올리지 않고 트랙마다 32 바이트 버퍼 (음성과 같은 `m42_snd_set_stream` 함수, 기기: SD). 처음에 한 번 끝까지 훑어 길이를 잰다.
+- **표본 단위 시간**: 표본마다 `1e6 × ppq × 빠르기` 를 더해 `16000 × 템포(µs)` 마다 한 틱 — 프레임 (33 ms) 이 아니라 1/16000 초로 이벤트를 낸다. 템포 바꿈 (메타 0x51) 을 따른다.
+- **처리하는 이벤트**: 음 켬 · 끔 (세기 0 켬 = 끔, running status), 프로그램 바꿈 (GM 악기 번호 → 가까운 내장 악기, 10 번 채널은 늘 드럼), CC 7 (크기) · 11 (표현) · 64 (서스테인 페달) · 120 · 123 (모두 끔) · 121 (초기화), 피치 벤드 (±2 반음). 애프터터치 · SysEx · 다른 메타는 건너뜀.
+- **동시 음은 8 개**: 더 많은 화음은 오래된 음부터 끊긴다 (1단계의 음 고르기 그대로). 효과음 4 채널은 따로라 게임 배경 음악 + 효과음이 함께 된다.
+- C 에서: `m42_midi_play(path, loop, vol 0~256, speed 256=1배, &why)` · `m42_midi_stop()` · `m42_midi_busy()` · `m42_midi_length_ms()`. 서스테인 · 벤드: `m42_snd_sustain(part, on)` · `m42_snd_bend(part, -8192~8191)`.
+- 시뮬레이터: 메모리 프로젝트 (예제) 는 `.mid` 도 런타임에 넘기고, 폴더 프로젝트는 폴더에서 바로 읽는다. 음성과 MIDI 가 같이 읽으니 연 파일을 4 개까지 들고 있는다. Studio 파일 목록에서 `.mid` 는 `.wav` 와 같은 소리 표시.
+- 예제 `games/jukebox` (주크박스): 곡 목록에서 골라 재생 · 빠르기 · 반복 · 다음 곡, 진행 막대. 곡 5 개는 Mutopia Project 의 Public Domain MIDI (출처 `games/jukebox/design.md`).
+- 기기 크기: `m42_midi.o` 코드 약 2.4 KB · RAM 약 1 KB.
 
 ### 터치 (2026-12-06)
 

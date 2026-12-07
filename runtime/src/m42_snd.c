@@ -17,6 +17,7 @@
  *   snd.insts()                                    -- 악기 이름 목록
  *   snd.play("C4 E4 G4", { inst = "bell" })        -- 음표 글 · snd.tone 도 악기 소리로
  *   snd.stop("notes") / snd.busy("notes")          -- 악기 음만
+ *   snd.midi("songs/a.mid", { loop = true })       -- MIDI 파일을 이 악기들로 (m42_midi.c)
  * 악기 = 파형 + 엔벨로프 (A 올라감 · D 내려감 · S 누르는 동안 · R 뗀 뒤) + 떨림 · 높이 미끄러짐 (북).
  *
  * 소리를 만드는 것은 호스트다: 게임 프레임마다 m42_snd_mix(out, n) 으로 n 샘플 (M42_SND_RATE, 모노 16비트).
@@ -153,6 +154,7 @@ typedef struct
 typedef struct
 {
   uint8_t       on, stage, part, key; /* stage 0 A · 1 D · 2 S · 3 R */
+  uint8_t       held;                 /* 뗐지만 서스테인 페달로 울리는 중 */
   const inst_t *in;
   uint32_t      phase, base, inc, t, age;
   int32_t       env, step, sus;
@@ -164,6 +166,8 @@ typedef struct
 static chan_t   ch[M42_SND_CH];
 static poly_t   pv[M42_SND_POLY];
 static uint8_t  part_inst[PARTS];
+static uint8_t  sustain[PARTS];
+static int16_t  bend[PARTS];          /* -8192 ~ 8191 = ±2 반음 */
 static uint32_t age_next;
 static int      master = 256;
 
@@ -202,7 +206,8 @@ void m42_snd_reset(void)
   memset(pv, 0, sizeof(pv));
   memset(&voice, 0, sizeof(voice));
   for (int i = 0; i < M42_SND_CH; i++) ch[i].inst = -1;
-  for (int i = 0; i < PARTS; i++) part_inst[i] = 0;
+  for (int i = 0; i < PARTS; i++) part_inst[i] = 0, sustain[i] = 0, bend[i] = 0;
+  m42_midi_reset();
   part_inst[9] = (uint8_t)I_DRUMS; /* MIDI 10 번 채널 = 드럼 */
   age_next = 0;
   master   = 256;
@@ -211,6 +216,11 @@ void m42_snd_reset(void)
 /* ── 합성 ── */
 
 static uint32_t hz_inc(uint32_t hz) { return (uint32_t)(((uint64_t)hz << 32) / M42_SND_RATE); }
+
+int m42_snd_read(const char *path, uint32_t off, void *buf, uint32_t len)
+{
+  return stream_fn ? stream_fn(stream_ctx, path, off, buf, len) : -1;
+}
 
 static uint32_t ms_n(uint32_t ms) { return ms * M42_SND_RATE / 1000u; }
 
@@ -225,6 +235,17 @@ static uint32_t key_inc(int key)
   uint64_t mhz = oct <= 8 ? mhz8[key % 12] >> (8 - oct) : (uint64_t)mhz8[key % 12] << (oct - 8);
   if (mhz > M42_SND_RATE * 500u) mhz = M42_SND_RATE * 500u; /* 나이퀴스트 넘지 않게 */
   return (uint32_t)((mhz << 32) / (M42_SND_RATE * 1000u));
+}
+
+/* 피치 벤드를 더한 높이: b (-8192 ~ 8191) = ±2 반음. 이웃 반음 사이를 선형으로 */
+static uint32_t bent_inc(int key, int b)
+{
+  if (b == 0) return key_inc(key);
+  int32_t s  = b * 2;                         /* 1/8192 반음 단위 */
+  int     si = s >= 0 ? s / 8192 : -((-s + 8191) / 8192);
+  int32_t fr = s - si * 8192;                 /* 0 ~ 8191 */
+  uint32_t a = key_inc(key + si), c = key_inc(key + si + 1);
+  return (uint32_t)((int64_t)a + ((int64_t)c - a) * fr / 8192);
 }
 
 /* 발진기 한 표본. 잡음은 한 주기마다 새 값 (높이가 높을수록 거친 소리) */
@@ -456,8 +477,28 @@ void m42_snd_note_on(int part, int key, int vel)
 
 void m42_snd_note_off(int part, int key)
 {
+  if (part < 1 || part > PARTS) return;
   for (int i = 0; i < M42_SND_POLY; i++)
-    if (pv[i].on && pv[i].part == part && (key < 0 || pv[i].key == key)) pv_release(&pv[i]);
+    if (pv[i].on && pv[i].part == part && (key < 0 || pv[i].key == key))
+    {
+      if (sustain[part - 1] && key >= 0) pv[i].held = 1; /* 페달을 뗄 때 R */
+      else pv_release(&pv[i]);
+    }
+}
+
+void m42_snd_sustain(int part, int on)
+{
+  if (part < 1 || part > PARTS) return;
+  sustain[part - 1] = (uint8_t)(on != 0);
+  if (!on)
+    for (int i = 0; i < M42_SND_POLY; i++)
+      if (pv[i].on && pv[i].part == part && pv[i].held) pv_release(&pv[i]);
+}
+
+void m42_snd_bend(int part, int value)
+{
+  if (part < 1 || part > PARTS) return;
+  bend[part - 1] = (int16_t)(value < -8192 ? -8192 : value > 8191 ? 8191 : value);
 }
 
 static int pv_sample(poly_t *v)
@@ -490,7 +531,11 @@ static int pv_sample(poly_t *v)
   default: break;
   }
   if (!v->on) return 0;
-  if ((v->t & 63) == 0) v->inc = mod_inc(v->in, v->base, v->t);
+  if ((v->t & 63) == 0)
+  {
+    if (!v->in->hz) v->base = bent_inc(v->key, bend[v->part - 1]);
+    v->inc = mod_inc(v->in, v->base, v->t);
+  }
   v->t++;
   int s   = osc(v->in->wave, v->in->duty, &v->phase, v->inc, &v->lfsr, &v->noise);
   int amp = AMP_P * v->vel / 256 * v->in->vol / 255;
@@ -499,6 +544,7 @@ static int pv_sample(poly_t *v)
 
 void m42_snd_stop(int chan)
 {
+  if (chan == 0 || chan == -3) m42_midi_stop();
   if (chan == 0 || chan == -2)
     for (int i = 0; i < M42_SND_POLY; i++) pv[i].on = 0;
   if (chan == 0)
@@ -513,7 +559,9 @@ void m42_snd_stop(int chan)
 int m42_snd_busy(int chan)
 {
   if (chan == -1) return voice.on;
+  if (chan == -3) return m42_midi_busy();
   if (chan > 0) return chan <= M42_SND_CH && ch[chan - 1].on;
+  if (chan == 0 && m42_midi_busy()) return 1;
   for (int i = 0; i < M42_SND_POLY; i++)
     if (pv[i].on) return 1;
   if (chan == -2) return 0;
@@ -648,6 +696,7 @@ void m42_snd_mix(int16_t *out, int n)
   for (int k = 0; k < n; k++)
   {
     int s = 0;
+    m42_midi_sample();
     for (int i = 0; i < M42_SND_CH; i++) s += chan_sample(&ch[i]);
     for (int i = 0; i < M42_SND_POLY; i++) s += pv_sample(&pv[i]);
     s += voice_sample();
@@ -845,7 +894,8 @@ static int which(lua_State *l, int i)
   {
     if (strcmp(lua_tostring(l, i), "voice") == 0) return -1;
     if (strcmp(lua_tostring(l, i), "notes") == 0) return -2;
-    return luaL_error(l, "snd: channel must be 1 ~ %d, \"voice\" or \"notes\"", M42_SND_CH);
+    if (strcmp(lua_tostring(l, i), "midi") == 0) return -3;
+    return luaL_error(l, "snd: channel must be 1 ~ %d, \"voice\", \"notes\" or \"midi\"", M42_SND_CH);
   }
   lua_Integer c = luaL_checkinteger(l, i);
   if (c < 1 || c > M42_SND_CH) return luaL_error(l, "snd: channel must be 1 ~ %d or \"voice\"", M42_SND_CH);
@@ -952,6 +1002,7 @@ void m42_snd_open(lua_State *l)
     { "note_on", l_note_on }, { "note_off", l_note_off }, { NULL, NULL },
   };
   luaL_newlib(l, fns);
+  m42_midi_register(l);
   lua_pushinteger(l, M42_SND_RATE);
   lua_setfield(l, -2, "rate");
   lua_setglobal(l, "snd");

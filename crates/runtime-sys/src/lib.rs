@@ -98,7 +98,9 @@ unsafe extern "C" fn read_file(_ctx: *mut c_void, path: *const c_char, len: *mut
 /// 음성 파일 (snd.voice) 을 찾는 프로젝트 폴더. 없으면 FILES 에서만. [`Vm::set_sound_root`].
 static SOUND_ROOT: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 /// 지금 열어 둔 음성 파일 (같은 파일을 조금씩 이어 읽으니 다시 열지 않는다).
-static SOUND_FILE: Mutex<Option<(String, std::fs::File)>> = Mutex::new(None);
+/// 열어 둔 소리 파일 (음성 · MIDI 가 함께 읽으니 몇 개를 같이, 최근에 쓴 것이 앞).
+static SOUND_FILE: Mutex<Vec<(String, std::fs::File)>> = Mutex::new(Vec::new());
+const SOUND_OPEN_MAX: usize = 4;
 
 /// 런타임 소리가 음성 파일을 조금씩 읽는다: FILES (메모리 프로젝트 · 시험) 에 있으면 거기서, 아니면 프로젝트 폴더에서.
 /// 프로젝트 밖 (`..` · 절대 경로) 은 없는 파일로 본다.
@@ -117,16 +119,19 @@ unsafe extern "C" fn stream_file(_ctx: *mut c_void, path: *const c_char, offset:
     }
     let Some(root) = SOUND_ROOT.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return -1 };
     let mut open = SOUND_FILE.lock().unwrap_or_else(|e| e.into_inner());
-    if open.as_ref().is_none_or(|(p, _)| *p != path) {
-        match std::fs::File::open(root.join(&path)) {
-            Ok(f) => *open = Some((path, f)),
-            Err(_) => {
-                *open = None;
-                return -1;
-            }
+    match open.iter().position(|(p, _)| *p == path) {
+        Some(0) => {}
+        Some(i) => {
+            let e = open.remove(i);
+            open.insert(0, e);
+        }
+        None => {
+            let Ok(f) = std::fs::File::open(root.join(&path)) else { return -1 };
+            open.truncate(SOUND_OPEN_MAX - 1);
+            open.insert(0, (path, f));
         }
     }
-    let Some((_, f)) = open.as_mut() else { return -1 };
+    let f = &mut open[0].1;
     if f.seek(SeekFrom::Start(offset as u64)).is_err() {
         return -1;
     }
@@ -223,7 +228,7 @@ impl Vm {
     /// 음성 파일 (`snd.voice`) 을 읽을 프로젝트 폴더 (None = [`Vm::set_files`] 의 파일에서만).
     pub fn set_sound_root(&mut self, dir: Option<std::path::PathBuf>) {
         *SOUND_ROOT.lock().unwrap_or_else(|e| e.into_inner()) = dir;
-        *SOUND_FILE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        SOUND_FILE.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     /// 소리 `out.len()` 샘플을 만든다 ([`SND_RATE`], 모노 16비트). 게임 프레임마다 약 `SND_RATE / fps`.
@@ -862,6 +867,105 @@ mod tests {
         assert!(vm.load("snd.note_on(17, 60)", "t.lua").unwrap_err().contains("part must be"));
         assert!(vm.load("snd.note_on(1, 200)", "t.lua").unwrap_err().contains("0 ~ 127"));
         assert!(vm.load("snd.note_on(1, 'H4')", "t.lua").unwrap_err().contains("bad note"));
+        vm.load("snd.stop()", "t.lua").unwrap();
+    }
+
+    /// 시험용 작은 MIDI 파일 (형식 1, ppq 96): 0 번 트랙 = 템포 120 bpm, 1 번 트랙 = 오르간 (GM 19) A4 반 박 둘.
+    /// 두 번째 음은 running status (상태 바이트 없이) 와 세기 0 note_on 으로 뗀다.
+    fn tiny_midi() -> Vec<u8> {
+        let trk = |ev: &[u8]| {
+            let mut v = b"MTrk".to_vec();
+            v.extend((ev.len() as u32).to_be_bytes());
+            v.extend(ev);
+            v
+        };
+        let mut f = b"MThd\0\0\0\x06\0\x01\0\x02\0\x60".to_vec();
+        f.extend(trk(&[0, 0xFF, 0x51, 3, 0x07, 0xA1, 0x20, 0, 0xFF, 0x2F, 0]));
+        f.extend(trk(&[
+            0, 0xC0, 19, // 오르간
+            0, 0x90, 69, 100, // A4 켬
+            48, 0x80, 69, 0, // 반 박 뒤 끔
+            0, 0x90, 69, 100, // 다시 켬
+            48, 69, 0, // running status: 세기 0 = 끔
+            0, 0xFF, 0x2F, 0,
+        ]));
+        f
+    }
+
+    #[test]
+    fn midi_file_play() {
+        let mut vm = Vm::lock();
+        let mut buf = vec![0i16; SND_RATE as usize / 10]; // 0.1 초
+        let loud = |b: &[i16]| b.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
+        let mut bad = tiny_midi();
+        bad[9] = 2; // 형식 2
+        vm.set_files(BTreeMap::from([
+            ("a.mid".to_string(), tiny_midi()),
+            ("f2.mid".to_string(), bad),
+            ("x.mid".to_string(), b"RIFF....".to_vec()),
+        ]));
+        // load 는 소리를 처음으로 돌리니 한 번만: 프레임마다 다음 단계
+        vm.load(
+            r#"
+            local steps = {
+              function() log(snd.midi('a.mid')) log(snd.busy('midi'), snd.busy()) end,
+              function() log(snd.inst(1)) log(string.format('%.1f', snd.midi_time())) end,
+              function() log(snd.busy('midi'), snd.midi_time()) end,
+              function() snd.midi('a.mid', { tempo = 2 }) end,
+              function() log(snd.busy('midi')) end,
+              function() snd.midi('a.mid', { loop = true, vol = 0.5 }) end,
+              function() log(snd.busy('midi')) snd.stop('midi') end,
+              function()
+                log(snd.busy())
+                log(snd.midi('none.mid')) log(snd.midi('x.mid')) log(snd.midi('f2.mid'))
+                snd.midi('a.mid', { tempo = 9 })
+              end,
+            }
+            local n = 0
+            function update() n = n + 1 steps[n]() end
+            "#,
+            "t.lua",
+        )
+        .unwrap();
+        let step = |vm: &mut Vm| {
+            let r = vm.frame(0);
+            (r, vm.drain_log())
+        };
+        // 길이 (템포 120, 반 박 둘 = 0.5 초) 를 돌려주고 바로 울린다. A4 = 440 Hz, 프로그램 19 = 오르간
+        assert_eq!(step(&mut vm).1, vec!["true 0.5", "true true"]);
+        vm.audio(&mut buf);
+        let c = crossings(&buf);
+        assert!((86..=90).contains(&c), "A4 crossings {c}");
+        assert!(loud(&buf) > 1000);
+        assert_eq!(step(&mut vm).1, vec!["organ", "0.1"]);
+        // 끝나면 (0.5 초 + R) 조용 · busy 아님 · midi_time nil
+        for _ in 0..8 {
+            vm.audio(&mut buf);
+        }
+        assert_eq!(loud(&buf), 0, "song ended");
+        assert_eq!(step(&mut vm).1, vec!["false nil"]);
+        // 빠르기 2 배 = 0.25 초에 끝
+        step(&mut vm).0.unwrap();
+        for _ in 0..3 {
+            vm.audio(&mut buf);
+        }
+        assert_eq!(step(&mut vm).1, vec!["false"], "tempo 2");
+        // 반복: 1 초 뒤에도 울리고, snd.stop('midi') 로 멈춤
+        step(&mut vm).0.unwrap();
+        for _ in 0..10 {
+            vm.audio(&mut buf);
+        }
+        assert!(loud(&buf) > 0, "loop");
+        assert_eq!(step(&mut vm).1, vec!["true"], "loop");
+        vm.audio(&mut buf);
+        vm.audio(&mut buf);
+        assert_eq!(loud(&buf), 0, "stopped");
+        // 못 여는 파일은 false, 까닭. 빠르기가 범위 밖이면 오류
+        let (r, log) = step(&mut vm);
+        assert_eq!(log[..4], ["false", "false no file", "false not a MIDI file", "false only MIDI format 0 or 1"]);
+        assert!(r.is_err() || log[4].contains("tempo must be"), "{r:?} {log:?}");
+        assert!(log.last().unwrap().contains("tempo must be"));
+        vm.set_files(BTreeMap::new());
         vm.load("snd.stop()", "t.lua").unwrap();
     }
 

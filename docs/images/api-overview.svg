@@ -57,9 +57,9 @@
 <rect x="24" y="356" width="296" height="102" rx="8" fill="#FFFFFF" stroke="#C9A227" stroke-width="1.6"/>
 <path d="M24,386 L24,364 Q24,356 32,356 L312,356 Q320,356 320,364 L320,386 Z" fill="#FFF6D6" stroke="#C9A227" stroke-width="1.6"/>
 <text x="36" y="377" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">소리</text>
-<text x="36" y="408" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#8A6A00" font-weight="bold" text-anchor="start">snd.play  snd.note_on  snd.voice</text>
+<text x="36" y="408" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#8A6A00" font-weight="bold" text-anchor="start">snd.play  snd.note_on  snd.midi</text>
 <text x="36" y="430" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">음표 글 · 악기 12 가지 · 8 음 동시</text>
-<text x="36" y="447" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">WAV 음성 (대사)</text>
+<text x="36" y="447" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">WAV 음성 (대사) · MIDI 파일</text>
 <rect x="332" y="356" width="296" height="102" rx="8" fill="#FFFFFF" stroke="#6A5AA8" stroke-width="1.6"/>
 <path d="M332,386 L332,364 Q332,356 340,356 L620,356 Q628,356 628,364 L628,386 Z" fill="#EEEAF8" stroke="#6A5AA8" stroke-width="1.6"/>
 <text x="344" y="377" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">타일 맵</text>

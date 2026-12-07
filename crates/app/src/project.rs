@@ -138,6 +138,20 @@ const EXAMPLES: &[Example] = &[
         ["cart.json", "main.lua", "design.md"]
     ),
     example!(
+        "jukebox",
+        "MIDI 예제 — 곡을 골라 .mid 파일을 내장 악기로 재생 (Public Domain 곡 5)",
+        [
+            "cart.json",
+            "main.lua",
+            "design.md",
+            "songs/fur_elise.mid",
+            "songs/entertainer.mid",
+            "songs/gymnopedie1.mid",
+            "songs/minuet.mid",
+            "songs/ode.mid"
+        ]
+    ),
+    example!(
         "piano",
         "악기 API 예제 — 건반 연주 · 악기 12 가지 · 데모 곡 (멜로디 · 베이스 · 드럼)",
         ["cart.json", "main.lua", "design.md"]
@@ -462,11 +476,14 @@ impl Project {
             .collect()
     }
 
-    /// 메모리 프로젝트의 음성 파일 (`*.wav`). 폴더 프로젝트는 런타임이 폴더에서 바로 읽는다.
+    /// 메모리 프로젝트의 소리 파일 (`*.wav` 음성 · `*.mid` 음악). 폴더 프로젝트는 런타임이 폴더에서 바로 읽는다.
     pub fn sound_files(&self) -> BTreeMap<String, Vec<u8>> {
         self.list()
             .into_iter()
-            .filter(|p| p.to_ascii_lowercase().ends_with(".wav"))
+            .filter(|p| {
+                let p = p.to_ascii_lowercase();
+                p.ends_with(".wav") || p.ends_with(".mid")
+            })
             .filter_map(|p| Some((p.clone(), self.read(&p)?)))
             .collect()
     }
@@ -612,7 +629,7 @@ mod tests {
     #[test]
     fn examples_open_run_and_copy() {
         let ex = examples();
-        for n in ["baram", "bugtap", "tiltball", "blocks", "bricks", "timer", "piano"] {
+        for n in ["baram", "bugtap", "tiltball", "blocks", "bricks", "timer", "piano", "jukebox"] {
             assert!(ex.iter().any(|t| t.info.name == n), "{n}");
         }
         for t in &ex {
