@@ -63,7 +63,7 @@
 | 버튼 | `btn` `btnp` | 방향키 · A · B · START · SELECT, 누르고 있음 / 막 눌림 |
 | 터치 | `touch` `touchp` `touchr` | LCD 터치 한 점 — 닿음 · 톡 · 뗌 |
 | 진동 · 기울기 | `vibrate` `tilt` | 진동 모터 (ms · 무늬 · 세기), IMU 기울기 (g) |
-| 소리 | `snd.tone` `snd.play` `snd.voice` | 합성 4 채널 · 음표 글 `"C5 E5 G5"`, WAV 음성 |
+| 소리 | `snd.tone` `snd.play` `snd.voice` `snd.note_on` | 합성 4 채널 · 음표 글 `"C5 E5 G5"`, WAV 음성, 악기 12 가지 · 8 음 동시 |
 | 타일 맵 | `map.new` `m:draw` `m:hit` | 글자 한 칸 = 타일 한 칸, 그리기 · 충돌 · 찾기 |
 | 대화창 · 메뉴 | `ui.dialog` `ui.menu` `ui.ask` `ui.run` | 초상화 대화 · 고르기, 차례대로 쓰는 이벤트 |
 | 저장 | `save.set` `save.get` | 기기를 꺼도 남는다 (16 KB) |
@@ -242,7 +242,29 @@ TODO — **시간 디더링** (프레임마다 점을 번갈아 켜 진짜 중�
 - **음성 파일은 조금씩**: `m42_snd_set_stream(fn)` — 호스트가 `path` 의 `offset` 부터 읽어 준다 (기기: SD, 시뮬레이터: 프로젝트 폴더. 512 바이트씩). 메모리에 통째로 올리지 않는다.
 - 크기: 채널 하나 최대 8000 (넷 + 음성이 겹쳐도 잘 넘치지 않게), 시작 · 끝 3 ms 부드럽게 (딸깍 소리 막기), 끝에서 ±32767 로 자름.
 - 대화창 `opt.page = function(i, 글)` — 쪽이 보일 때마다 부른다 (대사 음성을 쪽에 맞춰 틀기).
-- 기기 크기: `m42_snd.o` 코드 약 4.2 KB, RAM 2.4 KB.
+- 기기 크기: `m42_snd.o` 코드 약 4.2 KB, RAM 2.4 KB. (악기를 넣은 뒤 약 8 KB · 3.3 KB — 아래)
+
+### 악기 · note_on / note_off (2026-12-07, MIDI 1단계)
+
+효과음 채널 4 개와 따로 **악기 음 8 개** (`M42_SND_POLY`, `m42_config.h` 로 바꿈) 를 동시에. MIDI 처럼 **파트 16 개** 마다 악기 하나, 10 번 파트는 드럼 세트.
+
+| 함수 | 하는 일 |
+|---|---|
+| `snd.inst(part, [악기])` → 이전 이름 | 파트 (1 ~ 16) 의 악기. 이름 또는 General MIDI 악기 번호 (0 ~ 127 → 가까운 악기). 기본 `piano`, 10 번은 `drums` |
+| `snd.insts()` → 이름 목록 | `piano epiano organ lead strings brass flute bass guitar bell chip drums` |
+| `snd.note_on(part, note, [세기])` | 누름. `note` = MIDI 번호 (60 = C4, 69 = A4 = 440 Hz) 또는 이름 `"C4"` `"D#5"` `"Bb3"`. 세기 0 ~ 1 (기본 0.8) |
+| `snd.note_off(part, [note])` | 뗌 — 엔벨로프 R 이 이어진다. `note` 를 빼면 그 파트 모두 |
+| `snd.play(…, { inst = })` · `snd.tone(…, { inst = })` | 음표 글 · 소리 하나도 악기 소리로 (드럼 세트면 음 이름으로 북 · 스네어 · 심벌) |
+| `snd.stop("notes")` · `snd.busy("notes")` | 악기 음만. `snd.stop()` 은 모두 |
+
+- **악기 = 파형 + 엔벨로프 + 높이 바꿈**: 파형 (네모는 켜진 폭 25 · 50 %), A (올라감, 선형) · D (S 까지 지수 감쇠) · S (누르는 동안 높이) · R (뗀 뒤 지수 감쇠), 떨림 (cent, 5.5 Hz, 처음 1/8 초는 곧게), 높이 미끄러짐 (북 · 탐). S 가 0 인 악기 (`piano` `guitar` `bell`) 는 누르고 있어도 D 뒤에 사라진다.
+- **드럼 세트** (General MIDI 북 번호): 35 · 36 북, 38 · 40 스네어, 42 · 44 닫힌 하이햇, 46 열린 하이햇, 49 · 51 · 57 심벌, 41 ~ 50 탐, 39 박수, 그 밖은 하이햇.
+- **음 고르기**: 같은 파트 · 같은 음이면 그 음을 다시, 아니면 빈 것, 아니면 R 중 가장 작은 것, 아니면 가장 오래된 것을 끊는다.
+- **음 높이**: 8 옥타브 표 (mHz) 를 옮겨 계산 → 낮은 음도 정확. 크기: 음 하나 최대 6000 (여덟이 겹치면 끝에서 자름).
+- C 에서 (펌웨어 · 2단계 MIDI 플레이어): `m42_snd_note_on(part, key, vel 1~127)` · `m42_snd_note_off(part, key 또는 -1)` · `m42_snd_program(part, 악기)` · `m42_snd_gm(GM 번호)` · `m42_snd_inst_find("piano")`.
+- 예제 `games/piano` (건반 톡 · 끌기, ↑ ↓ 악기, A 데모 곡 「환희의 송가」 — 멜로디 · 베이스 · 드럼 세 파트를 Lua 로 차례대로).
+- 기기 크기: `m42_snd.o` 코드 약 8 KB (악기 표 포함), RAM 약 3.3 KB.
+- 다음 (2단계): 표준 MIDI 파일 (`.mid`, 형식 0 · 1) 을 읽어 이 음들로 재생 — `snd.midi(file, { loop, vol, tempo })`, 이벤트를 프레임이 아니라 표본 단위로.
 
 ### 터치 (2026-12-06)
 

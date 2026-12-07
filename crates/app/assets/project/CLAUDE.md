@@ -95,8 +95,11 @@ MCP 가 없으면 같은 일을 명령으로 (그림은 PNG 파일을 열어 본
 | `snd.tone(hz, ms, [opt])` → 채널 | 소리 하나. `opt = { wave = "square" \| "tri" \| "saw" \| "sine" \| "noise", vol = 0~1 (기본 0.5), to = 끝 Hz (미끄러짐), ch = 1~4 }`. 채널을 안 주면 빈 채널 |
 | `snd.play(notes, [opt])` → 채널 | 음표 글: `"C5 E5 G5:200 - A4"` (이름 · `#`/`b` · 옥타브(생략하면 앞 음표) · `:ms`, `-` 쉼표, `440:100` Hz 로도). `opt = { len = 음표 기본 ms (120), wave =, vol =, ch =, loop = true (배경 음악) }`. 64 음표까지 |
 | `snd.voice(file, [opt])` → 참/거짓, 까닭 | WAV 재생 (PCM 8 · 16비트, 모노 · 스테레오, 아무 표본율 — 16 kHz 모노 16비트 권장). 대사 음성 · 긴 효과음. 하나씩 (새로 틀면 앞의 것은 멈춤) |
-| `snd.stop([ch])` / `snd.busy([ch])` | 멈춤 · 나는 중인가. `ch` = 1~4 · `"voice"` · 없으면 모두 |
+| `snd.stop([ch])` / `snd.busy([ch])` | 멈춤 · 나는 중인가. `ch` = 1~4 · `"voice"` · `"notes"` (악기 음) · 없으면 모두 |
 | `snd.volume([v])` → 이전 값 | 전체 소리 크기 0~1 |
+| `snd.inst(part, [악기])` → 이전 이름 | 파트 1~16 (MIDI 채널처럼, 10 = 드럼) 의 악기: `piano` `epiano` `organ` `lead` `strings` `brass` `flute` `bass` `guitar` `bell` `chip` `drums` 또는 MIDI 악기 번호 0~127. `snd.insts()` = 이름 목록 |
+| `snd.note_on(part, note, [세기])` / `snd.note_off(part, [note])` | 악기 음 누름 / 뗌 (8 음 동시). `note` = MIDI 번호 (60 = C4) 또는 `"C4"` `"D#5"`, 세기 0~1 (기본 0.8). 뗄 때까지 울린다 (`piano` · `guitar` · `bell` 은 저절로 사라짐). `note` 를 빼면 그 파트 모두. 드럼 (10): 36 북 · 38 스네어 · 42 하이햇 · 46 열린 하이햇 · 49 심벌 |
+| `snd.play` · `snd.tone` 의 `opt.inst` | 음표 글 · 소리 하나를 악기 소리로 (예: `snd.play("C5 E5 G5", { inst = "bell" })`). `snd.stop("notes")` · `snd.busy("notes")` = 악기 음만 |
 | `require(name)` → 값 | 프로젝트 안 다른 Lua 파일 (`"story"` → `story.lua`, `"data.items"` → `data/items.lua`). 한 번만 실행되고 돌려준 값을 기억 |
 
 **대화창 · 메뉴가 열려 있거나 `ui.run` 이 도는 동안은 런타임이 입력을 맡고 `update()` 를 부르지 않는다** (`draw()` 는 부르고 그 위에 대화창을 그린다). 그래서 대화를 닫은 A 가 게임에 다시 들어가지 않는다. 대화창을 직접 그리지 말고 `ui.*` 를 쓴다.

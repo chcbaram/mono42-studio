@@ -208,6 +208,10 @@ void m42_vm_save_flush(void);
 #define M42_SND_RATE 16000
 #endif
 #define M42_SND_CH   4
+/* 악기 음을 동시에 몇 개 (note_on). 모자라면 끝나 가는 것 · 가장 오래된 것을 끊고 쓴다. */
+#ifndef M42_SND_POLY
+#define M42_SND_POLY 8
+#endif
 void m42_snd_mix(int16_t *out, int n);
 /* 모두 멈추고 비운다 (m42_vm_load · m42_vm_close 가 부른다). */
 void m42_snd_reset(void);
@@ -220,9 +224,18 @@ void m42_snd_set_stream(m42_stream_fn fn, void *ctx);
 int  m42_snd_tone(int chan, uint32_t hz, uint32_t ms, uint32_t to, int wave, int vol);
 /* 음성 재생. 1 성공, 0 실패 (why = 까닭). vol 0 ~ 256. */
 int  m42_snd_voice(const char *path, int vol, const char **why);
-/* chan 0 = 모두, 1 ~ = 채널, -1 = 음성. */
+/* chan 0 = 모두, 1 ~ = 채널, -1 = 음성, -2 = 악기 음 (note_on). */
 void m42_snd_stop(int chan);
 int  m42_snd_busy(int chan);
+/* 악기 (MIDI 처럼). part 1 ~ 16 (10 = 드럼), key = MIDI 음 번호 (60 = C4), vel 1 ~ 127 (0 = 뗌).
+ * 악기 번호는 m42_snd_inst_find("piano") 또는 m42_snd_gm(General MIDI 악기 번호 0 ~ 127). */
+void        m42_snd_note_on(int part, int key, int vel);
+void        m42_snd_note_off(int part, int key); /* key -1 = 그 파트 모두 */
+void        m42_snd_program(int part, int inst);
+int         m42_snd_part_inst(int part);
+int         m42_snd_inst_find(const char *name); /* 없으면 -1 */
+const char *m42_snd_inst_name(int inst);
+int         m42_snd_gm(int program);
 
 /* 스크립트를 불러 init() 까지 부른다 (이전 게임 · 스프라이트는 지운다). 0 성공, 실패면 m42_vm_error. */
 int         m42_vm_load(const char *src, size_t len, const char *name);

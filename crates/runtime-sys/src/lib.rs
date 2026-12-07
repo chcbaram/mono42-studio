@@ -803,6 +803,69 @@ mod tests {
     }
 
     #[test]
+    fn instruments_note_on_off() {
+        let mut vm = Vm::lock();
+        let mut buf = vec![0i16; SND_RATE as usize / 10]; // 0.1 초
+        let lg = |vm: &mut Vm, code: &str| {
+            vm.load(code, "t.lua").unwrap();
+            vm.drain_log()
+        };
+        let loud = |b: &[i16]| b.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
+        // 악기 목록 · 파트 (10 = 드럼) · 이름 또는 MIDI 악기 번호
+        assert_eq!(
+            lg(&mut vm, "local t = snd.insts() log(#t, t[1], t[#t]) log(snd.inst(1, 'bell')) log(snd.inst(1)) log(snd.inst(10))"),
+            vec!["12 piano drums", "piano", "bell", "drums"]
+        );
+        assert_eq!(lg(&mut vm, "snd.inst(1, 41) log(snd.inst(2, 0)) log(snd.inst(1))"), vec!["piano", "strings"]);
+        // 누르는 동안 울리고 (organ: S = 255), 떼면 R 뒤 조용. A4 = 440 Hz
+        lg(&mut vm, "snd.inst(1, 'organ') snd.note_on(1, 69, 1) log(snd.busy('notes'))");
+        for _ in 0..3 {
+            vm.audio(&mut buf);
+        }
+        let c = crossings(&buf);
+        assert!((86..=90).contains(&c), "A4 crossings {c}");
+        assert!(loud(&buf) > 1000);
+        lg(&mut vm, "snd.note_off(1, 'A4')");
+        vm.audio(&mut buf);
+        vm.audio(&mut buf);
+        assert_eq!(loud(&buf), 0, "released");
+        assert_eq!(lg(&mut vm, "log(snd.busy('notes'), snd.busy())"), vec!["false false"]);
+        // 피아노 (S = 0) 는 누르고 있어도 D 뒤에 사라진다
+        lg(&mut vm, "snd.inst(1, 'piano') snd.note_on(1, 'C4')");
+        vm.audio(&mut buf);
+        assert!(loud(&buf) > 500);
+        for _ in 0..20 {
+            vm.audio(&mut buf); // D 1.5 초 (지수 감쇠라 -54 dB 까지 약 1.9 초)
+        }
+        assert_eq!(loud(&buf), 0, "piano decayed");
+        // 화음: 여덟보다 많이 눌러도 된다 (오래된 것을 끊음), snd.stop('notes')
+        lg(&mut vm, "snd.inst(2, 'strings') for k = 60, 70 do snd.note_on(2, k, 0.5) end");
+        vm.audio(&mut buf);
+        assert!(loud(&buf) > 0);
+        assert_eq!(lg(&mut vm, "snd.stop('notes') log(snd.busy('notes'))"), vec!["false"]);
+        // 드럼 (파트 10): 북 · 스네어 · 심벌이 소리 난다
+        lg(&mut vm, "snd.note_on(10, 36) snd.note_on(10, 38) snd.note_on(10, 42)");
+        vm.audio(&mut buf);
+        assert!(loud(&buf) > 1000, "drums");
+        // snd.play · snd.tone 에도 악기
+        lg(&mut vm, "snd.stop() snd.play('C5 E5', {inst = 'bell', len = 100})");
+        vm.audio(&mut buf);
+        assert!(loud(&buf) > 500, "play with inst");
+        lg(&mut vm, "snd.stop() snd.play('C2 D2', {inst = 'drums', len = 100})");
+        vm.audio(&mut buf);
+        assert!(loud(&buf) > 500, "play drums by note name");
+        lg(&mut vm, "snd.stop() snd.tone(440, 100, {inst = 'flute'})");
+        vm.audio(&mut buf);
+        assert!(loud(&buf) > 500, "tone with inst");
+        // 잘못 쓰면
+        assert!(vm.load("snd.inst(1, 'kazoo')", "t.lua").unwrap_err().contains("no instrument 'kazoo'"));
+        assert!(vm.load("snd.note_on(17, 60)", "t.lua").unwrap_err().contains("part must be"));
+        assert!(vm.load("snd.note_on(1, 200)", "t.lua").unwrap_err().contains("0 ~ 127"));
+        assert!(vm.load("snd.note_on(1, 'H4')", "t.lua").unwrap_err().contains("bad note"));
+        vm.load("snd.stop()", "t.lua").unwrap();
+    }
+
+    #[test]
     fn sound_tone_play_voice() {
         let mut vm = Vm::lock();
         let mut buf = vec![0i16; SND_RATE as usize / 10]; // 0.1 초
