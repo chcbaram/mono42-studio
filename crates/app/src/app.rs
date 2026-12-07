@@ -1862,6 +1862,7 @@ impl eframe::App for App {
             self.sim.paused = true;
             self.sim.frame(self.keys | self.mouse);
         }
+        self.sim.set_clock(chrono::Local::now().naive_local().and_utc().timestamp()); // date() = PC 의 현지 시각
         self.sim.tick(self.keys | self.mouse, std::time::Instant::now());
         let sound = self.sim.take_audio(usize::MAX);
         if self.sound_on && self.sim.running() {

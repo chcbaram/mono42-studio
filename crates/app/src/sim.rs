@@ -42,10 +42,14 @@ pub struct Sim {
     pub audio_peak: i16,
 }
 
+/// 창 없이 시험할 때의 시각: 2026-01-01 (목) 09:00:00. 같은 입력이면 같은 결과가 나오게 고정.
+pub const TEST_CLOCK: i64 = 1_767_258_000;
+
 impl Sim {
     pub fn new() -> Self {
         let mut vm = Vm::lock();
         vm.cls(0);
+        vm.set_clock(TEST_CLOCK); // Studio 는 프레임마다 PC 시각으로 (set_clock)
         Self {
             vm,
             fps: 30,
@@ -94,6 +98,11 @@ impl Sim {
         self.audio_made = 0;
         self.audio_frames = 0;
         self.audio_peak = 0;
+    }
+
+    /// 현지 시각 (초, 시간대 포함). 런타임이 프레임마다 이어 센다.
+    pub fn set_clock(&mut self, sec: i64) {
+        self.vm.set_clock(sec);
     }
 
     /// 기울기 (g, 놓은 판 = 0, 0).

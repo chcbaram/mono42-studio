@@ -132,6 +132,11 @@ const EXAMPLES: &[Example] = &[
         "벽돌 깨기 — 판을 움직여 공을 튕겨 벽돌을 깬다 (방향키 · 끌기 · 기울이기)",
         ["cart.json", "main.lua", "design.md"]
     ),
+    example!(
+        "timer",
+        "앱 예제 — 시계 (date) · 포모도로 · 타이머 · 스톱워치, 진동 알림",
+        ["cart.json", "main.lua", "design.md"]
+    ),
 ];
 
 pub fn examples() -> Vec<Template> {
@@ -602,7 +607,7 @@ mod tests {
     #[test]
     fn examples_open_run_and_copy() {
         let ex = examples();
-        for n in ["baram", "bugtap", "tiltball", "blocks", "bricks"] {
+        for n in ["baram", "bugtap", "tiltball", "blocks", "bricks", "timer"] {
             assert!(ex.iter().any(|t| t.info.name == n), "{n}");
         }
         for t in &ex {

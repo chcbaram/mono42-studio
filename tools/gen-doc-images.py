@@ -170,7 +170,7 @@ def runtime_stack():
     mods = [
         ("m42_fb", "화면 1비트"), ("m42_font", "글꼴 · 한글"), ("m42_spr", "스프라이트"), ("m42_btn", "버튼 · 터치"),
         ("m42_log", "기록"), ("m42_map", "타일 맵"), ("m42_ui", "대화창 · 메뉴"), ("m42_save", "저장"),
-        ("m42_snd", "소리"), ("m42_io", "진동 · 기울기"),
+        ("m42_snd", "소리"), ("m42_io", "진동·기울기·시각"),
     ]
     mw = 98
     for i, (t, d) in enumerate(mods):
@@ -178,7 +178,7 @@ def runtime_stack():
         c_ = MAP if t in ("m42_map", "m42_ui") else SAVE if t == "m42_save" else RT
         s.box(rx + 12 + c * (mw + 8), 212 + r_ * 54, mw, 46, c_, t, [d], title_size=12, r=6)
     s.arrow([(105, 320), (105, 372)], both=True)
-    s.text(120, 338, "호스트가 넣는 것: 버튼 · 터치 · 기울기 · 파일 읽기 (require · 저장 · 음성)", 12, SUB)
+    s.text(120, 338, "호스트가 넣는 것: 버튼 · 터치 · 기울기 · 시각 · 파일 읽기 (require · 저장 · 음성)", 12, SUB)
     s.text(120, 358, "호스트가 꺼내는 것: 프레임버퍼 · 소리 샘플 · 진동 세기 · 기록 · 저장 쓰기", 12, SUB)
     s.box(20, 372, lw, 128, DEV, "호스트", ["하드웨어 · OS"], title_size=13.5)
     s.box(rx, 372, 268, 128, DEV, "기기 펌웨어", ["m42_app.c (04 문서)", "LCD · 버튼 · 터치 · IMU", "I2S 스피커 · 진동 모터 · SD"])
@@ -198,7 +198,7 @@ API_GROUPS = [
     ("타일 맵", MAP, "map.new  m:draw  m:hit", ["글자 한 칸 = 타일 한 칸", "그리기 · 충돌 · 찾기"]),
     ("대화창 · 메뉴", MAP, "ui.dialog  ui.menu  ui.ask  ui.run", ["초상화 대화 · 고르기", "차례대로 쓰는 이벤트 (코루틴)"]),
     ("저장", SAVE, "save.set  save.get", ["기기를 꺼도 남는다 (16 KB)", "수 · 글 · 표"]),
-    ("시간 · 난수", GRAY, "time  frame  rnd", ["30 fps 프레임 · 초", "같은 입력 → 같은 결과"]),
+    ("시간 · 난수", GRAY, "time  date  rnd", ["30 fps 프레임 · 현지 시각", "같은 입력 → 같은 결과"]),
     ("모듈 · 기록", GRAY, "require  log  print", ["파일 나누기 (story.lua …)", "Studio 콘솔 · 시험 출력"]),
 ]
 
@@ -376,7 +376,7 @@ def runtime():
         ("글자", "text font", "text_width", RT),
         ("스프라이트", "sprite spr", "", RT),
         ("입력", "btn btnp", "", RT),
-        ("시간 · 난수", "time frame rnd", "", RT),
+        ("시간 · 난수", "time frame date rnd", "", RT),
         ("기록 · 모듈", "log print", "require", RT),
         ("타일 맵", "map.new", "m:draw m:hit …", MAP),
         ("대화창 · 메뉴", "ui.dialog ui.menu", "ui.ask ui.run", MAP),
@@ -534,7 +534,7 @@ def device_tree():
         (5, "src/m42_lua.c", "Lua VM 묶음 + Lua API 등록 (cls · spr · btn · touch · tilt …)", VM),
         (5, "lua/", "Lua 5.4 원본 (손대지 않음)", VM),
         (5, "src/m42_fb.c · font · spr", "화면 버퍼 · 글꼴 · 스프라이트", ENG),
-        (5, "src/m42_btn.c · io", "버튼 · 터치 · 진동 시간 · 기울기 값", ENG),
+        (5, "src/m42_btn.c · io", "버튼 · 터치 · 진동 시간 · 기울기 값 · 시각 (date)", ENG),
         (5, "src/m42_map.c · ui", "타일 맵 · 대화창 · 메뉴", ENG),
         (5, "src/m42_snd.c · save · log", "소리 합성 · 저장 · 기록", ENG),
         (5, "fonts/", "galmuri9 · galmuri11 (.m42f)", ENG),

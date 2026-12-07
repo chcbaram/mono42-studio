@@ -141,6 +141,13 @@ void    m42_vibe_reset(void);
 void    m42_tilt_set(int x_mg, int y_mg, int z_mg);
 void    m42_tilt(int *x_mg, int *y_mg, int *z_mg);
 
+/* ── 시각 (m42_io.c) ───────────────────────────────────────
+ * 현지 시각 (1970-01-01 00:00 부터 초, 시간대를 더한 값). 한 번 넣으면 m42_vm_frame 이 1/fps 초씩 센다.
+ * 넣기 전에는 Lua date() 가 nil. 게임을 다시 불러와도 그대로 (호스트의 것). */
+void m42_clock_set(int64_t sec);
+void m42_clock_tick(int fps);
+int  m42_clock(int64_t *sec); /* 알면 1 */
+
 /* ── 난수 (m42_btn.c) ──────────────────────────────────────
  * 기기 · 시뮬레이터에서 같은 순서가 나오게 자체 xorshift32. 게임을 불러올 때 같은 씨앗으로 다시 시작한다
  * (입력 기록 재생 · 자동 시험이 같은 결과를 내도록). */

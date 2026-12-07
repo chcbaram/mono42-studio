@@ -38,6 +38,7 @@ pub mod ffi {
         pub fn m42_touch_set(down: c_int, x: c_int, y: c_int);
         pub fn m42_vibe() -> u8;
         pub fn m42_tilt_set(x_mg: c_int, y_mg: c_int, z_mg: c_int);
+        pub fn m42_clock_set(sec: i64);
         pub fn m42_log_pop(buf: *mut c_char, size: c_int) -> c_int;
         pub fn m42_vm_load(src: *const c_char, len: usize, name: *const c_char) -> c_int;
         pub fn m42_vm_frame() -> c_int;
@@ -260,6 +261,11 @@ impl Vm {
         let z = (1.0 - x * x - y * y).max(0.0).sqrt();
         let mg = |v: f32| (v * 1000.0).round() as c_int;
         unsafe { ffi::m42_tilt_set(mg(x), mg(y), mg(z)) };
+    }
+
+    /// 현지 시각 (1970-01-01 00:00 부터 초, 시간대를 더한 값). 런타임이 프레임마다 1/fps 초씩 이어 센다.
+    pub fn set_clock(&mut self, sec: i64) {
+        unsafe { ffi::m42_clock_set(sec) };
     }
 
     /// 터치 자리 (화면 픽셀, 안 닿았으면 None). 바꿀 때까지 프레임마다 그대로 넣는다.
@@ -865,6 +871,26 @@ mod tests {
         vm.load("log(snd.busy('voice'))", "t.lua").unwrap();
         assert_eq!(vm.drain_log(), vec!["false"]);
         vm.set_files(BTreeMap::new());
+    }
+
+    #[test]
+    fn date_and_clock() {
+        let mut vm = Vm::lock();
+        vm.set_save(None);
+        let show = "local d = date() log('%04d-%02d-%02d %02d:%02d:%02d w%d y%d', d.year, d.month, d.day, d.hour, d.min, d.sec, d.wday, d.yday)";
+        vm.set_clock(1_709_251_199); // 2024-02-29 (목, 윤일) 23:59:59
+        vm.load(show, "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["2024-02-29 23:59:59 w5 y60"]);
+        vm.set_clock(978_264_000); // 2000-12-31 (일) 12:00 — 윤년 마지막 날
+        vm.load(show, "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["2000-12-31 12:00:00 w1 y366"]);
+        // 프레임마다 1/30 초씩 이어 센다: 30 프레임 = 1 초 (프레임 n 의 update 는 n-1 프레임 뒤)
+        vm.set_clock(1_767_258_059); // 2026-01-01 (목) 09:00:59
+        vm.load(&format!("function update() if frame() == 31 then {show} end end"), "t.lua").unwrap();
+        for _ in 0..31 {
+            vm.frame(0).unwrap();
+        }
+        assert_eq!(vm.drain_log(), vec!["2026-01-01 09:01:00 w5 y1"]);
     }
 
     #[test]

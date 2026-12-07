@@ -13,7 +13,7 @@
  *   sprite(name, {"..##..", ...} 또는 [[ 줄들 ]]) -> w, h   spr(name,x,y,[{flip=bool, flipy=bool, scale=n}])
  *   btn(k)  btnp(k)        k = "up" "down" "left" "right" "a" "b" "start" "select" (또는 0..7)
  *   touch() touchp() touchr() -> x, y (닿아 있음 · 막 닿음 · 막 뗌) 아니면 nil
- *   vibrate(ms | {켬, 끔, …}, [세기])  vibrating()  tilt() -> x, y, z   (m42_io.c)
+ *   vibrate(ms | {켬, 끔, …}, [세기])  vibrating()  tilt() -> x, y, z   date()   (m42_io.c)
  *   time()  frame()  rnd([n])  log(fmt, ...)  print(...)
  *   require(name) -> 모듈 값  ("story" → story.lua, "data.items" → data/items.lua. 호스트 m42_vm_set_reader 가 읽음)
  *   save.set(k, v)  save.get(k, [기본값])  save.keys()  save.clear()   (m42_save.c, 파일 M42_SAVE_FILE)
@@ -587,6 +587,7 @@ int m42_vm_frame(void)
   m42_ui_draw(L);
   m42_save_flush(L, 0, frames);
   m42_vibe_advance(1000 / fps);
+  m42_clock_tick(fps);
   instr_last = instr_frame;
   return 0;
 }

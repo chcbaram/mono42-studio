@@ -23,7 +23,7 @@
 <text x="654.0" y="191.5" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">btn btnp</text>
 <rect x="746" y="144" width="172" height="66" rx="8" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
 <text x="832.0" y="173.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13" fill="#222" font-weight="bold" text-anchor="middle">시간 · 난수</text>
-<text x="832.0" y="191.5" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">time frame rnd</text>
+<text x="832.0" y="191.5" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">time frame date rnd</text>
 <rect x="34" y="220" width="172" height="66" rx="8" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
 <text x="120.0" y="241.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13" fill="#222" font-weight="bold" text-anchor="middle">기록 · 모듈</text>
 <text x="120.0" y="259.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">log print</text>

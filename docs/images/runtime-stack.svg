@@ -51,9 +51,9 @@
 <text x="589.0" y="303.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">소리</text>
 <rect x="646" y="266" width="98" height="46" rx="6" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
 <text x="695.0" y="285.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#222" font-weight="bold" text-anchor="middle">m42_io</text>
-<text x="695.0" y="303.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">진동 · 기울기</text>
+<text x="695.0" y="303.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">진동·기울기·시각</text>
 <path d="M105,320 L105,372" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)" marker-start="url(#a)"/>
-<text x="120" y="338" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">호스트가 넣는 것: 버튼 · 터치 · 기울기 · 파일 읽기 (require · 저장 · 음성)</text>
+<text x="120" y="338" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">호스트가 넣는 것: 버튼 · 터치 · 기울기 · 시각 · 파일 읽기 (require · 저장 · 음성)</text>
 <text x="120" y="358" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">호스트가 꺼내는 것: 프레임버퍼 · 소리 샘플 · 진동 세기 · 기록 · 저장 쓰기</text>
 <rect x="20" y="372" width="170" height="128" rx="8" fill="#FFF6D6" stroke="#C9A227" stroke-width="1.6"/>
 <text x="105.0" y="432.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="13.5" fill="#222" font-weight="bold" text-anchor="middle">호스트</text>

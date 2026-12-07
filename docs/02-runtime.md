@@ -19,7 +19,7 @@
 규칙: **하드웨어 · OS 코드를 runtime/ 에 두지 않는다.** 호스트가 할 일은 이것뿐이다.
 
 0. 파일을 읽고 쓰는 함수를 준다 — `m42_vm_set_reader(fn, ctx)` (require · 저장 읽기), `m42_vm_set_writer(fn, ctx)` (저장 쓰기), `m42_snd_set_stream(fn, ctx)` (음성 WAV 를 조금씩). 없으면 require 는 실패, 저장은 VM 안에만, 음성은 "no file"
-1. 프레임마다 입력을 넣는다 — 버튼 `m42_btn_set(mask)`, 터치 `m42_touch_set(down, x, y)`, 기울기 `m42_tilt_set(x, y, z)` (mg, 바뀔 때만이라도)
+1. 프레임마다 입력을 넣는다 — 버튼 `m42_btn_set(mask)`, 터치 `m42_touch_set(down, x, y)`, 기울기 `m42_tilt_set(x, y, z)` (mg, 바뀔 때만이라도), 시각 `m42_clock_set(초)` (처음과 가끔)
 2. `m42_vm_frame()` 을 부른다 (`update()` → `draw()`)
 3. 프레임버퍼 `m42_fb()` 를 화면에, `m42_vibe()` 세기를 진동 모터에, `m42_snd_mix(buf, 16000 / fps)` 소리를 스피커에 내보낸다
 4. 끝내기 전에 `m42_vm_close()` (또는 `m42_vm_save_flush()`) — 미뤄 둔 저장을 쓴다
@@ -67,7 +67,7 @@
 | 타일 맵 | `map.new` `m:draw` `m:hit` | 글자 한 칸 = 타일 한 칸, 그리기 · 충돌 · 찾기 |
 | 대화창 · 메뉴 | `ui.dialog` `ui.menu` `ui.ask` `ui.run` | 초상화 대화 · 고르기, 차례대로 쓰는 이벤트 |
 | 저장 | `save.set` `save.get` | 기기를 꺼도 남는다 (16 KB) |
-| 시간 · 난수 | `time` `frame` `rnd` | 30 fps, 같은 입력 → 같은 결과 |
+| 시간 · 난수 | `time` `frame` `date` `rnd` | 30 fps, 현지 시각 · 날짜 · 요일, 같은 입력 → 같은 결과 |
 | 모듈 · 기록 | `require` `log` `print` | 파일 나누기, Studio 콘솔 · 시험 출력 |
 
 ### 전체
@@ -92,7 +92,8 @@
 | `sprite(name, rows)` → w, h | 스프라이트 정의. `rows` = 같은 길이 문자열 목록, 또는 줄바꿈으로 나눈 글 하나 (`[[` … `]]`, 줄 앞뒤 빈칸 · 빈 줄 무시 — 표보다 Lua 메모리가 덜 든다). `#` 검정, `o` 흰색(불투명), `:` 회색 25%, `+` 50%, `%` 75%, 그 밖(`.` 등) 투명. 최대 128×128 |
 | `spr(name, x, y, [{flip=, flipy=, scale=}])` | 스프라이트 그리기. 없는 이름이면 오류 |
 | `btn(k)` / `btnp(k)` | 누르고 있음 / 이번 프레임에 막 눌림. `k` = `"up" "down" "left" "right" "a" "b" "start" "select"` 또는 0~7 |
-| `time()` / `frame()` | 불러온 뒤 지난 초 (프레임 수 ÷ fps) / 프레임 수 |
+| `time()` / `frame()` | 불러온 뒤 지난 초 (프레임 수 ÷ fps) / 프레임 수 — 실제 시각이 아니다 |
+| `date()` → 표 | 현지 시각 `{year, month, day, hour, min, sec, wday, yday}` (`wday` 1 = 일요일 … 7 = 토요일). 호스트가 시각을 안 넣었으면 `nil` (아래 "시각") |
 | `rnd([n])` | `n` 이 있으면 0 ~ n-1 정수, 없으면 0 ≤ x < 1 실수 |
 | `log(fmt, ...)` / `print(...)` | 콘솔 기록. `log` 는 인자가 둘 이상이면 `string.format` |
 | `save.set(k, v)` / `save.get(k, [기본값])` | 게임 저장 (기기를 꺼도 남음). 아래 "게임 저장" |
@@ -276,7 +277,17 @@ LCD 터치 한 점 (기기: I2C1 터치 칩). 버튼처럼 호스트가 프레�
 - 창 없이: `--press` · MCP 에 `^XxY` (예: `40-90:^0.5x0`, 그 밖의 프레임은 평평), 진동이 났으면 `-- vibrate: N frames`.
 - 예제 `games/tiltball` (공 굴리기 — File > Examples).
 - `snd.tone` 의 Hz · ms 는 소수도 받는다 (반올림) — 계산한 값을 그대로 넘기다 오류 나던 것.
-- 기기 크기: `m42_io.o` 코드 약 1 KB.
+- 기기 크기: `m42_io.o` 코드 약 2 KB (시각 포함).
+
+### 시각 `date()` (2026-12-07)
+
+`m42_io.c` — 기기: RTC RV-8803 (I2C 0x32).
+
+- 호스트가 `m42_clock_set(초)` 로 **현지 시각** (1970-01-01 00:00 부터 초, 시간대를 더한 값) 을 넣는다. RTC 는 현지 시각을 그대로 두므로 년월일시분초를 초로 바꾸기만 하면 된다.
+- 런타임은 `m42_vm_frame` 마다 1/fps 초씩 이어 센다 (나머지 없이 프레임 수로 세므로 밀리지 않음). 그래서 RTC 는 시작할 때와 가끔 (예: 1분마다) 읽어도 된다. 게임을 다시 불러와도 시각은 그대로 (호스트의 것).
+- `date()` → `{year, month, day, hour, min, sec, wday, yday}`. 날짜 계산은 런타임 안 (그레고리력, 윤년 포함 — libc 에 기대지 않음). 넣기 전에는 `nil`.
+- Studio: 프레임마다 PC 의 현지 시각 (`chrono::Local`). 창 없이 (`run` · MCP): **2026-01-01 (목) 09:00:00** 에서 시작해 프레임으로 센다 — 같은 입력이면 같은 결과 (`sim.rs` `TEST_CLOCK`).
+- 예제 `games/timer` (시계 · 포모도로 · 타이머 · 스톱워치 — File > Examples).
 
 ### 아직 없는 것 (00-handoff 5.4절 초안의 나머지)
 
@@ -313,7 +324,7 @@ LCD 터치 한 점 (기기: I2C1 터치 칩). 버튼처럼 호스트가 프레�
 
 | 부분 | 코드 (flash) | 고정 RAM |
 |---|---|---|
-| 런타임 | 약 39 KB (그중 `default` 글꼴 15 KB). Galmuri `.m42f` 는 따로 (05 문서) | 약 68 KB (화면 15 KB · 스프라이트 38 KB · 기록 12 KB · 소리 2.4 KB) |
+| 런타임 | 약 41 KB (그중 `default` 글꼴 15 KB). Galmuri `.m42f` 는 따로 (05 문서) | 약 68 KB (화면 15 KB · 스프라이트 38 KB · 기록 12 KB · 소리 2.4 KB) |
 | Lua 5.4.9 | 약 90 KB | — (힙은 실행 중 할당) |
 
 경고 0 으로 컴파일된다. pico-sdk 없이 컴파일만 하므로 링크 · 실제 동작은 기기가 나온 뒤 확인한다.

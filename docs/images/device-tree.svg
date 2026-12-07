@@ -96,7 +96,7 @@
 <text x="380" y="676.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">화면 버퍼 · 글꼴 · 스프라이트</text>
 <rect x="150" y="689" width="750" height="24" rx="5" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1" stroke-opacity="0.45"/>
 <text x="158" y="706.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" text-anchor="start">src/m42_btn.c · io</text>
-<text x="380" y="706.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">버튼 · 터치 · 진동 시간 · 기울기 값</text>
+<text x="380" y="706.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">버튼 · 터치 · 진동 시간 · 기울기 값 · 시각 (date)</text>
 <rect x="150" y="719" width="750" height="24" rx="5" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1" stroke-opacity="0.45"/>
 <text x="158" y="736.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" text-anchor="start">src/m42_map.c · ui</text>
 <text x="380" y="736.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">타일 맵 · 대화창 · 메뉴</text>
