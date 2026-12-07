@@ -4,47 +4,26 @@ Rust + egui(eframe 0.37), macOS · Linux · Windows. 모양은 baram-can-studio 
 
 ## STUDIO 화면
 
-```
-┌ File  Edit  Project  Run  Device  AI  View  Help ───────────────────────────────────┐
-│ PROJECT      │ EDITOR — MAIN.LUA  (* = 고쳤지만 안 돌림)   │ SIMULATOR                  │
-│  main.lua    │                                              │  ┌──────────────────┐     │
-│  cart.json   │  편집기 (main.lua)                           │  │ 노란 본체 + 화면  │     │
-│  design.md   │                                              │  │ D-pad  B A        │     │
-│ ASSETS       │                                              │  │  SELECT START     │     │
-│ CHECK        ├──────────────────────────────────────────────┤  └──────────────────┘     │
-│              │ CONSOLE  (log · print · 오류는 빨강)         │ STATS                      │
-├──────────────┴──────────────────────────────────────────────┴────────────────────────────┤
-│ ○ DEVICE none │ SD -- │ SIM 30 fps │ LUA 22 KB │ ○ MCP off      F5 run  F8 pause  F10 step │
-└──────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Studio 화면 구역](images/studio-layout.svg)
 
-| 영역 | 지금 되는 것 | 아직 |
+| 번호 · 영역 | 지금 되는 것 | 아직 |
 |---|---|---|
-| PROJECT · ASSETS · CHECK | 자리만 | 프로젝트 폴더 열기, 파일 감시, 에셋 검사 |
-| EDITOR | 프로젝트 파일 편집 (고정폭), 저장 ⌘S. **`.lua` 는 문법 색** (아래), **줄 번호**, **오류 줄 표시 · 그 줄로 가기**, **찾기 · 바꾸기** (아래) | 정규식 찾기, 여러 파일에서 찾기 |
-| CONSOLE | 게임 `log` · `print`, 불러오기 표시, 오류(빨강, 스택 추적 포함) | MCP 도구 호출 기록 (4단계) |
-| SIMULATOR | 런타임 화면, 본체 모양, 화면 버튼 | 진동 흔들림, 기울기 · 시각 · 배터리 조절 |
-| STATS | FRAME · API · BUTTONS(눌린 버튼) · LUA HEAP(지금 / 한도 / 최고) · LUA OPS(프레임당 명령 수, 최근 1초 평균 · 최대. 자리 폭 고정이라 떨리지 않음) | 기기 프레임 시간 추정 |
-| (STATS) TOUCH · TILT · VIBRATE | 화면을 마우스로 누른 자리 / 기울기 패드 (끌기, 두 번 눌러 평평) / 진동 세기 (진동하면 본체가 떨림) — 02-runtime.md "터치" · "진동 · 기울기" | |
-| (STATS) SAVE | 게임 저장 파일 `save.m42` 크기 / 16 KB (없으면 `--`) | |
-| 상태 줄 | SIM 상태(실행 · 멈춤 · 오류) · Lua 힙 | 기기 · SD · MCP 상태 |
+| ① 메뉴 | File · Edit · Project · Run · Device · AI · View · Help (아래) | Device |
+| ② PROJECT · FILES | 이름 · 폴더 · 틀 표, 프로젝트 폴더 나무 (VS Code 탐색기처럼 폴더는 뒤, 종류별 색 아이콘), 파일 감시 (06-projects.md) | |
+| ② ASSETS · CHECK | 자리만 | 에셋 검사 |
+| ③ EDITOR | 프로젝트 파일 편집 (고정폭), 저장 ⌘S. **`.lua` 는 문법 색** (아래), **줄 번호**, **오류 줄 표시 · 그 줄로 가기**, **찾기 · 바꾸기** (아래) | 정규식 찾기, 여러 파일에서 찾기 |
+| ④ CONSOLE | 게임 `log` · `print`, 불러오기 표시, 오류(빨강, 스택 추적 포함) | MCP 도구 호출 기록 |
+| ⑤ SIMULATOR | 런타임 화면, 본체 모양, 화면 버튼, 화면 마우스 = 터치, 진동하면 본체가 떨림 | 시각 · 배터리 조절 |
+| ⑥ STATS | FRAME · API · BUTTONS(눌린 버튼) · LUA HEAP(지금 / 한도 / 최고) · LUA OPS(프레임당 명령 수, 최근 1초 평균 · 최대. 자리 폭 고정이라 떨리지 않음) | 기기 프레임 시간 추정 |
+| ⑥ TOUCH · TILT · VIBRATE | 화면을 마우스로 누른 자리 / 기울기 패드 (끌기, 두 번 눌러 평평) / 진동 세기 — 02-runtime.md "터치" · "진동 · 기울기" | |
+| ⑥ SAVE | 게임 저장 파일 `save.m42` 크기 / 16 KB (없으면 `--`) | |
+| ⑦ 상태 줄 | SIM 상태(실행 · 멈춤 · 오류) · Lua 힙 · MCP (`.mcp.json` 있음) | 기기 · SD 상태 |
 
 동작하는 메뉴: File (New project · Open project · Save ⌘S · Save as template · Quit), Edit (Find ⌘F · Replace ⌘⌥F / Ctrl+H), Project (Open design.md · Check assets), File > Examples · Save copy as (06-projects.md), Run > Sound (시뮬레이터 소리를 스피커로 · 켬 끔 저장, 소리 장치가 없으면 "Sound (no audio device)" — 02-runtime.md "소리"). Studio 안 터미널은 오른쪽 끝 패널(기본) 또는 아래 패널의 CONSOLE · TERMINAL 탭 — View > Terminal · Terminal position ([08-terminal.md](08-terminal.md)), Run, View, Help (About: 버전 · 제작자 BARAM · GitHub 링크). AI (Claude Code in Studio · Ask Claude Code… · Open in terminal window · Copy command · Update CLAUDE.md · .mcp.json · MCP server settings: 이 프로젝트의 `.mcp.json` 상태 · 쓰기, 사용자 범위 등록 명령 복사, `ANTHROPIC_API_KEY` 경고 — 07 문서). Device · Check assets 는 자리만. 상태 줄 MCP: 프로젝트에 `.mcp.json` 이 있으면 `MCP .mcp.json` (연결 여부는 Claude Code 쪽이라 모른다). 프로젝트 · 틀 · 파일 감시는 [06-projects.md](06-projects.md).
 
 ## 실행 흐름
 
-```
-편집기 main.lua ──F5──► Sim::load ──► m42_vm_load (스프라이트 · 기록 · 난수 초기화, init())
-                                        │
-egui 화면 갱신마다  Sim::tick ──► 지난 시간만큼 30 fps 프레임 (한 번에 최대 3)
-                                        │  버튼 = 키보드 | 본체 마우스
-                                        ▼
-                                  m42_vm_frame (update · draw)
-                                        │
-                           프레임버퍼 → 텍스처 (정수 배율, NEAREST) → 본체 화면
-```
-
-오류가 나면 시뮬레이터 아래에 첫 줄을 빨갛게 보이고, 전체는 콘솔에 남긴다. 다시 돌리려면 고치고 F5.
+![시뮬레이터 실행 흐름](images/sim-flow.svg)
 
 ## 조작
 

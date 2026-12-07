@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="916" viewBox="0 0 1040 916">
+<title>MONO42 기기 펌웨어 폴더 구조</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+<rect width="1040" height="916" fill="#FFFFFF"/>
+<text x="24" y="32" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="16" fill="#222" font-weight="bold" text-anchor="start">기기 펌웨어 — 런타임 · 엔진은 어디에 있나</text>
+<path d="M50,80 L50,251.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M50,101.0 L62,101.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M50,131.0 L62,131.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M50,161.0 L62,161.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M50,221.0 L62,221.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M50,251.0 L62,251.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M72,170 L72,191.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M72,191.0 L84,191.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M72,260 L72,311.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M72,281.0 L84,281.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M72,311.0 L84,311.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M94,320 L94,401.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M94,341.0 L106,341.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M94,371.0 L106,371.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M94,401.0 L106,401.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M116,410 L116,551.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M116,431.0 L128,431.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M116,461.0 L128,461.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M116,491.0 L128,491.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M116,521.0 L128,521.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M116,551.0 L128,551.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M138,560 L138,791.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M138,581.0 L150,581.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M138,611.0 L150,611.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M138,641.0 L150,641.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M138,671.0 L150,671.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M138,701.0 L150,701.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M138,731.0 L150,731.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M138,761.0 L150,761.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<path d="M138,791.0 L150,791.0" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>
+<rect x="40" y="59" width="860" height="24" rx="5" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="1" stroke-opacity="0.45"/>
+<text x="48" y="76.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">src/</text>
+<text x="380" y="76.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">펌웨어 소스 — rp2350-pico2 구조, 폴더 안 .c 는 모두 빌드</text>
+<rect x="62" y="89" width="838" height="24" rx="5" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="1" stroke-opacity="0.45"/>
+<text x="70" y="106.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" text-anchor="start">main.cpp</text>
+<text x="380" y="106.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">main() → hwInit() → apInit() → apMain()</text>
+<rect x="62" y="119" width="838" height="24" rx="5" fill="#FFF6D6" stroke="#C9A227" stroke-width="1" stroke-opacity="0.45"/>
+<text x="70" y="136.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">bsp/</text>
+<text x="380" y="136.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">보드 시작 · 클럭 · pico-sdk</text>
+<rect x="62" y="149" width="838" height="24" rx="5" fill="#FFF6D6" stroke="#C9A227" stroke-width="1" stroke-opacity="0.45"/>
+<text x="70" y="166.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">hw/</text>
+<text x="380" y="166.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">하드웨어 계층 — hw_def.h 의 _USE_HW_xxx 로 켜고 끔</text>
+<rect x="84" y="179" width="816" height="24" rx="5" fill="#FFF6D6" stroke="#C9A227" stroke-width="1" stroke-opacity="0.45"/>
+<text x="92" y="196.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">driver/</text>
+<text x="380" y="196.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">RLCD ST7305 · 버튼 · I2S 소리 · 진동 · IMU · microSD · USB</text>
+<rect x="62" y="209" width="838" height="24" rx="5" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="1" stroke-opacity="0.45"/>
+<text x="70" y="226.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">common/</text>
+<text x="380" y="226.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">def.h · qbuffer 등 공용</text>
+<rect x="62" y="239" width="838" height="24" rx="5" fill="#F1EEF9" stroke="#6A5AA8" stroke-width="1" stroke-opacity="0.45"/>
+<text x="70" y="256.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">ap/</text>
+<text x="380" y="256.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">응용 계층</text>
+<rect x="84" y="269" width="816" height="24" rx="5" fill="#F1EEF9" stroke="#6A5AA8" stroke-width="1" stroke-opacity="0.45"/>
+<text x="92" y="286.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" text-anchor="start">ap.cpp</text>
+<text x="380" y="286.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">apInit() · apMain() → 런처 시작</text>
+<rect x="84" y="299" width="816" height="24" rx="5" fill="#F1EEF9" stroke="#6A5AA8" stroke-width="1" stroke-opacity="0.45"/>
+<text x="92" y="316.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">modules/</text>
+<rect x="106" y="329" width="794" height="24" rx="5" fill="#F1EEF9" stroke="#6A5AA8" stroke-width="1" stroke-opacity="0.45"/>
+<text x="114" y="346.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">launcher/</text>
+<text x="380" y="346.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">MAIN · EMUL · GAMES · SETTINGS · INFO, 게임 중 PAUSE</text>
+<rect x="106" y="359" width="794" height="24" rx="5" fill="#F1EEF9" stroke="#6A5AA8" stroke-width="1" stroke-opacity="0.45"/>
+<text x="114" y="376.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">emul/gb/</text>
+<text x="380" y="376.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">Game Boy 에뮬레이터 (11_game 이식)</text>
+<rect x="106" y="389" width="794" height="24" rx="5" fill="#F1EEF9" stroke="#6A5AA8" stroke-width="1" stroke-opacity="0.45"/>
+<text x="114" y="406.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">game/</text>
+<rect x="128" y="419" width="772" height="24" rx="5" fill="#F1EEF9" stroke="#6A5AA8" stroke-width="1" stroke-opacity="0.45"/>
+<text x="136" y="436.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" text-anchor="start">app_api.h</text>
+<text x="380" y="436.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">런처 ↔ 앱 경계 app_api_t (함수 포인터 표)</text>
+<rect x="128" y="449" width="772" height="24" rx="5" fill="#F1EEF9" stroke="#6A5AA8" stroke-width="1" stroke-opacity="0.45"/>
+<text x="136" y="466.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" text-anchor="start">&lt;네이티브 C 게임&gt;</text>
+<text x="380" y="466.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">app_def_t 하나씩</text>
+<rect x="128" y="479" width="772" height="24" rx="5" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1" stroke-opacity="0.45"/>
+<text x="136" y="496.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" text-anchor="start">m42_app.c</text>
+<text x="380" y="496.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">호스트 — Lua 카트 실행기 (버튼 · 터치 · 기울기 넣기, 화면 · 소리 · 진동 내보내기)</text>
+<rect x="128" y="509" width="772" height="24" rx="5" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1" stroke-opacity="0.45"/>
+<text x="136" y="526.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" text-anchor="start">m42_config.h</text>
+<text x="380" y="526.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">호스트 설정 — 할당기 (PSRAM) · 버퍼 크기</text>
+<rect x="128" y="539" width="772" height="24" rx="5" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1" stroke-opacity="0.45"/>
+<text x="136" y="556.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">m42/</text>
+<text x="380" y="556.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">← mono42-studio runtime/ 폴더째 (PC 시뮬레이터와 같은 소스)</text>
+<rect x="150" y="569" width="750" height="24" rx="5" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1" stroke-opacity="0.45"/>
+<text x="158" y="586.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" text-anchor="start">include/m42.h</text>
+<text x="380" y="586.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">호스트가 부르는 입구: m42_vm_load · m42_vm_frame · m42_fb …</text>
+<rect x="150" y="599" width="750" height="24" rx="5" fill="#DCEFE0" stroke="#3C8D50" stroke-width="1" stroke-opacity="0.45"/>
+<text x="158" y="616.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" text-anchor="start">src/m42_lua.c</text>
+<text x="380" y="616.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">Lua VM 묶음 + Lua API 등록 (cls · spr · btn · touch · tilt …)</text>
+<rect x="150" y="629" width="750" height="24" rx="5" fill="#DCEFE0" stroke="#3C8D50" stroke-width="1" stroke-opacity="0.45"/>
+<text x="158" y="646.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">lua/</text>
+<text x="380" y="646.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">Lua 5.4 원본 (손대지 않음)</text>
+<rect x="150" y="659" width="750" height="24" rx="5" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1" stroke-opacity="0.45"/>
+<text x="158" y="676.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" text-anchor="start">src/m42_fb.c · font · spr</text>
+<text x="380" y="676.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">화면 버퍼 · 글꼴 · 스프라이트</text>
+<rect x="150" y="689" width="750" height="24" rx="5" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1" stroke-opacity="0.45"/>
+<text x="158" y="706.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" text-anchor="start">src/m42_btn.c · io</text>
+<text x="380" y="706.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">버튼 · 터치 · 진동 시간 · 기울기 값</text>
+<rect x="150" y="719" width="750" height="24" rx="5" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1" stroke-opacity="0.45"/>
+<text x="158" y="736.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" text-anchor="start">src/m42_map.c · ui</text>
+<text x="380" y="736.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">타일 맵 · 대화창 · 메뉴</text>
+<rect x="150" y="749" width="750" height="24" rx="5" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1" stroke-opacity="0.45"/>
+<text x="158" y="766.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" text-anchor="start">src/m42_snd.c · save · log</text>
+<text x="380" y="766.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">소리 합성 · 저장 · 기록</text>
+<rect x="150" y="779" width="750" height="24" rx="5" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1" stroke-opacity="0.45"/>
+<text x="158" y="796.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">fonts/</text>
+<text x="380" y="796.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">galmuri9 · galmuri11 (.m42f)</text>
+<path d="M910,120 L918,120 L918,202 L910,202" fill="none" stroke="#C9A227" stroke-width="2"/>
+<text x="926" y="166.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#C9A227" font-weight="bold" text-anchor="start">하드웨어</text>
+<path d="M910,330 L918,330 L918,472 L910,472" fill="none" stroke="#6A5AA8" stroke-width="2"/>
+<text x="926" y="406.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#6A5AA8" font-weight="bold" text-anchor="start">런처 · 앱</text>
+<path d="M910,480 L918,480 L918,532 L910,532" fill="none" stroke="#4A78B0" stroke-width="2"/>
+<text x="926" y="511.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#4A78B0" font-weight="bold" text-anchor="start">호스트</text>
+<path d="M910,600 L918,600 L918,652 L910,652" fill="none" stroke="#3C8D50" stroke-width="2"/>
+<text x="926" y="631.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#3C8D50" font-weight="bold" text-anchor="start">Lua VM</text>
+<path d="M910,660 L918,660 L918,802 L910,802" fill="none" stroke="#3C8D50" stroke-width="2"/>
+<text x="926" y="736.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#3C8D50" font-weight="bold" text-anchor="start">엔진</text>
+<path d="M980,540 L988,540 L988,802 L980,802" fill="none" stroke="#3C8D50" stroke-width="2"/>
+<text x="996" y="676.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#3C8D50" font-weight="bold" text-anchor="start">런타임</text>
+<rect x="24" y="824" width="16" height="16" rx="3" fill="#FFF6D6" stroke="#C9A227"/>
+<text x="46" y="837" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">하드웨어 (펌웨어만)</text>
+<rect x="179.5" y="824" width="16" height="16" rx="3" fill="#F1EEF9" stroke="#6A5AA8"/>
+<text x="201.5" y="837" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">런처 · 앱</text>
+<rect x="282.5" y="824" width="16" height="16" rx="3" fill="#EEF4FB" stroke="#4A78B0"/>
+<text x="304.5" y="837" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">호스트 (기기마다 다름)</text>
+<rect x="459.0" y="824" width="16" height="16" rx="3" fill="#EAF6EC" stroke="#3C8D50"/>
+<text x="481.0" y="837" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">엔진 (C, 하드웨어 모름)</text>
+<rect x="656.5" y="824" width="16" height="16" rx="3" fill="#DCEFE0" stroke="#3C8D50"/>
+<text x="678.5" y="837" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">Lua VM · API</text>
+<text x="24" y="868" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">게임 카트는 펌웨어에 없다 — microSD /games/&lt;id&gt;/ (cart.json · *.lua · save.m42) 를 m42_app.c 가 읽어 m42/ 에 넘긴다.</text>
+</svg>

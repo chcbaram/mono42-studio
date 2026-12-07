@@ -18,6 +18,14 @@
 
 ## 앱 구조: 런처 + 앱 (11_game 방식)
 
+![기기 펌웨어 폴더 구조](images/device-tree.svg)
+
+- **런타임** = `ap/modules/game/m42/` — mono42-studio 의 `runtime/` 폴더를 그대로 넣는다. 그 안에서 `m42_lua.c` + `lua/` 가 Lua VM, 나머지 `m42_*.c` 가 **엔진** (하드웨어를 모른다).
+- **호스트** = `m42_app.c` · `m42_config.h` — 런타임과 펌웨어(`app_api_t` · `hw/driver`)를 잇는다. PC 에서는 이 몫을 Studio 의 `sim.rs` 가 한다.
+- 게임 카트는 펌웨어에 없고 microSD `/games/<id>/` 에 있다.
+
+짧게 (글자):
+
 ```
 ap/modules/
  ├─ launcher/      MAIN / EMUL / GAMES / SETTINGS / INFO, 게임 중 PAUSE

@@ -95,13 +95,13 @@ def overview():
     s.box(40, 80, 170, 56, PC, "편집기", ["찾기 · 문법 색 · ⌘S"])
     s.box(40, 160, 170, 56, PC, "터미널 · Claude Code", ["AI 가 파일을 고친다"])
     s.box(40, 240, 170, 56, PC, "MCP 서버", ["sim_run · sim_explore"])
-    s.box(250, 110, 150, 150, GRAY, "프로젝트 폴더",
+    s.box(250, 80, 150, 180, GRAY, "프로젝트 폴더",
           ["cart.json", "design.md", "main.lua", "story.lua", "save.m42"], mono_lines=True)
     s.box(440, 80, 160, 90, PC, "시뮬레이터", ["sim.rs · 30 fps", "화면 · 버튼 · STATS"])
     s.box(440, 210, 160, 80, RT, "runtime-sys", ["C 런타임 + Lua", "정적 링크 (cc)"])
-    s.arrow([(210, 108), (250, 140)])
+    s.arrow([(210, 108), (250, 108)])
     s.arrow([(210, 188), (250, 188)])
-    s.arrow([(400, 170), (440, 135)], "바뀌면", at=(420, 196), anchor="middle")
+    s.arrow([(400, 125), (440, 125)], "바뀌면", at=(420, 118), anchor="middle")
     s.arrow([(520, 170), (520, 210)], both=True)
     s.arrow([(125, 296), (125, 330), (470, 330), (470, 290)], "창 없이 돌려 보기 (같은 런타임, 빈 저장)", at=(140, 348), anchor="start")
     # 기기
@@ -115,10 +115,10 @@ def overview():
     s.arrow([(940, 315), (952, 315), (952, 100), (940, 100)], both=True)
     s.text(970, 208, "읽기 · 저장", 11.5, SUB, anchor="middle", rotate=90)
     # 보내기 (예정)
-    s.arrow([(325, 110), (325, 62), (650, 62), (650, 96), (680, 96)], "USB 로 보내기 (예정)", at=(470, 56), dash=True)
+    s.arrow([(325, 80), (325, 62), (650, 62), (650, 96), (680, 96)], "USB 로 보내기 (예정)", at=(470, 56), dash=True)
     # 런타임 소스 한 벌
     s.box(220, 420, 640, 74, RT, "runtime/ — 게임 런타임 소스 한 벌 (C + Lua 5.4)",
-          ["m42_lua.c · m42_fb.c · m42_font.c · m42_spr.c · m42_btn.c · m42_log.c · m42_map.c · m42_ui.c · m42_save.c"])
+          ["m42_ lua · fb · font · spr · btn · io · snd · log · map · ui · save  (.c)"])
     s.arrow([(560, 420), (560, 290)], "cargo 빌드", at=(568, 400), anchor="start")
     s.arrow([(800, 420), (800, 340)], "펌웨어 빌드 (폴더째)", at=(808, 400), anchor="start")
     s.save("overview.svg")
@@ -232,6 +232,138 @@ def api_overview():
         for k, d in enumerate(desc):
             s.text(x + 12, y + 74 + k * 17, d, 12, SUB)
     s.save("api-overview.svg")
+
+
+def studio_layout():
+    """Studio 화면 구역 (앱처럼 어두운 바탕, 번호 = 03 문서 표)."""
+    BG, PANEL, HEAD, LINE, FG, DIM, ACC = "#1E1E1E", "#181818", "#2C2C2E", "#343434", "#CCCCCC", "#808080", "#64B4E6"
+    s = Svg(920, 540, "MONO42 Studio 화면 구역")
+    P = s.parts
+
+    def rect(x, y, w, h, fill, stroke=None, r=0):
+        st = f' stroke="{stroke}" stroke-width="1"' if stroke else ""
+        P.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{fill}"{st}/>')
+
+    def t(x, y, txt, color=FG, size=12, bold=False, mono=True, anchor="start"):
+        s.text(x, y, txt, size, color, bold, anchor, mono)
+
+    def section(x, y, w, title):
+        rect(x, y, w, 22, HEAD)
+        rect(x, y, 3, 22, ACC)
+        t(x + 10, y + 15, title, "#E0E0E0", 11.5)
+
+    def badge(x, y, n):
+        P.append(f'<circle cx="{x}" cy="{y}" r="11" fill="#E8A33D"/>')
+        t(x, y + 4.5, str(n), "#1E1E1E", 12.5, True, False, "middle")
+
+    rect(0, 0, 920, 540, BG)
+    # ① 메뉴 막대
+    rect(0, 0, 920, 30, PANEL)
+    t(14, 20, "File   Edit   Project   Run   Device   AI   View   Help", FG, 12.5)
+    badge(470, 15, 1)
+    # ② 왼쪽 패널
+    rect(0, 31, 200, 476, PANEL)
+    section(8, 40, 186, "PROJECT")
+    for i, (k, v) in enumerate([("NAME", "바람의 펌웨어 수련기"), ("FOLDER", "…/games/baram"), ("TEMPLATE", "rpg")]):
+        t(16, 80 + i * 20, k, DIM, 10.5)
+        t(84, 80 + i * 20, v, FG, 10.5, mono=(k != "NAME"))
+    section(8, 138, 186, "FILES")
+    files = [("art.lua", "#64B4E6"), ("cart.json", "#DCBE64"), ("design.md", "#78D7D7"), ("main.lua", "#64B4E6"),
+             ("rpg.lua", "#64B4E6"), ("save.m42", DIM), ("story.lua", "#64B4E6")]
+    for i, (f, c) in enumerate(files):
+        y = 170 + i * 21
+        if f == "main.lua":
+            rect(8, y - 14, 186, 20, "#264F78")
+        P.append(f'<rect x="18" y="{y - 10}" width="9" height="12" fill="none" stroke="{c}" stroke-width="1"/>')
+        t(34, y, f, FG if c != DIM else DIM, 11)
+    y = 170 + 7 * 21
+    t(10, y, "›", DIM, 12)
+    P.append(f'<rect x="18" y="{y - 10}" width="13" height="10" rx="1.5" fill="#DCBE64"/>')
+    t(38, y, "v", FG, 11)
+    t(186, y, "100", DIM, 11, anchor="end")
+    section(8, 340, 186, "ASSETS")
+    section(8, 390, 186, "CHECK")
+    badge(186, 52, 2)
+    # ③ 편집기
+    rect(206, 31, 420, 330, BG)
+    section(214, 40, 404, "EDITOR — MAIN.LUA")
+    code = [("-- main.lua — RPG 킷으로 만든 게임.", "#6A9955"), ("local rpg = require(\"rpg\")", FG),
+            ("rpg.start(require(\"story\"), require(\"art\"))", FG)]
+    for i, (c, col) in enumerate(code):
+        t(222, 82 + i * 19, str(i + 1), DIM, 11)
+        t(246, 82 + i * 19, c, col, 11)
+    badge(608, 52, 3)
+    # ④ 콘솔
+    section(214, 370, 404, "CONSOLE")
+    t(222, 410, "── load main.lua ──", DIM, 11)
+    t(222, 430, "ERROR main.lua:12: …  (빨강, 누르면 그 줄로)", "#F06E6E", 11)
+    badge(608, 382, 4)
+    # ⑤ 시뮬레이터
+    rect(632, 31, 288, 476, PANEL)
+    section(640, 40, 272, "SIMULATOR")
+    P.append('<rect x="664" y="72" width="224" height="200" rx="14" fill="#F2DE5A" stroke="#C9B23A"/>')
+    rect(680, 84, 192, 108, "#202020", r=6)
+    rect(690, 92, 172, 92, "#BFC0A8")
+    t(776, 132, "400×300 화면", "#333", 11, mono=False, anchor="middle")
+    t(776, 150, "(마우스 = 터치)", "#555", 10, mono=False, anchor="middle")
+    rect(694, 214, 34, 12, "#3A3A3A", r=2)
+    rect(705, 203, 12, 34, "#3A3A3A", r=2)
+    P.append('<circle cx="826" cy="222" r="10" fill="#9C3662"/><circle cx="852" cy="216" r="10" fill="#9C3662"/>')
+    rect(752, 250, 22, 7, "#777", r=3)
+    rect(780, 250, 22, 7, "#777", r=3)
+    badge(902, 52, 5)
+    # ⑥ STATS
+    section(640, 290, 272, "STATS")
+    stats = [("FRAME", "1234"), ("TOUCH", "--"), ("TILT", "◎ x +0.00"), ("VIBRATE", "--"), ("BUTTONS", "a"),
+             ("LUA HEAP", "176 / 256 KB"), ("LUA OPS", "avg 2k  max 9k"), ("SAVE", "0.2 / 16 KB")]
+    for i, (k, v) in enumerate(stats):
+        t(650, 330 + i * 21, k, DIM, 10.5)
+        t(730, 330 + i * 21, v, FG, 10.5)
+    badge(902, 302, 6)
+    # ⑦ 상태 줄
+    rect(0, 508, 920, 32, PANEL)
+    t(14, 529, "○ DEVICE none │ SD -- │ SIM 30 fps │ LUA 177 KB │ ● MCP .mcp.json", FG, 11.5)
+    t(906, 529, "F5 run  F8 pause  F10 step  ⌘S save", DIM, 11.5, anchor="end")
+    badge(560, 524, 7)
+    s.save("studio-layout.svg")
+
+
+def sim_flow():
+    """Studio 시뮬레이터 실행 흐름: F5 로 한 번 불러오기 + 화면 갱신마다 프레임 반복."""
+    s = Svg(900, 470, "Studio 시뮬레이터 실행 흐름")
+    s.text(20, 26, "F5 — 한 번", 13, SUB, True)
+    s.box(20, 38, 170, 58, GRAY, "편집기", ["main.lua (저장 안 해도)"])
+    s.box(250, 38, 170, 58, PC, "Sim::load", ["프로젝트 파일 묶음"])
+    s.box(480, 38, 400, 58, RT, "m42_vm_load", ["스프라이트 · 기록 · 난수 초기화 → init()"])
+    s.arrow([(190, 67), (250, 67)], "F5", at=(220, 60))
+    s.arrow([(420, 67), (480, 67)])
+    s.frame(10, 124, 880, 336, ("#FAFAFA", "#9A9A9A"), "화면 갱신마다 (되풀이)")
+    s.arrow([(680, 96), (680, 168)], "init 뒤 첫 프레임", at=(690, 140), anchor="start", dash=True)
+    s.box(30, 168, 170, 64, PC, "egui 화면 갱신", ["창이 다시 그릴 때마다"])
+    s.box(250, 168, 200, 64, PC, "Sim::tick", ["지난 시간만큼 30 fps 프레임", "(한 번에 최대 3)"])
+    s.arrow([(200, 200), (250, 200)])
+    s.box(500, 168, 370, 64, ("#FFFFFF", PC[1]), "입력 넣기", [
+        "버튼 = 키보드 · 본체 마우스 / 터치 = 화면 마우스", "기울기 = STATS 의 TILT 패드"])
+    s.arrow([(450, 200), (500, 200)])
+    s.box(500, 254, 370, 52, RT, "m42_vm_frame", ["update() → draw()"])
+    s.arrow([(685, 232), (685, 254)])
+    outs = [
+        ("화면", ["프레임버퍼 → 텍스처", "정수 배 · NEAREST"]),
+        ("소리", ["m42_snd_mix", "→ 스피커 (cpal)"]),
+        ("진동", ["m42_vibe()", "→ 본체가 떨림"]),
+        ("기록", ["log · print · 오류", "→ CONSOLE"]),
+    ]
+    ow = 200
+    for i, (t, ls) in enumerate(outs):
+        x = 30 + i * (ow + 13.3)
+        s.box(x, 350, ow, 72, DEV, t, ls, title_size=13)
+    xs = [30 + i * (ow + 13.3) + ow / 2 for i in range(4)]
+    s.parts.append(f'<path d="M685,306 L685,328 M{xs[0]},328 L{xs[-1]},328" fill="none" stroke="{SUB}" stroke-width="1.6"/>')
+    for x in xs:
+        s.arrow([(x, 328), (x, 350)])
+    s.arrow([(30, 400), (18, 400), (18, 200), (30, 200)], dash=True)
+    s.text(26, 446, "오류가 나면 시뮬레이터 아래에 첫 줄을 빨갛게, 전체는 콘솔에 — 고치고 F5", 12, SUB)
+    s.save("sim-flow.svg")
 
 
 def runtime():
@@ -377,11 +509,88 @@ def run_flow():
     s.save("run-flow.svg")
 
 
+def device_tree():
+    """기기 펌웨어 폴더 나무: 런타임 (m42/) · 엔진 · 호스트 (m42_app.c) 가 어디에 있나."""
+    HW, APP, HOST, ENG, VM = DEV, ("#F1EEF9", MAP[1]), PC, RT, ("#DCEFE0", RT[1])
+    rows = [
+        (0, "src/", "펌웨어 소스 — rp2350-pico2 구조, 폴더 안 .c 는 모두 빌드", GRAY),
+        (1, "main.cpp", "main() → hwInit() → apInit() → apMain()", GRAY),
+        (1, "bsp/", "보드 시작 · 클럭 · pico-sdk", HW),
+        (1, "hw/", "하드웨어 계층 — hw_def.h 의 _USE_HW_xxx 로 켜고 끔", HW),
+        (2, "driver/", "RLCD ST7305 · 버튼 · I2S 소리 · 진동 · IMU · microSD · USB", HW),
+        (1, "common/", "def.h · qbuffer 등 공용", GRAY),
+        (1, "ap/", "응용 계층", APP),
+        (2, "ap.cpp", "apInit() · apMain() → 런처 시작", APP),
+        (2, "modules/", "", APP),
+        (3, "launcher/", "MAIN · EMUL · GAMES · SETTINGS · INFO, 게임 중 PAUSE", APP),
+        (3, "emul/gb/", "Game Boy 에뮬레이터 (11_game 이식)", APP),
+        (3, "game/", "", APP),
+        (4, "app_api.h", "런처 ↔ 앱 경계 app_api_t (함수 포인터 표)", APP),
+        (4, "<네이티브 C 게임>", "app_def_t 하나씩", APP),
+        (4, "m42_app.c", "호스트 — Lua 카트 실행기 (버튼 · 터치 · 기울기 넣기, 화면 · 소리 · 진동 내보내기)", HOST),
+        (4, "m42_config.h", "호스트 설정 — 할당기 (PSRAM) · 버퍼 크기", HOST),
+        (4, "m42/", "← mono42-studio runtime/ 폴더째 (PC 시뮬레이터와 같은 소스)", ENG),
+        (5, "include/m42.h", "호스트가 부르는 입구: m42_vm_load · m42_vm_frame · m42_fb …", ENG),
+        (5, "src/m42_lua.c", "Lua VM 묶음 + Lua API 등록 (cls · spr · btn · touch · tilt …)", VM),
+        (5, "lua/", "Lua 5.4 원본 (손대지 않음)", VM),
+        (5, "src/m42_fb.c · font · spr", "화면 버퍼 · 글꼴 · 스프라이트", ENG),
+        (5, "src/m42_btn.c · io", "버튼 · 터치 · 진동 시간 · 기울기 값", ENG),
+        (5, "src/m42_map.c · ui", "타일 맵 · 대화창 · 메뉴", ENG),
+        (5, "src/m42_snd.c · save · log", "소리 합성 · 저장 · 기록", ENG),
+        (5, "fonts/", "galmuri9 · galmuri11 (.m42f)", ENG),
+    ]
+    RH, TOP, IND, X0, DX, RIGHT = 30, 56, 22, 24, 380, 900
+    n = len(rows)
+    s = Svg(1040, TOP + n * RH + 110, "MONO42 기기 펌웨어 폴더 구조")
+    s.text(X0, 32, "기기 펌웨어 — 런타임 · 엔진은 어디에 있나", 16, INK, True)
+    ys = [TOP + i * RH for i in range(n)]
+    # 안내선
+    for i, (lv, *_rest) in enumerate(rows):
+        kids = [j for j in range(i + 1, n) if rows[j][0] == lv + 1 and all(rows[k][0] > lv for k in range(i + 1, j + 1))]
+        if kids:
+            gx = X0 + lv * IND + 26
+            s.parts.append(f'<path d="M{gx},{ys[i] + RH - 6} L{gx},{ys[kids[-1]] + RH / 2}" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>')
+            for j in kids:
+                s.parts.append(f'<path d="M{gx},{ys[j] + RH / 2} L{gx + 12 + 0},{ys[j] + RH / 2}" stroke="#B5B5B5" stroke-width="1.2" fill="none"/>')
+    for i, (lv, name, desc, (fill, stroke)) in enumerate(rows):
+        x, y = X0 + lv * IND + 22, ys[i]
+        s.parts.append(f'<rect x="{x - 6}" y="{y + 3}" width="{RIGHT - x + 6}" height="{RH - 6}" rx="5" fill="{fill}" stroke="{stroke}" stroke-width="1" stroke-opacity="0.45"/>')
+        s.text(x + 2, y + RH / 2 + 5, name, 13, INK, name.endswith("/"), mono=True)
+        if desc:
+            s.text(DX, y + RH / 2 + 5, desc, 12, SUB)
+    # 오른쪽 괄호
+    def brace(i0, i1, label, color, bx=RIGHT + 10):
+        y0, y1 = ys[i0] + 4, ys[i1] + RH - 4
+        s.parts.append(f'<path d="M{bx},{y0} L{bx + 8},{y0} L{bx + 8},{y1} L{bx},{y1}" fill="none" stroke="{color}" stroke-width="2"/>')
+        for k, line in enumerate(label):
+            s.text(bx + 16, (y0 + y1) / 2 + 5 + (k - (len(label) - 1) / 2) * 16, line, 12.5, color, True)
+    brace(2, 4, ["하드웨어"], HW[1])
+    brace(9, 13, ["런처 · 앱"], MAP[1])
+    brace(14, 15, ["호스트"], PC[1])
+    brace(18, 19, ["Lua VM"], RT[1])
+    brace(20, 24, ["엔진"], RT[1])
+    brace(16, 24, ["런타임"], RT[1], RIGHT + 80)
+    # 범례
+    ly = TOP + n * RH + 30
+    items = [(HW, "하드웨어 (펌웨어만)"), (APP, "런처 · 앱"), (HOST, "호스트 (기기마다 다름)"),
+             (ENG, "엔진 (C, 하드웨어 모름)"), (VM, "Lua VM · API")]
+    x = X0
+    for (fill, stroke), label in items:
+        s.parts.append(f'<rect x="{x}" y="{ly - 12}" width="16" height="16" rx="3" fill="{fill}" stroke="{stroke}"/>')
+        s.text(x + 22, ly + 1, label, 12, SUB)
+        x += 40 + len(label) * 10.5
+    s.text(X0, ly + 32, "게임 카트는 펌웨어에 없다 — microSD /games/<id>/ (cart.json · *.lua · save.m42) 를 m42_app.c 가 읽어 m42/ 에 넘긴다.", 12, SUB)
+    s.save("device-tree.svg")
+
+
 if __name__ == "__main__":
     overview()
     runtime_simple()
     runtime_stack()
     api_overview()
+    studio_layout()
+    sim_flow()
+    device_tree()
     runtime()
     files()
     run_flow()

@@ -13,13 +13,13 @@
 <rect x="40" y="240" width="170" height="56" rx="8" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1.6"/>
 <text x="125.0" y="264.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">MCP 서버</text>
 <text x="125.0" y="282.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">sim_run · sim_explore</text>
-<rect x="250" y="110" width="150" height="150" rx="8" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="1.6"/>
-<text x="325.0" y="147.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">프로젝트 폴더</text>
-<text x="325.0" y="165.5" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">cart.json</text>
-<text x="325.0" y="182.5" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">design.md</text>
-<text x="325.0" y="199.5" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">main.lua</text>
-<text x="325.0" y="216.5" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">story.lua</text>
-<text x="325.0" y="233.5" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">save.m42</text>
+<rect x="250" y="80" width="150" height="180" rx="8" fill="#F4F4F4" stroke="#8A8A8A" stroke-width="1.6"/>
+<text x="325.0" y="132.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">프로젝트 폴더</text>
+<text x="325.0" y="150.5" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">cart.json</text>
+<text x="325.0" y="167.5" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">design.md</text>
+<text x="325.0" y="184.5" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">main.lua</text>
+<text x="325.0" y="201.5" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">story.lua</text>
+<text x="325.0" y="218.5" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">save.m42</text>
 <rect x="440" y="80" width="160" height="90" rx="8" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1.6"/>
 <text x="520.0" y="113.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">시뮬레이터</text>
 <text x="520.0" y="131.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">sim.rs · 30 fps</text>
@@ -28,10 +28,10 @@
 <text x="520.0" y="238.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">runtime-sys</text>
 <text x="520.0" y="256.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">C 런타임 + Lua</text>
 <text x="520.0" y="273.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">정적 링크 (cc)</text>
-<path d="M210,108 L250,140" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M210,108 L250,108" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
 <path d="M210,188 L250,188" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
-<path d="M400,170 L440,135" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
-<text x="420" y="196" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="11.5" fill="#555" text-anchor="middle">바뀌면</text>
+<path d="M400,125 L440,125" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="420" y="118" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="11.5" fill="#555" text-anchor="middle">바뀌면</text>
 <path d="M520,170 L520,210" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)" marker-start="url(#a)"/>
 <path d="M125,296 L125,330 L470,330 L470,290" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
 <text x="140" y="348" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="11.5" fill="#555" text-anchor="start">창 없이 돌려 보기 (같은 런타임, 빈 저장)</text>
@@ -53,11 +53,11 @@
 <path d="M810,270 L810,290" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
 <path d="M940,315 L952,315 L952,100 L940,100" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)" marker-start="url(#a)"/>
 <text x="970" y="208" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="11.5" fill="#555" text-anchor="middle" transform="rotate(90 970 208)">읽기 · 저장</text>
-<path d="M325,110 L325,62 L650,62 L650,96 L680,96" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)" stroke-dasharray="6 4"/>
+<path d="M325,80 L325,62 L650,62 L650,96 L680,96" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)" stroke-dasharray="6 4"/>
 <text x="470" y="56" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="11.5" fill="#555" text-anchor="middle">USB 로 보내기 (예정)</text>
 <rect x="220" y="420" width="640" height="74" rx="8" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
 <text x="540.0" y="453.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">runtime/ — 게임 런타임 소스 한 벌 (C + Lua 5.4)</text>
-<text x="540.0" y="471.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">m42_lua.c · m42_fb.c · m42_font.c · m42_spr.c · m42_btn.c · m42_log.c · m42_map.c · m42_ui.c · m42_save.c</text>
+<text x="540.0" y="471.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">m42_ lua · fb · font · spr · btn · io · snd · log · map · ui · save  (.c)</text>
 <path d="M560,420 L560,290" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
 <text x="568" y="400" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="11.5" fill="#555" text-anchor="start">cargo 빌드</text>
 <path d="M800,420 L800,340" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>

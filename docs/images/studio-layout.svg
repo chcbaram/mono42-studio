@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="540" viewBox="0 0 920 540">
+<title>MONO42 Studio 화면 구역</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+<rect width="920" height="540" fill="#FFFFFF"/>
+<rect x="0" y="0" width="920" height="540" rx="0" fill="#1E1E1E"/>
+<rect x="0" y="0" width="920" height="30" rx="0" fill="#181818"/>
+<text x="14" y="20" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12.5" fill="#CCCCCC" text-anchor="start">File   Edit   Project   Run   Device   AI   View   Help</text>
+<circle cx="470" cy="15" r="11" fill="#E8A33D"/>
+<text x="470" y="19.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#1E1E1E" font-weight="bold" text-anchor="middle">1</text>
+<rect x="0" y="31" width="200" height="476" rx="0" fill="#181818"/>
+<rect x="8" y="40" width="186" height="22" rx="0" fill="#2C2C2E"/>
+<rect x="8" y="40" width="3" height="22" rx="0" fill="#64B4E6"/>
+<text x="18" y="55" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11.5" fill="#E0E0E0" text-anchor="start">PROJECT</text>
+<text x="16" y="80" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#808080" text-anchor="start">NAME</text>
+<text x="84" y="80" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="10.5" fill="#CCCCCC" text-anchor="start">바람의 펌웨어 수련기</text>
+<text x="16" y="100" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#808080" text-anchor="start">FOLDER</text>
+<text x="84" y="100" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#CCCCCC" text-anchor="start">…/games/baram</text>
+<text x="16" y="120" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#808080" text-anchor="start">TEMPLATE</text>
+<text x="84" y="120" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#CCCCCC" text-anchor="start">rpg</text>
+<rect x="8" y="138" width="186" height="22" rx="0" fill="#2C2C2E"/>
+<rect x="8" y="138" width="3" height="22" rx="0" fill="#64B4E6"/>
+<text x="18" y="153" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11.5" fill="#E0E0E0" text-anchor="start">FILES</text>
+<rect x="18" y="160" width="9" height="12" fill="none" stroke="#64B4E6" stroke-width="1"/>
+<text x="34" y="170" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#CCCCCC" text-anchor="start">art.lua</text>
+<rect x="18" y="181" width="9" height="12" fill="none" stroke="#DCBE64" stroke-width="1"/>
+<text x="34" y="191" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#CCCCCC" text-anchor="start">cart.json</text>
+<rect x="18" y="202" width="9" height="12" fill="none" stroke="#78D7D7" stroke-width="1"/>
+<text x="34" y="212" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#CCCCCC" text-anchor="start">design.md</text>
+<rect x="8" y="219" width="186" height="20" rx="0" fill="#264F78"/>
+<rect x="18" y="223" width="9" height="12" fill="none" stroke="#64B4E6" stroke-width="1"/>
+<text x="34" y="233" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#CCCCCC" text-anchor="start">main.lua</text>
+<rect x="18" y="244" width="9" height="12" fill="none" stroke="#64B4E6" stroke-width="1"/>
+<text x="34" y="254" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#CCCCCC" text-anchor="start">rpg.lua</text>
+<rect x="18" y="265" width="9" height="12" fill="none" stroke="#808080" stroke-width="1"/>
+<text x="34" y="275" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#808080" text-anchor="start">save.m42</text>
+<rect x="18" y="286" width="9" height="12" fill="none" stroke="#64B4E6" stroke-width="1"/>
+<text x="34" y="296" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#CCCCCC" text-anchor="start">story.lua</text>
+<text x="10" y="317" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#808080" text-anchor="start">›</text>
+<rect x="18" y="307" width="13" height="10" rx="1.5" fill="#DCBE64"/>
+<text x="38" y="317" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#CCCCCC" text-anchor="start">v</text>
+<text x="186" y="317" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#808080" text-anchor="end">100</text>
+<rect x="8" y="340" width="186" height="22" rx="0" fill="#2C2C2E"/>
+<rect x="8" y="340" width="3" height="22" rx="0" fill="#64B4E6"/>
+<text x="18" y="355" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11.5" fill="#E0E0E0" text-anchor="start">ASSETS</text>
+<rect x="8" y="390" width="186" height="22" rx="0" fill="#2C2C2E"/>
+<rect x="8" y="390" width="3" height="22" rx="0" fill="#64B4E6"/>
+<text x="18" y="405" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11.5" fill="#E0E0E0" text-anchor="start">CHECK</text>
+<circle cx="186" cy="52" r="11" fill="#E8A33D"/>
+<text x="186" y="56.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#1E1E1E" font-weight="bold" text-anchor="middle">2</text>
+<rect x="206" y="31" width="420" height="330" rx="0" fill="#1E1E1E"/>
+<rect x="214" y="40" width="404" height="22" rx="0" fill="#2C2C2E"/>
+<rect x="214" y="40" width="3" height="22" rx="0" fill="#64B4E6"/>
+<text x="224" y="55" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11.5" fill="#E0E0E0" text-anchor="start">EDITOR — MAIN.LUA</text>
+<text x="222" y="82" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#808080" text-anchor="start">1</text>
+<text x="246" y="82" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#6A9955" text-anchor="start">-- main.lua — RPG 킷으로 만든 게임.</text>
+<text x="222" y="101" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#808080" text-anchor="start">2</text>
+<text x="246" y="101" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#CCCCCC" text-anchor="start">local rpg = require("rpg")</text>
+<text x="222" y="120" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#808080" text-anchor="start">3</text>
+<text x="246" y="120" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#CCCCCC" text-anchor="start">rpg.start(require("story"), require("art"))</text>
+<circle cx="608" cy="52" r="11" fill="#E8A33D"/>
+<text x="608" y="56.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#1E1E1E" font-weight="bold" text-anchor="middle">3</text>
+<rect x="214" y="370" width="404" height="22" rx="0" fill="#2C2C2E"/>
+<rect x="214" y="370" width="3" height="22" rx="0" fill="#64B4E6"/>
+<text x="224" y="385" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11.5" fill="#E0E0E0" text-anchor="start">CONSOLE</text>
+<text x="222" y="410" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#808080" text-anchor="start">── load main.lua ──</text>
+<text x="222" y="430" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11" fill="#F06E6E" text-anchor="start">ERROR main.lua:12: …  (빨강, 누르면 그 줄로)</text>
+<circle cx="608" cy="382" r="11" fill="#E8A33D"/>
+<text x="608" y="386.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#1E1E1E" font-weight="bold" text-anchor="middle">4</text>
+<rect x="632" y="31" width="288" height="476" rx="0" fill="#181818"/>
+<rect x="640" y="40" width="272" height="22" rx="0" fill="#2C2C2E"/>
+<rect x="640" y="40" width="3" height="22" rx="0" fill="#64B4E6"/>
+<text x="650" y="55" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11.5" fill="#E0E0E0" text-anchor="start">SIMULATOR</text>
+<rect x="664" y="72" width="224" height="200" rx="14" fill="#F2DE5A" stroke="#C9B23A"/>
+<rect x="680" y="84" width="192" height="108" rx="6" fill="#202020"/>
+<rect x="690" y="92" width="172" height="92" rx="0" fill="#BFC0A8"/>
+<text x="776" y="132" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="11" fill="#333" text-anchor="middle">400×300 화면</text>
+<text x="776" y="150" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="10" fill="#555" text-anchor="middle">(마우스 = 터치)</text>
+<rect x="694" y="214" width="34" height="12" rx="2" fill="#3A3A3A"/>
+<rect x="705" y="203" width="12" height="34" rx="2" fill="#3A3A3A"/>
+<circle cx="826" cy="222" r="10" fill="#9C3662"/><circle cx="852" cy="216" r="10" fill="#9C3662"/>
+<rect x="752" y="250" width="22" height="7" rx="3" fill="#777"/>
+<rect x="780" y="250" width="22" height="7" rx="3" fill="#777"/>
+<circle cx="902" cy="52" r="11" fill="#E8A33D"/>
+<text x="902" y="56.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#1E1E1E" font-weight="bold" text-anchor="middle">5</text>
+<rect x="640" y="290" width="272" height="22" rx="0" fill="#2C2C2E"/>
+<rect x="640" y="290" width="3" height="22" rx="0" fill="#64B4E6"/>
+<text x="650" y="305" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11.5" fill="#E0E0E0" text-anchor="start">STATS</text>
+<text x="650" y="330" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#808080" text-anchor="start">FRAME</text>
+<text x="730" y="330" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#CCCCCC" text-anchor="start">1234</text>
+<text x="650" y="351" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#808080" text-anchor="start">TOUCH</text>
+<text x="730" y="351" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#CCCCCC" text-anchor="start">--</text>
+<text x="650" y="372" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#808080" text-anchor="start">TILT</text>
+<text x="730" y="372" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#CCCCCC" text-anchor="start">◎ x +0.00</text>
+<text x="650" y="393" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#808080" text-anchor="start">VIBRATE</text>
+<text x="730" y="393" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#CCCCCC" text-anchor="start">--</text>
+<text x="650" y="414" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#808080" text-anchor="start">BUTTONS</text>
+<text x="730" y="414" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#CCCCCC" text-anchor="start">a</text>
+<text x="650" y="435" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#808080" text-anchor="start">LUA HEAP</text>
+<text x="730" y="435" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#CCCCCC" text-anchor="start">176 / 256 KB</text>
+<text x="650" y="456" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#808080" text-anchor="start">LUA OPS</text>
+<text x="730" y="456" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#CCCCCC" text-anchor="start">avg 2k  max 9k</text>
+<text x="650" y="477" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#808080" text-anchor="start">SAVE</text>
+<text x="730" y="477" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="10.5" fill="#CCCCCC" text-anchor="start">0.2 / 16 KB</text>
+<circle cx="902" cy="302" r="11" fill="#E8A33D"/>
+<text x="902" y="306.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#1E1E1E" font-weight="bold" text-anchor="middle">6</text>
+<rect x="0" y="508" width="920" height="32" rx="0" fill="#181818"/>
+<text x="14" y="529" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11.5" fill="#CCCCCC" text-anchor="start">○ DEVICE none │ SD -- │ SIM 30 fps │ LUA 177 KB │ ● MCP .mcp.json</text>
+<text x="906" y="529" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11.5" fill="#808080" text-anchor="end">F5 run  F8 pause  F10 step  ⌘S save</text>
+<circle cx="560" cy="524" r="11" fill="#E8A33D"/>
+<text x="560" y="528.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#1E1E1E" font-weight="bold" text-anchor="middle">7</text>
+</svg>
