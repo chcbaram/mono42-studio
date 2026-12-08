@@ -12,7 +12,7 @@ pub const SCREEN_H: usize = 300;
 pub const FB_STRIDE: usize = SCREEN_W / 8;
 pub const FB_BYTES: usize = FB_STRIDE * SCREEN_H;
 /// 기본 Lua 힙 한도 (`M42_HEAP_LIMIT_DEFAULT`).
-pub const HEAP_LIMIT_DEFAULT: usize = 256 * 1024;
+pub const HEAP_LIMIT_DEFAULT: usize = 1024 * 1024;
 /// 소리 표본율 (`M42_SND_RATE`, 모노 16비트).
 pub const SND_RATE: u32 = 16000;
 
@@ -452,6 +452,46 @@ mod tests {
         assert_eq!((vm.pixel(0, 0), vm.pixel(1, 0), vm.pixel(0, 1), vm.pixel(1, 1)), (1, 1, 0, 1));
         let e = vm.load("sprite('x', [[\n##\n#\n]])", "t.lua").unwrap_err();
         assert!(e.contains("row 2 has 1 chars"), "{e}");
+    }
+
+    /// 한도: 256 개 · 128 KB. 128×128 (8 KB) 은 16 개까지, 그다음은 no room.
+    #[test]
+    fn sprite_pool_limits() {
+        let mut vm = Vm::lock();
+        let src = r####"
+            local big = {}
+            for i = 1, 128 do big[i] = string.rep("#", 128) end
+            local n = 0
+            while n < 20 and pcall(sprite, "b" .. n, big) do n = n + 1 end
+            log("%d", n)
+        "####;
+        vm.load(src, "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["16"]);
+        let src = r####"
+            local n = 0
+            while n < 300 and pcall(sprite, "s" .. n, { "##", "##" }) do n = n + 1 end
+            log("%d", n)
+        "####;
+        vm.load(src, "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["256"]);
+    }
+
+    /// 화면 한 장 (400×300) 까지 스프라이트로. 그보다 크면 오류.
+    #[test]
+    fn sprite_full_screen() {
+        let mut vm = Vm::lock();
+        let src = r####"
+            local rows = {}
+            for y = 1, 300 do rows[y] = string.rep(y % 2 == 0 and "#" or "o", 400) end
+            log("%d %d", sprite("bg", rows))
+            log("%s", tostring(pcall(sprite, "w", { string.rep("#", 401) })))
+            log("%s", tostring(pcall(sprite, "h", (function() local t = {} for i = 1, 301 do t[i] = "#" end return t end)())))
+            function draw() cls(0) spr("bg", 0, 0) end
+        "####;
+        vm.load(src, "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["400 300", "false", "false"]);
+        vm.frame(0).unwrap();
+        assert_eq!((vm.pixel(0, 0), vm.pixel(399, 1), vm.pixel(200, 299)), (0, 1, 1));
     }
 
     #[test]

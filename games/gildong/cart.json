@@ -1,0 +1,10 @@
+{
+  "id": "gildong",
+  "title": "길동, 새벽닭이 울기 전에",
+  "author": "",
+  "version": "0.1.0",
+  "api": 1,
+  "fps": 30,
+  "entry": "main.lua",
+  "template": "blank"
+}

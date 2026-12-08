@@ -14,7 +14,7 @@ typedef struct
 
 static spr_t    sprs[M42_SPR_MAX];
 static int      spr_count;
-static uint8_t  pool[M42_SPR_POOL_BYTES];
+static uint8_t  pool[M42_SPR_POOL_BYTES] M42_SPR_POOL_ATTR;
 static uint32_t pool_used;
 
 /* 코드 → 그리기 색 */
@@ -53,7 +53,7 @@ static uint8_t get_code(const uint8_t *data, uint32_t i)
 
 int m42_spr_def(const char *name, int w, int h, const char *rows)
 {
-  if (w <= 0 || h <= 0 || w > M42_SPR_SIZE_MAX || h > M42_SPR_SIZE_MAX) return -2;
+  if (w <= 0 || h <= 0 || w > M42_SPR_W_MAX || h > M42_SPR_H_MAX) return -2;
   uint32_t need = ((uint32_t)w * (uint32_t)h + 1) / 2;
 
   spr_t *s = find(name);

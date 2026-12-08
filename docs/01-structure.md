@@ -44,6 +44,7 @@ mono42-studio/
 │  ├─ gen-doc-images.py    docs/images/*.svg 블록도를 만듦 (그림은 이 파일을 고쳐 다시 만든다)
 │  ├─ arm-check.sh         runtime/ 을 Cortex-M33 으로 컴파일만 해 보고 크기를 보임
 │  ├─ gen-fonts.sh         Galmuri 원본을 받아(체크섬 확인) runtime/fonts/*.m42f 를 다시 만듦
+│  ├─ png2sprite.py        흰 바탕 캐릭터 시트 PNG → 스프라이트 글자 그림 Lua (자동으로 잘라 같은 비율로 줄임, clean · gray, Pillow 필요)
 │  └─ port-baram.py        「바람의 펌웨어 수련기」(nu40dk-kit) story.py · 그림 → games/baram/*.lua (한 번 옮길 때 쓴 것)
 ├─ games/
 │  ├─ baram/               「바람의 펌웨어 수련기」 RPG 킷 판 (게임 폴더 — Studio 에서 열면 플레이, 10 문서)
@@ -53,7 +54,8 @@ mono42-studio/
 │  ├─ bricks/              벽돌 깨기 — 판으로 공을 튕겨 벽돌을 깸 (방향키 · 끌기 · 기울이기)
 │  ├─ timer/               타이머 — 앱 예제: 시계 (date) · 포모도로 · 타이머 · 스톱워치
 │  ├─ piano/               피아노 — 악기 API 예제: 건반 · 악기 12 가지 · 데모 곡 (멜로디 · 베이스 · 드럼)
-│  └─ jukebox/             주크박스 — MIDI 예제: songs/*.mid (Public Domain 곡 5) 골라 재생
+│  ├─ jukebox/             주크박스 — MIDI 예제: songs/*.mid (Public Domain 곡 5) 골라 재생
+│  └─ gildong/             길동, 새벽닭이 울기 전에 — 조선풍 시네마틱 플랫포머 (보류, 예제 목록에 없음 — File ▸ Open project 로 열기)
 │                          모두 앱에 넣어 File > Examples 로 바로 연다 (project.rs EXAMPLES)
 └─ docs/                  문서 (목차 README.md), images/ 는 블록도 SVG
 ```
@@ -77,7 +79,7 @@ mono42-proto  아직 app 이 쓰지 않음 (USB 단계에서 연결)
 | 할 일 | 명령 |
 |---|---|
 | 앱 실행 | `cargo run` (빠르게: `cargo run --release`) |
-| 전체 시험 | `cargo test` — runtime-sys 26개 (그리기 · 한글 · 스프라이트 · 버튼 · 오류 · 무한 반복 · 힙 한도 · 난수 · 회색 · 글꼴 · require · 저장 · 맵 · 대화창 · 소리 · 악기 · MIDI · 터치 · 진동 · 기울기 · 시각), assets 4개 (BDF · .m42f · 글자 범위), app 40개 (… · MCP 도구 · 찾기 · 문법 색 · 터미널 · RPG 킷 · games/baram · 예제 여덟 · 입력 기록 문법), mcp 3개 (프로토콜 · base64), proto 2개 |
+| 전체 시험 | `cargo test` — runtime-sys 26개 (그리기 · 한글 · 스프라이트 · 버튼 · 오류 · 무한 반복 · 힙 한도 · 난수 · 회색 · 글꼴 · require · 저장 · 맵 · 대화창 · 소리 · 악기 · MIDI · 터치 · 진동 · 기울기 · 시각), assets 4개 (BDF · .m42f · 글자 범위), app 40개 (… · MCP 도구 · 찾기 · 문법 색 · 터미널 · RPG 킷 · games/baram · 예제 아홉 · 입력 기록 문법), mcp 3개 (프로토콜 · base64), proto 2개 |
 | 정적 검사 | `cargo clippy --all-targets` (경고 0 유지) |
 | 서식 | `cargo fmt` |
 | 기기용 컴파일 확인 | `tools/arm-check.sh` — arm-none-eabi-gcc, Cortex-M33, 펌웨어와 같은 `-Wall`. 링크는 안 함 |

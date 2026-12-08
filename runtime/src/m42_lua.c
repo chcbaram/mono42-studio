@@ -246,13 +246,13 @@ static int l_sprite(lua_State *l)
       }
       s = e + 1;
     }
-    luaL_argcheck(l, h > 0 && h <= M42_SPR_SIZE_MAX, 2, "1..128 rows");
+    luaL_argcheck(l, h > 0 && h <= M42_SPR_H_MAX, 2, "1..300 rows");
   }
   else
   {
     luaL_checktype(l, 2, LUA_TTABLE);
     h = (int)luaL_len(l, 2);
-    luaL_argcheck(l, h > 0 && h <= M42_SPR_SIZE_MAX, 2, "1..128 rows");
+    luaL_argcheck(l, h > 0 && h <= M42_SPR_H_MAX, 2, "1..300 rows");
     for (int y = 1; y <= h; y++)
     {
       lua_geti(l, 2, y);
@@ -269,7 +269,7 @@ static int l_sprite(lua_State *l)
       luaL_addvalue(&b);
     }
   }
-  luaL_argcheck(l, w > 0 && w <= M42_SPR_SIZE_MAX, 2, "1..128 columns");
+  luaL_argcheck(l, w > 0 && w <= M42_SPR_W_MAX, 2, "1..400 columns");
   luaL_pushresult(&b);
   int r = m42_spr_def(name, w, h, lua_tostring(l, -1));
   if (r == -1) return luaL_error(l, "sprite '%s': no room (max %d sprites, %d bytes, 4 bits per pixel)", name, M42_SPR_MAX, (int)M42_SPR_POOL_BYTES);

@@ -93,17 +93,24 @@ int  m42_text_width(const char *s);
 /* ── 스프라이트 (m42_spr.c) ────────────────────────────────
  * 글자 격자로 정의한다: rows = w*h 글자 (줄을 이어 붙인 것).
  *   '#' 검정, 'o' 흰색(불투명), ':' 회색 25%, '+' 회색 50%, '%' 회색 75%, 그 밖('.' 등) 투명.
- *   회색 무늬는 스프라이트 원점에 고정된다. 한 점 4비트로 담는다 (128x128 = 8 KB).
+ *   회색 무늬는 스프라이트 원점에 고정된다. 한 점 4비트로 담는다 (128x128 = 8 KB, 400x300 = 60 KB).
  * 같은 이름으로 다시 정의하면 바꾼다. 돌려주는 값: 0 성공, -1 공간 부족, -2 크기 오류. */
 #ifndef M42_SPR_MAX
-#define M42_SPR_MAX       128
+#define M42_SPR_MAX       256
 #endif
-/* 스프라이트 비트맵 공간 (바이트). */
+/* 스프라이트 비트맵 공간 (바이트). 캐릭터 프레임 · 배경 타일을 넉넉히 (키 44 px 한 프레임 약 0.7 KB). */
 #ifndef M42_SPR_POOL_BYTES
-#define M42_SPR_POOL_BYTES (32 * 1024)
+#define M42_SPR_POOL_BYTES (128 * 1024)
+#endif
+/* 공간을 둘 곳 (펌웨어: m42_config.h 에서 PSRAM 구역으로, 예 __attribute__((section(".psram_bss")))).
+ * 비우면 보통 RAM. */
+#ifndef M42_SPR_POOL_ATTR
+#define M42_SPR_POOL_ATTR
 #endif
 #define M42_SPR_NAME_MAX  31
-#define M42_SPR_SIZE_MAX  128
+/* 최대 크기 = 화면 한 장 (타이틀 · 컷신 · 먼 배경도 스프라이트로, 400×300 = 60 KB). 2026-12-09 에 128×128 에서. */
+#define M42_SPR_W_MAX     400
+#define M42_SPR_H_MAX     300
 int  m42_spr_def(const char *name, int w, int h, const char *rows);
 /* flip: 1 = 좌우 뒤집기, 2 = 상하 뒤집기 (같이 쓰려면 3). scale: 1 이상 정수 배. 0 성공, -1 이름 없음. */
 int  m42_spr(const char *name, int x, int y, int flip, int scale);
@@ -171,7 +178,7 @@ void m42_log_clear(void);
 /* ── Lua VM (m42_lua.c) ────────────────────────────────────
  * 게임 스크립트: init() 한 번, 그 뒤 프레임마다 update() → draw(). 셋 다 없어도 된다. */
 #ifndef M42_HEAP_LIMIT_DEFAULT
-#define M42_HEAP_LIMIT_DEFAULT  (256u * 1024u)
+#define M42_HEAP_LIMIT_DEFAULT  (1024u * 1024u)   /* 기기는 PSRAM 8 MB 에 둔다 (2026-12-09 에 256 KB 에서) */
 #endif
 /* 프레임 하나에 쓸 수 있는 Lua 명령 수 상한 (무한 반복 막기). 넘으면 오류로 멈춘다. */
 #define M42_FRAME_INSTR_MAX     (20u * 1000u * 1000u)

@@ -72,7 +72,7 @@ main(api):
 | **app_api_t MONO42 판** | 키 OK / BACK 두 개, e-paper 갱신 모드 | 버튼 8개 (up down left right a b start select), RLCD 일반 갱신 · TE 동기, 진동 · IMU · 소리 믹서 |
 | **PAUSE** | 11_game: Xbox 버튼 / BTN4 길게 | MONO42 는 메뉴 버튼이 없음 → Select+Start 길게 등 조합키, 런처가 맡음 |
 | **Lua 숫자** | 64비트 정수 · double | `LUA_32BITS` 검토 (M33 FPU 는 single 만). 바꾸면 시뮬레이터도 같이 |
-| **메모리** | 런타임 고정 RAM 약 64 KB, Lua 힙 256 KB | 화면 버퍼는 SRAM, Lua 힙 · 큰 에셋은 PSRAM (00-handoff 8절) |
+| **메모리** | 런타임 고정 RAM 약 64 KB + 스프라이트 공간 128 KB, Lua 힙 1 MB | 화면 버퍼는 SRAM, Lua 힙 · 스프라이트 공간 (`M42_SPR_POOL_ATTR`) · 큰 에셋은 PSRAM (00-handoff 8절) |
 
 ## 기기 하드웨어 (00-handoff 3절 요약)
 
