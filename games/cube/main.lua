@@ -1,0 +1,1176 @@
+-- main.lua — CUBE: 정육면체 로봇이 아이소 뷰의 방을 돌려 가며 출구 발판까지 가는 1비트 블록 액션.
+-- 브라우저 프로토타입 「CUBE — MONO42 블록 액션」(game.js) 과 전달 문서의 공식 · 상수를 그대로 옮겼다.
+-- 조작: 십자키 이동 (화면 대각선: ↑ 오른쪽 위, → 오른쪽 아래), A 점프 (짧게 = 낮게) · 공중에서 누르고 있으면 활공,
+--       B + ◀ / ▶ 방 돌리기, START 멈춤 메뉴 (계속 · 다시 하기 · 스테이지 선택).
+-- 논리 60 틱/초 (화면 30 fps 한 번에 두 틱), 그림은 매 프레임 전부 다시 그린다 (화가 알고리즘).
+
+local ART = require("art")
+local STAGES = require("stages")
+
+local W, H = 400, 300
+local floor, ceil, abs, sqrt, min, max = math.floor, math.ceil, math.abs, math.sqrt, math.min, math.max
+local sin, cos, pi = math.sin, math.cos, math.pi
+local FONT = { font = "galmuri11" }
+
+local function round(v) return floor(v + 0.5) end
+local function sign(v) return v > 0 and 1 or (v < 0 and -1 or 0) end
+local function hypot(a, b) return sqrt(a * a + b * b) end
+
+-- 무늬: w 흰색 · l 25 % · m 50 % · d 75 % · k 검정 (런타임 Bayer 4×4, 화면 고정)
+local PAT = { w = 0, f = gray(2), l = gray(4), m = gray(8), d = gray(12), k = 1 }
+local B4 = { [0] = { [0] = 0, 8, 2, 10 }, { [0] = 12, 4, 14, 6 }, { [0] = 3, 11, 1, 9 }, { [0] = 15, 7, 13, 5 } }
+local B8 = {
+  { 0, 32, 8, 40, 2, 34, 10, 42 }, { 48, 16, 56, 24, 50, 18, 58, 26 }, { 12, 44, 4, 36, 14, 46, 6, 38 },
+  { 60, 28, 52, 20, 62, 30, 54, 22 }, { 3, 35, 11, 43, 1, 33, 9, 41 }, { 51, 19, 59, 27, 49, 17, 57, 25 },
+  { 15, 47, 7, 39, 13, 45, 5, 37 }, { 63, 31, 55, 23, 61, 29, 53, 21 } }
+local function b8(x, y) return (B8[(y & 7) + 1][(x & 7) + 1] + 0.5) / 64 end
+
+-- 먼지 결 잡음: 64×64 반복 타일 (문서 이식 메모 — 화면 크기 표 대신). 5×5 평균 뒤 표준편차 1 로.
+local NOISE = {}
+do
+  local s = 12345
+  local raw = {}
+  for i = 0, 64 * 64 - 1 do s = (s * 1103515245 + 12345) & 0x7fffffff; raw[i] = s / 0x7fffffff end
+  for y = 0, 63 do for x = 0, 63 do
+    local a = 0
+    for j = -2, 2 do for i = -2, 2 do a = a + raw[((y + j) & 63) * 64 + ((x + i) & 63)] end end
+    NOISE[y * 64 + x] = (a / 25 - 0.5) * 17.3
+  end end
+end
+local function noise(x, y) return NOISE[(y & 63) * 64 + (x & 63)] end
+
+-- ── 투영 (방 회전 각도 TH 포함) ─────────────────────────────
+local S = 24
+local BOX, BOY = 200, 40
+local N, OX, OY, TH, CS, SN = 7, 200, 70, 0, 1, 0
+local camX, camY = 0, 0
+local MAXH = 3
+
+local function setTH(t) TH = t; CS = cos(t); SN = sin(t) end
+local function rot(x, y) local c = N / 2; local dx, dy = x - c, y - c; return c + dx * CS - dy * SN, c + dx * SN + dy * CS end
+local function projf(x, y, z) local a, b = rot(x, y); return OX + (a - b) * S, OY + (a + b) * S / 2 - z * S end
+local function proj(x, y, z) local px, py = projf(x, y, z); return { round(px), round(py) } end
+local function depth(x, y, z) local a, b = rot(x, y); return a + b + z end
+
+-- 볼록 다각형 채우기: 가로줄마다 (점 가운데 기준) 한 번의 line
+local function fillPoly(p, k) poly(p, PAT[k], true) end -- 런타임 C (픽셀 중심 줄마다 왼쪽 ~ 오른쪽 끝)
+local function ln(a, b, c) line(a[1], a[2], b[1], b[2], c or 1) end
+
+-- ── 상자 그리기 (어떤 회전 각도에서도) ──────────────────────
+-- 면: N(-y) E(+x) S(+y) W(-x). o.right / o.left = 오른쪽 · 왼쪽으로 보이는 옆면 무늬, o.top (false = 없음), o.hide, o.topEdges, o.deco
+local FN = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }
+local FACES = { "N", "E", "S", "W" }
+local function faceVis(f)
+  local n = FN[f]
+  local a, b = n[1] * CS - n[2] * SN, n[1] * SN + n[2] * CS
+  if a + b > 0.02 then return a >= b and "R" or "L" end
+  return nil
+end
+local function facePts(x, y, z, dx, dy, dz, f, u0, u1, v0, v1)
+  u0, u1, v0, v1 = u0 or 0, u1 or 1, v0 or 0, v1 or 1
+  local function P(u, v)
+    if f == "E" then return proj(x + dx, y + dy * u, z + dz * v)
+    elseif f == "W" then return proj(x, y + dy * (1 - u), z + dz * v)
+    elseif f == "S" then return proj(x + dx * (1 - u), y + dy, z + dz * v)
+    else return proj(x + dx * u, y, z + dz * v) end
+  end
+  return { P(u0, v0), P(u1, v0), P(u1, v1), P(u0, v1) }
+end
+-- 빠른 길 (TH = 0, 한 칸 정육면체): 면 모양이 늘 같으므로 미리 만든 면 스프라이트를 찍는다 (문서 「이식 메모」).
+-- 기준점 = 앞 위 모서리 T2 = proj(x+1, y+1, z+1). 모서리 상대 좌표 (S = 24):
+local C0 = { T0 = { 0, -24 }, T1 = { 24, -12 }, T2 = { 0, 0 }, T3 = { -24, -12 }, B1 = { 24, 12 }, B2 = { 0, 24 }, B3 = { -24, 12 } }
+local FACE_POLY = {
+  T = { C0.T0, C0.T1, C0.T2, C0.T3 },
+  E = { C0.B1, C0.B2, C0.T2, C0.T1 },   -- 오른쪽으로 보이는 면
+  S = { C0.B2, C0.B3, C0.T3, C0.T2 },   -- 왼쪽으로 보이는 면
+}
+local PCH = { w = "o", f = ":", l = ":", m = "+", d = "%", k = "#" }
+local faceSpr = {}
+local function faceSprite(f, k)
+  local key = f .. k
+  local s = faceSpr[key]
+  if s then return s end
+  local p = FACE_POLY[f]
+  local x0, x1, y0, y1 = 1e9, -1e9, 1e9, -1e9
+  for _, q in ipairs(p) do x0 = min(x0, q[1]); x1 = max(x1, q[1]); y0 = min(y0, q[2]); y1 = max(y1, q[2]) end
+  local rows = {}
+  for y = y0, y1 do
+    local py = y + 0.5
+    local xl, xr = 1e9, -1e9
+    for i = 1, 4 do
+      local a, b = p[i], p[i % 4 + 1]
+      if (a[2] <= py and b[2] > py) or (b[2] <= py and a[2] > py) then
+        local x = a[1] + (py - a[2]) * (b[1] - a[1]) / (b[2] - a[2])
+        xl = min(xl, x); xr = max(xr, x)
+      end
+    end
+    local r = {}
+    for x = x0, x1 do r[#r + 1] = (x >= ceil(xl - 0.5) and x <= floor(xr - 0.5)) and PCH[k] or "." end
+    rows[#rows + 1] = table.concat(r)
+  end
+  s = { name = "f" .. key, ox = x0, oy = y0 }
+  sprite(s.name, rows)
+  faceSpr[key] = s
+  return s
+end
+local FAST_VIS_E, FAST_VIS_S, FAST_VIS_ES = { "E" }, { "S" }, { "E", "S" }
+local function cube0(x, y, z, o)
+  local hide = o.hide
+  local px, py = projf(x + 1, y + 1, z + 1)
+  px, py = round(px), round(py)
+  local showE = o.right and not (hide and hide.E)
+  local showS = o.left and not (hide and hide.S)
+  local hasTop = o.top and not (hide and hide.T)
+  if not (showE or showS or hasTop) then return end
+  local s
+  if showE then s = faceSprite("E", o.right); spr(s.name, px + s.ox, py + s.oy) end
+  if showS then s = faceSprite("S", o.left); spr(s.name, px + s.ox, py + s.oy) end
+  if hasTop then s = faceSprite("T", o.top); spr(s.name, px + s.ox, py + s.oy) end
+  if o.deco then o.deco(showE and showS and FAST_VIS_ES or showE and FAST_VIS_E or showS and FAST_VIS_S or {}) end
+  local T0x, T0y, T1x, T1y, T3x, T3y = px, py - 24, px + 24, py - 12, px - 24, py - 12
+  if showE then   -- B1 B2 T2 T1
+    line(px + 24, py + 12, px, py + 24, 1); line(px, py + 24, px, py, 1)
+    line(px, py, T1x, T1y, 1); line(T1x, T1y, px + 24, py + 12, 1)
+  end
+  if showS then   -- B2 B3 T3 T2
+    line(px, py + 24, px - 24, py + 12, 1); line(px - 24, py + 12, T3x, T3y, 1)
+    line(T3x, T3y, px, py, 1); line(px, py, px, py + 24, 1)
+  end
+  if hasTop then
+    local te = o.topEdges
+    if not te or te.N then line(T0x, T0y, T1x, T1y, 1) end
+    if not te or te.E then line(T1x, T1y, px, py, 1) end
+    if not te or te.S then line(px, py, T3x, T3y, 1) end
+    if not te or te.W then line(T3x, T3y, T0x, T0y, 1) end
+  end
+end
+
+local function cuboid(x, y, z, dx, dy, dz, o)
+  if TH == 0 and dx == 1 and dy == 1 and dz == 1 then return cube0(x, y, z, o) end
+  local hide = o.hide or {}
+  local vis = {}
+  for _, f in ipairs(FACES) do
+    if not hide[f] then
+      local s = faceVis(f)
+      if s then
+        local k = (s == "R") and o.right or o.left
+        if k then vis[#vis + 1] = { f, k } end
+      end
+    end
+  end
+  local hasTop = o.top and not hide.T
+  if #vis == 0 and not hasTop then return end
+  for _, v in ipairs(vis) do fillPoly(facePts(x, y, z, dx, dy, dz, v[1]), v[2]) end
+  local T = { proj(x, y, z + dz), proj(x + dx, y, z + dz), proj(x + dx, y + dy, z + dz), proj(x, y + dy, z + dz) }
+  if hasTop then fillPoly(T, o.top) end
+  if o.deco then local fs = {}; for i, v in ipairs(vis) do fs[i] = v[1] end; o.deco(fs) end
+  for _, v in ipairs(vis) do
+    local p = facePts(x, y, z, dx, dy, dz, v[1])
+    ln(p[1], p[2]); ln(p[2], p[3]); ln(p[3], p[4]); ln(p[4], p[1])
+  end
+  if hasTop then
+    local te = o.topEdges
+    if not te or te.N then ln(T[1], T[2]) end
+    if not te or te.E then ln(T[2], T[3]) end
+    if not te or te.S then ln(T[3], T[4]) end
+    if not te or te.W then ln(T[4], T[1]) end
+  end
+end
+local function fdecal(x, y, z, dx, dy, dz, f, u0, u1, v0, v1, k) fillPoly(facePts(x, y, z, dx, dy, dz, f, u0, u1, v0, v1), k) end
+local function fline(x, y, z, dx, dy, dz, f, u0, v0, u1, v1) local p = facePts(x, y, z, dx, dy, dz, f, u0, u1, v0, v1); ln(p[1], p[3]) end
+
+-- ── 글자 · 상자 ──────────────────────────────────────────────
+local function textW(s) return (text_width(s, FONT)) end
+local function txt(s, x, y, c) text(x, y, s, { font = "galmuri11", c = c or 1 }) end
+local function txtBig(s, x, y, c) text(x, y, s, { font = "galmuri11", c = c or 1, scale = 2 }) end
+local function rbox(x0, y0, x1, y1, fill, dbl)
+  rect(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1, fill or 0, true)
+  line(x0 + 2, y0, x1 - 2, y0, 1); line(x0 + 2, y1, x1 - 2, y1, 1)
+  line(x0, y0 + 2, x0, y1 - 2, 1); line(x1, y0 + 2, x1, y1 - 2, 1)
+  pset(x0 + 1, y0 + 1, 1); pset(x1 - 1, y0 + 1, 1); pset(x0 + 1, y1 - 1, 1); pset(x1 - 1, y1 - 1, 1)
+  if dbl then
+    line(x0 + 3, y0 + 2, x1 - 3, y0 + 2, 1); line(x0 + 3, y1 - 2, x1 - 3, y1 - 2, 1)
+    line(x0 + 2, y0 + 3, x0 + 2, y1 - 3, 1); line(x1 - 2, y0 + 3, x1 - 2, y1 - 3, 1)
+  end
+end
+local function tab(s, x, y)
+  local w = textW(s)
+  rect(x, y, w + 10, 16, 1, true)
+  pset(x, y, 0); pset(x + w + 9, y, 0)
+  txt(s, x + 5, y + 1, 0)
+  return w + 10
+end
+
+-- ── 그림 (주인공 8 장 · 배터리): art.lua 의 잉크 · 마스크 → 1 px 흰 테두리 붙은 스프라이트 ─
+local HS = {}
+local HMASK = nil -- 주인공 마스크 점: k * 2 + 가장자리 (k = y * HMW + x)
+local HMW = 34
+do
+  local B64 = {}
+  local abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  for i = 1, 64 do B64[abc:byte(i)] = i - 1 end
+  local function bits(s, n)
+    local bytes, acc, nb = {}, 0, 0
+    for i = 1, #s do
+      local v = B64[s:byte(i)]
+      if v then
+        acc = ((acc << 6) | v) & 0xffff; nb = nb + 6
+        if nb >= 8 then nb = nb - 8; bytes[#bytes + 1] = (acc >> nb) & 255 end
+      end
+    end
+    local o = {}
+    for i = 0, n - 1 do o[i] = ((bytes[(i >> 3) + 1] or 0) >> (7 - (i & 7))) & 1 end
+    return o
+  end
+  local function make(name, d)
+    local w, h = d.w, d.h
+    local ink, m = bits(d.ink, w * h), bits(d.mask, w * h)
+    local rows = {}
+    for y = 0, h - 1 do
+      local r = {}
+      for x = 0, w - 1 do
+        local k = y * w + x
+        local ch = "."
+        if m[k] == 1 then ch = ink[k] == 1 and "#" or "o"
+        else
+          for j = -1, 1 do for i = -1, 1 do
+            local X, Y = x + i, y + j
+            if X >= 0 and Y >= 0 and X < w and Y < h and m[Y * w + X] == 1 then ch = "o" end
+          end end
+        end
+        r[#r + 1] = ch
+      end
+      rows[#rows + 1] = table.concat(r)
+    end
+    sprite(name, rows)
+    -- 가려짐 윤곽용: 마스크 점 목록 (주인공 8 장은 마스크가 같아 한 벌) + 장마다 잉크 글 ("1" = 검정)
+    local inks = {}
+    for k = 0, w * h - 1 do inks[k + 1] = ink[k] == 1 and "1" or "0" end
+    local sp = { w = w, h = h, ink = table.concat(inks) }
+    if not HMASK and w == HMW then
+      HMASK = {}
+      for y = 0, h - 1 do for x = 0, w - 1 do
+        local k = y * w + x
+        if m[k] == 1 then
+          local edge = x == 0 or y == 0 or x == w - 1 or y == h - 1 or m[k - 1] ~= 1 or m[k + 1] ~= 1 or m[k - w] ~= 1 or m[k + w] ~= 1
+          HMASK[#HMASK + 1] = k * 2 + (edge and 1 or 0) -- 점 하나 = 정수 하나 (표로 두면 120 KB)
+        end
+      end end
+    end
+    HS[name] = sp
+    collectgarbage()
+  end
+  for k, d in pairs(ART.hero) do make(k, d) end
+  make("battery", ART.battery)
+  ART = nil
+end
+
+-- ── 소리 (문서의 「남은 결정」: 짧은 효과음만 — 바꾸기 쉽게 한곳에) ─
+local function sfx(kind)
+  if kind == "jump" then snd.tone(520, 60, { wave = "square", vol = 0.25, to = 780 })
+  elseif kind == "cell" then snd.play("E6:50 B6:90", { wave = "square", vol = 0.3 })
+  elseif kind == "clear" then snd.play("C5:90 E5:90 G5:90 C6:220", { wave = "square", vol = 0.3 })
+  elseif kind == "fall" then snd.tone(400, 300, { wave = "tri", vol = 0.3, to = 120 })
+  elseif kind == "rot" then snd.tone(220, 80, { wave = "tri", vol = 0.2, to = 330 })
+  elseif kind == "push" then snd.tone(110, 70, { wave = "noise", vol = 0.2 })
+  end
+end
+
+-- ── 상태 ─────────────────────────────────────────────────────
+local st, Hm, crates, lifts, cells, sws, gates, crumbles, exit, hero, parts, sdust
+local tick, phase, phaseT, msg, msgT, rotA, cellsGot, lastSafe
+local stageIdx, totalCells = 1, 0
+local jumpPrev = false
+local prevFoot, idleT = nil, 0
+local R0, HH = 0.34, 0.74
+local keys = {}
+local camUpdate
+
+local function load(i)
+  stageIdx = i; st = STAGES[i]; N = #st.h
+  MAXH = 0
+  Hm = {}
+  for x = 0, N - 1 do
+    Hm[x] = {}
+    for y = 0, N - 1 do
+      local c = st.h[y + 1]:sub(x + 1, x + 1)
+      local v = (c == ".") and 0 or tonumber(c)
+      Hm[x][y] = v
+      if v > MAXH then MAXH = v end
+    end
+  end
+  crates, lifts, cells, sws, gates, crumbles = {}, {}, {}, {}, {}, {}
+  for _, c in ipairs(st.crates or {}) do crates[#crates + 1] = { x = c[1], y = c[2], z = Hm[c[1]][c[2]], ox = 0, oy = 0, oz = 0, push = 0 } end
+  for _, l in ipairs(st.lifts or {}) do lifts[#lifts + 1] = { x = l[1], y = l[2], base = l[3], top = l[4], z = l[3], t = 0 } end
+  for _, c in ipairs(st.cells or {}) do cells[#cells + 1] = { x = c[1] + 0.5, y = c[2] + 0.5, z = c[3] or Hm[c[1]][c[2]], got = false } end
+  for _, s in ipairs(st.sw or {}) do sws[#sws + 1] = { x = s[1], y = s[2], g = s[3] + 1, on = false } end
+  for _, g in ipairs(st.gates or {}) do gates[#gates + 1] = { x = g[1][1], y = g[1][2], h = g[2], cur = g[2] } end
+  for _, c in ipairs(st.crumble or {}) do crumbles[#crumbles + 1] = { x = c[1], y = c[2], z = c[3], state = "ok", t = 0 } end
+  exit = { x = st.exit[1], y = st.exit[2] }
+  local sx, sy = st.start[1], st.start[2]
+  hero = { x = sx + 0.5, y = sy + 0.5, z = Hm[sx][sy], vx = 0, vy = 0, vz = 0, ground = true, fx = 1, fy = 0,
+    batt = st.batt or 0, hover = false, coy = 0, jbuf = 0, sq = 0, blink = 0, idle = 0, moving = false }
+  lastSafe = { x = hero.x, y = hero.y, z = hero.z }
+  parts, sdust = {}, {}
+  prevFoot = nil; idleT = 0; tick = 0; phase = "intro"
+  setTH(0); camUpdate(true); phaseT = 0; msg = st.hint; msgT = 0; rotA = nil; cellsGot = 0
+end
+
+-- ── 회전 ─────────────────────────────────────────────────────
+local function remap(d) -- 세계를 90도 돌려 다시 배치 (d = +1: TH = +90도와 같은 모습)
+  local function Rc(x, y) if d > 0 then return N - 1 - y, x else return y, N - 1 - x end end
+  local function Rp(x, y) if d > 0 then return N - y, x else return y, N - x end end
+  local nH = {}
+  for x = 0, N - 1 do nH[x] = {} end
+  for x = 0, N - 1 do for y = 0, N - 1 do local a, b = Rc(x, y); nH[a][b] = Hm[x][y] end end
+  Hm = nH
+  for _, list in ipairs({ crates, lifts, sws, gates, crumbles, { exit } }) do
+    for _, o in ipairs(list) do o.x, o.y = Rc(o.x, o.y) end
+  end
+  for _, list in ipairs({ cells, { hero, lastSafe }, parts }) do
+    for _, o in ipairs(list) do o.x, o.y = Rp(o.x, o.y) end
+  end
+  for _, o in ipairs(sdust) do o.wx, o.wy = Rp(o.wx, o.wy) end
+  for _, p in ipairs(parts) do if d > 0 then p.vx, p.vy = -p.vy, p.vx else p.vx, p.vy = p.vy, -p.vx end end
+  if d > 0 then hero.fx, hero.fy = -hero.fy, hero.fx else hero.fx, hero.fy = hero.fy, -hero.fx end
+  if d > 0 then hero.vx, hero.vy = -hero.vy, hero.vx else hero.vx, hero.vy = hero.vy, -hero.vx end
+end
+
+camUpdate = function(snap)
+  local a, b = rot(hero.x, hero.y)
+  local tx, ty = (a - b) * S, BOY + (a + b) * S / 2 - hero.z * S - 170
+  local minX, maxX, minY0, maxY0 = 1e9, -1e9, 1e9, -1e9
+  for _, c in ipairs({ { 0, 0 }, { N, 0 }, { N, N }, { 0, N } }) do
+    local p, q = rot(c[1], c[2])
+    local sx, sy = (p - q) * S, BOY + (p + q) * S / 2
+    minX = min(minX, sx); maxX = max(maxX, sx); minY0 = min(minY0, sy); maxY0 = max(maxY0, sy)
+  end
+  minX = minX - 8; maxX = maxX + 8
+  local minY, maxY = minY0 - max(3, MAXH - 1) * S - 30, maxY0 + 12
+  local half = W / 2
+  if maxX - minX <= W then tx = (minX + maxX) / 2 else tx = max(minX + half, min(maxX - half, tx)) end
+  if maxY - minY <= H then ty = (minY + maxY) / 2 - H / 2 else ty = max(minY, min(maxY - H, ty)) end
+  if snap then camX, camY = tx, ty else camX = camX + (tx - camX) * 0.12; camY = camY + (ty - camY) * 0.12 end
+  OX = round(BOX - camX); OY = round(BOY - camY)
+end
+local function rotate(d) if phase == "play" and not rotA then rotA = { d = d, t = 0 }; sfx("rot") end end
+
+-- ── 충돌 ─────────────────────────────────────────────────────
+local function gateH(g) return ceil(g.cur - 0.02) end
+local function solid(ix, iy, iz, ignoreCrate)
+  if ix < 0 or iy < 0 or ix >= N or iy >= N then return true end
+  if iz < 0 then return false end
+  if iz < Hm[ix][iy] then return true end
+  for _, c in ipairs(crates) do if c ~= ignoreCrate and c.x == ix and c.y == iy and c.z == iz then return true end end
+  for _, g in ipairs(gates) do if g.x == ix and g.y == iy and iz < Hm[ix][iy] + gateH(g) then return true end end
+  for _, c in ipairs(crumbles) do
+    if c.x == ix and c.y == iy and c.z - 1 == iz and c.state ~= "gone" and c.state ~= "fall" then return true end
+  end
+  return false
+end
+local function hitLift(x, y, z)
+  for _, l in ipairs(lifts) do
+    if x + R0 > l.x and x - R0 < l.x + 1 and y + R0 > l.y and y - R0 < l.y + 1 and z < l.z - 0.005 then return l end
+  end
+  return nil
+end
+local function collides(x, y, z)
+  for ix = floor(x - R0), floor(x + R0 - 1e-6) do
+    for iy = floor(y - R0), floor(y + R0 - 1e-6) do
+      for iz = floor(z), floor(z + HH - 1e-6) do if solid(ix, iy, iz) then return true end end
+    end
+  end
+  return hitLift(x, y, z) ~= nil
+end
+local function topAt(ix, iy, below) -- (ix, iy) 칸에서 below 이하 가장 높은 윗면
+  if ix < 0 or iy < 0 or ix >= N or iy >= N then return -9 end
+  local b = -9
+  local function cand(v) if v <= below + 0.01 and v > b then b = v end end
+  if Hm[ix][iy] > 0 then cand(Hm[ix][iy]) end
+  for _, k in ipairs(crates) do if k.x == ix and k.y == iy then cand(k.z + 1) end end
+  for _, g in ipairs(gates) do if g.x == ix and g.y == iy and g.cur > 0.01 then cand(Hm[ix][iy] + g.cur) end end
+  for _, k in ipairs(crumbles) do
+    if k.x == ix and k.y == iy and (k.state == "ok" or k.state == "shake") then cand(k.z) end
+  end
+  for _, l in ipairs(lifts) do if l.x == ix and l.y == iy then cand(l.z) end end
+  return b
+end
+local CORNERS = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 }, { 0, 0 } }
+local function supportTop(x, y, z)
+  local b = -9
+  for _, o in ipairs(CORNERS) do b = max(b, topAt(floor(x + o[1] * R0), floor(y + o[2] * R0), z)) end
+  return b
+end
+
+-- ── 입자 ─────────────────────────────────────────────────────
+local function puff(x, y, z, a, vx, vy, life)
+  parts[#parts + 1] = { x = x, y = y, z = z, a = a, vx = vx, vy = vy, vz = 0, age = 0, life = life, kind = "dust" }
+end
+local function spark(x, y, z, vx, vy, vz, life)
+  parts[#parts + 1] = { x = x, y = y, z = z, vx = vx, vy = vy, vz = vz, age = 0, life = life, kind = "spark" }
+end
+
+-- ── 갱신 ─────────────────────────────────────────────────────
+local function smooth(k) return k * k * (3 - 2 * k) end
+local function stepWorld()
+  for _, l in ipairs(lifts) do
+    local oz = l.z
+    l.t = l.t + 1
+    local p = (l.t % 320) / 320
+    local f = p < 0.2 and 0 or p < 0.5 and smooth((p - 0.2) / 0.3) or p < 0.7 and 1 or 1 - smooth((p - 0.7) / 0.3)
+    l.z = l.base + (l.top - l.base) * f
+    if hero.ground and floor(hero.x) == l.x and floor(hero.y) == l.y and abs(hero.z - oz) < 0.06 then
+      local dz = l.z - oz
+      if dz ~= 0 then
+        local save = l.z; l.z = oz
+        local free = not collides(hero.x, hero.y, hero.z + dz)
+        l.z = save
+        if free then hero.z = hero.z + dz end
+      end
+    end
+  end
+  for _, c in ipairs(crates) do
+    c.ox = c.ox * 0.72; c.oy = c.oy * 0.72
+    if abs(c.ox) < 0.01 then c.ox = 0 end
+    if abs(c.oy) < 0.01 then c.oy = 0 end
+    if c.oz > 0 then c.oz = max(0, c.oz - 0.14); if c.oz == 0 then puff(c.x + 0.5, c.y + 0.5, c.z, 0.9, 0, 0, 12) end end
+  end
+  for _, s in ipairs(sws) do
+    local top = Hm[s.x][s.y]
+    local on = false
+    for _, c in ipairs(crates) do if c.x == s.x and c.y == s.y and c.z == top then on = true end end
+    if hero.ground and floor(hero.x) == s.x and floor(hero.y) == s.y and abs(hero.z - top) < 0.06 then on = true end
+    s.on = on
+  end
+  for gi, g in ipairs(gates) do
+    local open = false
+    for _, s in ipairs(sws) do if s.g == gi and s.on then open = true end end
+    local target = open and 0 or g.h
+    if g.cur > target then g.cur = max(target, g.cur - 0.08)
+    elseif g.cur < target then
+      local blocked = floor(hero.x) == g.x and floor(hero.y) == g.y
+      if not blocked then g.cur = min(target, g.cur + 0.08) end
+    end
+  end
+  for _, c in ipairs(crumbles) do
+    local on = hero.ground and abs(hero.z - c.z) < 0.06 and floor(hero.x) == c.x and floor(hero.y) == c.y
+    if c.state == "ok" and on then c.state = "shake"; c.t = 0
+    elseif c.state == "shake" then
+      c.t = c.t + 1
+      if c.t > 28 then c.state = "fall"; c.t = 0; puff(c.x + 0.5, c.y + 0.5, c.z - 1, 0.9, 0, 0, 14) end
+    elseif c.state == "fall" then
+      c.t = c.t + 1
+      if c.t > 24 then c.state = "gone"; c.t = 0 end
+    elseif c.state == "gone" then
+      c.t = c.t + 1
+      local inside = hero.x + R0 > c.x and hero.x - R0 < c.x + 1 and hero.y + R0 > c.y and hero.y - R0 < c.y + 1
+        and hero.z < c.z + 0.1 and hero.z + HH > c.z - 1
+      if c.t > 200 and not inside then c.state = "ok"; c.t = 0 end
+    end
+  end
+end
+
+local function tryPush(dx, dy)
+  local fx, fy = floor(hero.x + dx * (R0 + 0.06)), floor(hero.y + dy * (R0 + 0.06))
+  local c
+  for _, k in ipairs(crates) do
+    if k.x == fx and k.y == fy and abs(k.z - hero.z) < 0.06 and k.ox == 0 and k.oy == 0 and k.oz == 0 then c = k; break end
+  end
+  if not c then return false end
+  c.push = c.push + 1
+  if c.push < 9 then return true end
+  c.push = 0
+  local tx, ty = c.x + dx, c.y + dy
+  if solid(tx, ty, c.z, c) then return true end
+  for _, l in ipairs(lifts) do if l.x == tx and l.y == ty then return true end end
+  c.x = tx; c.y = ty; c.ox = -dx; c.oy = -dy
+  local z = c.z
+  while z > 0 and not solid(tx, ty, z - 1, c) do z = z - 1 end
+  if z < c.z then
+    c.oz = c.z - z; c.z = z
+    if Hm[tx][ty] == 0 and z == 0 then msg = "다리가 생겼다!"; msgT = 90 end
+  end
+  puff(tx + 0.5 - dx * 0.5, ty + 0.5 - dy * 0.5, c.z, 0.6, 0, 0, 10)
+  sfx("push")
+  return true
+end
+
+local function heroFoot() local cx, cy = projf(hero.x, hero.y, hero.z); return cx, cy + R0 * S end
+local function emitScreenDust()
+  local fx, fy = heroFoot()
+  local mx, my = 0, 0
+  if prevFoot then mx, my = fx - prevFoot[1], fy - prevFoot[2] end
+  prevFoot = { fx, fy }
+  local sp = hypot(mx, my)
+  if hero.ground and sp > 0.4 then
+    idleT = 0
+    if tick % 3 == 0 then
+      local bx, by = -mx / sp, -my / sp
+      local side = ((tick // 3) % 2 == 1) and 1 or -1
+      local wv = hypot(hero.vx, hero.vy); if wv == 0 then wv = 1 end
+      local wbx, wby = -hero.vx / wv, -hero.vy / wv
+      local wx, wy = hero.x + wbx * R0 - wby * side * R0, hero.y + wby * R0 + wbx * side * R0
+      local ex, ey = projf(wx, wy, hero.z)
+      sdust[#sdust + 1] = { wx = wx, wy = wy, wz = hero.z, x = ex + (rnd() * 2 - 1), y = ey - 1 + (rnd() - 0.5),
+        vx = bx * (0.6 + rnd() * 0.5) + (-by) * side * 0.35, vy = by * (0.6 + rnd() * 0.5) + bx * side * 0.2 - 0.15,
+        a = 0.75 + rnd() * 0.2, age = 0, life = 12, idle = false }
+    end
+  elseif hero.ground then
+    idleT = idleT + 1
+    if idleT > 20 and idleT % 10 == 0 then
+      for _ = 1, 3 do
+        local ang = -0.25 + rnd() * (pi + 0.5)
+        local c, sn = cos(ang), sin(ang)
+        local cx0, cy0 = projf(hero.x, hero.y, hero.z)
+        sdust[#sdust + 1] = { wx = hero.x + (c - sn) * 0.3, wy = hero.y + (c + sn) * 0.3, wz = hero.z,
+          x = cx0 + c * (10 + rnd() * 5), y = cy0 - 1 + sn * (4 + rnd() * 3), vx = c * 0.6, vy = sn * 0.3 - 0.04,
+          a = 0.5 + rnd() * 0.18, age = 0, life = 10, idle = true }
+      end
+    end
+  else
+    idleT = 0
+  end
+end
+
+local function stepParts()
+  local keep = {}
+  for _, d in ipairs(sdust) do d.age = d.age + 0.2; if d.age < d.life then keep[#keep + 1] = d end end
+  sdust = keep
+  keep = {}
+  for _, p in ipairs(parts) do
+    p.age = p.age + 1; p.x = p.x + p.vx; p.y = p.y + p.vy; p.z = p.z + (p.vz or 0)
+    if p.kind == "jet" and p.z < p.floor then
+      p.z = p.floor; p.vz = 0; p.vx = (rnd() - 0.5) * 0.03; p.vy = (rnd() - 0.5) * 0.03
+    end
+    if p.age < p.life then keep[#keep + 1] = p end
+  end
+  parts = keep
+end
+
+local function stepHero(jPress, jumpNow)
+  local mx, my = 0, 0
+  if keys.up then my = my - 1 end
+  if keys.down then my = my + 1 end
+  if keys.left then mx = mx - 1 end
+  if keys.right then mx = mx + 1 end
+  if mx ~= 0 and my ~= 0 then mx = mx * 0.7071; my = my * 0.7071 end
+  hero.moving = (mx ~= 0 or my ~= 0)
+  if hero.moving then
+    if abs(mx) >= abs(my) then hero.fx = sign(mx); hero.fy = 0 else hero.fx = 0; hero.fy = sign(my) end
+    hero.idle = 0
+  else
+    hero.idle = hero.idle + 1
+  end
+  local MAX, acc = 0.062, hero.ground and 0.28 or 0.12
+  hero.vx = hero.vx + (mx * MAX - hero.vx) * acc
+  hero.vy = hero.vy + (my * MAX - hero.vy) * acc
+  if abs(hero.vx) < 0.001 then hero.vx = 0 end
+  if abs(hero.vy) < 0.001 then hero.vy = 0 end
+  local pushing = false
+  for _, ax in ipairs({ "x", "y" }) do
+    local d = ax == "x" and hero.vx or hero.vy
+    if d ~= 0 then
+      local nx = ax == "x" and hero.x + d or hero.x
+      local ny = ax == "y" and hero.y + d or hero.y
+      local l = hitLift(nx, ny, hero.z)
+      if not collides(nx, ny, hero.z) then
+        hero.x, hero.y = nx, ny
+      elseif hero.ground and l and l.z - hero.z <= 0.3 and not collides(nx, ny, l.z) then
+        hero.z = l.z; hero.x, hero.y = nx, ny
+      else
+        if hero.ground and (ax == "x" and mx ~= 0 or ax == "y" and my ~= 0) then
+          pushing = tryPush(ax == "x" and sign(d) or 0, ax == "y" and sign(d) or 0) or pushing
+        end
+        if ax == "x" then hero.vx = 0 else hero.vy = 0 end
+      end
+    end
+  end
+  if not pushing then for _, c in ipairs(crates) do c.push = max(0, c.push - 1) end end
+  -- 점프: 코요테 타임 + 입력 버퍼 + 가변 높이
+  if hero.ground then hero.coy = 6 elseif hero.coy > 0 then hero.coy = hero.coy - 1 end
+  if jPress then hero.jbuf = 6 elseif hero.jbuf > 0 then hero.jbuf = hero.jbuf - 1 end
+  if hero.jbuf > 0 and hero.coy > 0 then
+    hero.vz = 0.205; hero.ground = false; hero.coy = 0; hero.jbuf = 0; hero.sq = 0.22
+    for i = 0, 3 do
+      local a = i / 4 * 6.28 + 0.4
+      puff(hero.x + cos(a) * 0.3, hero.y + sin(a) * 0.3, hero.z, 0.55, cos(a) * 0.012, sin(a) * 0.012, 9)
+    end
+    sfx("jump")
+  end
+  if not jumpNow and hero.vz > 0.07 then hero.vz = hero.vz * 0.6 end
+  hero.vz = hero.vz - 0.0145
+  hero.hover = false
+  if st.hover and jumpNow and hero.vz < 0 and not hero.ground and hero.batt > 0 then
+    hero.vz = max(hero.vz, -0.02); hero.batt = max(0, hero.batt - 0.5); hero.hover = true
+    if tick % 3 == 0 then
+      local sz = supportTop(hero.x, hero.y, hero.z)
+      parts[#parts + 1] = { x = hero.x + (rnd() - 0.5) * 0.3, y = hero.y + (rnd() - 0.5) * 0.3, z = hero.z - 0.05,
+        vx = 0, vy = 0, vz = -0.03, a = 0.7, age = 0, life = 12, kind = "jet", floor = sz }
+    end
+  end
+  local nz = hero.z + hero.vz
+  if collides(hero.x, hero.y, nz) then
+    if hero.vz < 0 then
+      local top = floor(nz) + 1
+      local l = hitLift(hero.x, hero.y, nz)
+      if l then top = max(top, l.z) end
+      local st2 = supportTop(hero.x, hero.y, hero.z + 0.01)
+      if st2 > -9 and st2 <= hero.z + 0.01 then top = max(min(top, hero.z), st2) end
+      top = min(top, hero.z)
+      if not hero.ground and hero.vz < -0.1 then
+        hero.sq = -0.28
+        for i = 0, 5 do
+          local a = i / 6 * 6.28
+          puff(hero.x + cos(a) * 0.32, hero.y + sin(a) * 0.32, top, 0.75, cos(a) * 0.022, sin(a) * 0.022, 12)
+        end
+      end
+      hero.z = top; hero.ground = true
+    end
+    hero.vz = 0
+  else
+    hero.z = nz; hero.ground = false
+  end
+  if hero.ground then
+    if not hero.moving and st.hover and hero.batt < 100 then hero.batt = min(100, hero.batt + 0.12) end
+    local ix, iy = floor(hero.x), floor(hero.y)
+    if Hm[ix] and Hm[ix][iy] and abs(Hm[ix][iy] - hero.z) < 0.06 and Hm[ix][iy] > 0 then
+      local special = false
+      for _, c in ipairs(crumbles) do if c.x == ix and c.y == iy then special = true end end
+      for _, l in ipairs(lifts) do if l.x == ix and l.y == iy then special = true end end
+      if not special then lastSafe = { x = ix + 0.5, y = iy + 0.5, z = hero.z } end
+    end
+  end
+  hero.sq = hero.sq * 0.78
+  if abs(hero.sq) < 0.01 then hero.sq = 0 end
+  emitScreenDust()
+  if hero.blink > 0 then hero.blink = hero.blink - 1 elseif hero.idle > 60 and rnd() < 0.006 then hero.blink = 10 end
+  -- 셀, 출구, 추락
+  for _, c in ipairs(cells) do
+    if not c.got and hypot(c.x - hero.x, c.y - hero.y) < 0.6 and abs(c.z + 0.3 - (hero.z + 0.35)) < 0.75 then
+      c.got = true; cellsGot = cellsGot + 1
+      if st.hover then hero.batt = 100 end
+      msg = st.hover and "배터리 셀 획득! 에너지 가득" or "배터리 셀 획득!"; msgT = 80
+      for i = 0, 9 do local a = i / 10 * 6.28; spark(c.x, c.y, c.z + 0.4, cos(a) * 0.03, sin(a) * 0.03, 0.02, 16) end
+      sfx("cell")
+    end
+  end
+  if hero.ground and floor(hero.x) == exit.x and floor(hero.y) == exit.y and abs(hero.z - Hm[exit.x][exit.y]) < 0.06 then
+    phase = "clear"; phaseT = 0; hero.x = exit.x + 0.5; hero.y = exit.y + 0.5
+    sfx("clear")
+  end
+  if hero.z < -2.5 then phase = "fall"; phaseT = 0; msg = "떨어졌다! 다시 해 보자"; msgT = 80; sfx("fall") end
+end
+
+-- 논리 한 틱 (1/60 초)
+local function step()
+  tick = tick + 1
+  camUpdate(false)
+  local jumpNow = keys.jump
+  local jPress = jumpNow and not jumpPrev
+  jumpPrev = jumpNow
+  if phase == "intro" then
+    phaseT = phaseT + 1
+    if phaseT > 70 or (phaseT > 20 and jPress) then phase = "play"; msgT = 240 end
+    stepWorld(); return
+  end
+  if phase == "clear" then
+    phaseT = phaseT + 1
+    hero.z = hero.z + min(0.06, phaseT * 0.002)
+    if tick % 2 == 0 then spark(hero.x + (rnd() - 0.5) * 0.6, hero.y + (rnd() - 0.5) * 0.6, hero.z, 0, 0, 0.03, 20) end
+    stepParts()
+    if phaseT > 70 then phase = "card"; phaseT = 0 end
+    return
+  end
+  if phase == "card" then
+    phaseT = phaseT + 1
+    if phaseT > 30 and jPress then
+      totalCells = totalCells + cellsGot
+      if stageIdx < #STAGES then load(stageIdx + 1) else phase = "end"; phaseT = 0 end
+    end
+    return
+  end
+  if phase == "end" then
+    phaseT = phaseT + 1
+    if phaseT > 60 and jPress then totalCells = 0; load(1) end
+    return
+  end
+  if phase == "fall" then
+    phaseT = phaseT + 1
+    stepParts()
+    if phaseT == 30 then
+      hero.x, hero.y, hero.z = lastSafe.x, lastSafe.y, lastSafe.z + 0.01
+      hero.vx, hero.vy, hero.vz = 0, 0, 0
+      hero.ground = true
+      hero.batt = st.hover and max(hero.batt, 30) or 0
+    end
+    if phaseT > 44 then phase = "play" end
+    return
+  end
+  if rotA then
+    rotA.t = rotA.t + 1
+    local n = 16
+    local k = rotA.t / n
+    local e = k < 0.5 and 2 * k * k or 1 - ((-2 * k + 2) ^ 2) / 2
+    setTH(rotA.d * pi / 2 * e)
+    if rotA.t >= n then setTH(0); remap(rotA.d); rotA = nil end
+    return
+  end
+  stepWorld()
+  stepHero(jPress, jumpNow)
+  stepParts()
+  if msgT > 0 then msgT = msgT - 1 end
+end
+
+-- ── 그리기 ───────────────────────────────────────────────────
+local DENS, densBox = {}, nil
+local function densAdd(cx, cy, rx, ry, amp)
+  local x0, x1 = max(0, floor(cx - rx - 2)), min(W - 1, ceil(cx + rx + 3))
+  local y0, y1 = max(0, floor(cy - ry - 2)), min(H - 1, ceil(cy + ry + 3))
+  for y = y0, y1 do
+    local ty = ((y - cy) / ry) ^ 2
+    if ty < 1 then
+      for x = x0, x1 do
+        local r2 = ((x - cx) / rx) ^ 2 + ty
+        if r2 < 1 then local i = y * W + x; DENS[i] = (DENS[i] or 0) + (1 - r2) ^ 1.2 * amp end
+      end
+    end
+  end
+  if not densBox then densBox = { x0, y0, x1, y1 }
+  else
+    densBox[1] = min(densBox[1], x0); densBox[2] = min(densBox[2], y0)
+    densBox[3] = max(densBox[3], x1); densBox[4] = max(densBox[4], y1)
+  end
+end
+local function addDust(p)
+  local f = p.age / p.life
+  local cx, cy = projf(p.x, p.y, p.z)
+  local jet = p.kind == "jet"
+  local rx = jet and 2 + 4 * f or 3 + 10 * f ^ 0.7
+  local lift = (p.kind == "dust") and 0.5 * p.age * p.age * 0.02 or 0
+  densAdd(cx, cy - lift, rx, rx * 0.55, p.a * (1 - f) ^ 1.4)
+end
+local function addSDust(p)
+  local f = p.age / p.life
+  local cx, cy = p.x + p.vx * p.age, p.y + p.vy * p.age - 0.036 * p.age * p.age
+  local rx = p.idle and 2 + 4 * f ^ 0.7 or 3 + 7 * f ^ 0.7
+  local pulse = p.idle and (((tick // 40) % 2 == 0) and 1.25 or 0.8) or 1
+  densAdd(cx, cy, rx, rx * 0.55, p.a * (1 - f) ^ 1.4 * pulse)
+end
+local function flushDust()
+  if not densBox then return end
+  for i, d in pairs(DENS) do
+    if d > 0 then
+      local x, y = i % W, i // W
+      local v = min(0.9, d * (1 + 0.35 * noise(x, y)))
+      if v > b8(x, y) then pset(x, y, 1) end
+    end
+  end
+  DENS = {}; densBox = nil
+end
+local function drawSpark(p)
+  local q = proj(p.x, p.y, p.z)
+  local x, y = q[1], q[2]
+  local s = p.age < p.life * 0.5 and 2 or 1
+  line(x - s, y, x + s, y, 1); line(x, y - s, x, y + s, 1)
+end
+
+local function heroDir()
+  local a, b = hero.fx * CS - hero.fy * SN, hero.fx * SN + hero.fy * CS
+  if abs(a) >= abs(b) then return a > 0 and "SE" or "NW" end
+  return b > 0 and "SW" or "NE"
+end
+local heroSnap = nil
+local function heroXray() -- 블록에 가려지면 체크 무늬 윤곽으로 위치를 보여 준다
+  if not heroSnap then return end
+  local ink, x0, y0 = heroSnap.sp.ink, heroSnap.x0, heroSnap.y0
+  local byte = string.byte
+  -- 바뀐 점 비율은 마스크 점 세 개에 하나만 보고 어림한다 (Lua 명령 절약)
+  local hid, tot = 0, 0
+  for i = 1, #HMASK, 3 do
+    local k = HMASK[i] >> 1
+    local X, Y = x0 + k % HMW, y0 + k // HMW
+    if X >= 0 and Y >= 0 and X < W and Y < H then
+      tot = tot + 1
+      if pget(X, Y) ~= byte(ink, k + 1) - 48 then hid = hid + 1 end
+    end
+  end
+  if tot > 0 and hid / tot > 0.25 then
+    for _, e in ipairs(HMASK) do
+      local k = e >> 1
+      local x, y = k % HMW, k // HMW
+      if e & 1 == 1 then pset(x0 + x, y0 + y, ((x + y) & 1 == 1) and 0 or 1)
+      elseif (x + y) % 4 == 0 and y & 1 == 0 then pset(x0 + x, y0 + y, 0) end
+    end
+  end
+  heroSnap = nil
+end
+local function drawHero()
+  -- 공중에 떴을 때만 그림자 (높이 읽기용)
+  local stz = supportTop(hero.x, hero.y, hero.z + 0.01)
+  if stz > -9 and hero.z - stz > 0.12 and phase ~= "clear" then
+    local cx, cy = projf(hero.x, hero.y, stz)
+    local k = max(0.4, 1 - (hero.z - stz) * 0.22)
+    local rx, ry = 13 * k, 6.5 * k
+    for yy = floor(cy - ry), floor(cy + ry) do
+      local t = 1 - ((yy + 0.5 - cy) / ry) ^ 2
+      if t >= 0 then
+        local hw = rx * sqrt(t)
+        local xa, xb = ceil(cx - hw - 0.5), floor(cx + hw - 0.5)
+        if xa <= xb then line(xa, yy, xb, yy, PAT.m) end
+      end
+    end
+  end
+  local name = heroDir() .. "_" .. (hero.blink > 0 and "blink" or "open")
+  local sp = HS[name]
+  local fx, fy = heroFoot()
+  local lift = (hero.ground and not hero.moving and idleT > 8) and 1 + ((idleT // 40) % 2) or 1
+  local x0, y0 = round(fx - sp.w / 2), round(fy) - sp.h + 1 - lift
+  spr(name, x0, y0)
+  heroSnap = { sp = sp, x0 = x0, y0 = y0 }
+  if hero.hover then for i = -3, 3 do if (tick + i) % 2 == 0 then pset(round(fx + i * 2), round(fy + 2), 1) end end end
+end
+local function drawCell(c)
+  if c.got then return end
+  local it = HS.battery
+  local bob = sin(tick / 12 + c.x) * 0.08
+  local px, py = projf(c.x, c.y, c.z + 0.15 + bob)
+  local x0, y0 = round(px - it.w / 2), round(py) - it.h
+  spr("battery", x0, y0)
+  local t = (tick + floor(c.x * 13)) % 90
+  if t < 12 then
+    local sx, sy, r = x0 + it.w + 1, y0 + 3, t < 6 and 2 or 1
+    line(sx - r, sy, sx + r, sy, 1); line(sx, sy - r, sx, sy + r, 1)
+  end
+end
+
+local function iris(r) -- 화면 가운데 원 밖을 검게
+  local cx, cy = 200, 150
+  for y = 0, H - 1 do
+    local dy = y - cy
+    if dy * dy > r * r then line(0, y, W - 1, y, 1)
+    else
+      local hw = sqrt(r * r - dy * dy)
+      local xa, xb = ceil(cx - hw), floor(cx + hw)
+      if xa > 0 then line(0, y, xa - 1, y, 1) end
+      if xb < W - 1 then line(xb + 1, y, W - 1, y, 1) end
+    end
+  end
+end
+
+local function hud()
+  tab(stageIdx .. "  " .. st.name, 6, 6)
+  local cs = "배터리 셀 " .. cellsGot .. "/" .. #cells
+  tab(cs, W - textW(cs) - 16, 6)
+  if st.hover then
+    rbox(6, 26, 96, 40, 0)
+    txt("에너지", 10, 26)
+    local bx, bw = 50, 40
+    local fill = round(bw * hero.batt / 100)
+    if fill > 0 then rect(bx, 30, fill, 7, hero.batt < 25 and PAT.m or 1, true) end
+    line(bx - 1, 29, bx + bw, 29, 1); line(bx - 1, 37, bx + bw, 37, 1)
+    pset(bx - 1, 33, 1); pset(bx + bw, 33, 1)
+  end
+  if phase == "play" and msgT > 0 then
+    local tw = textW(msg)
+    local x0 = round(200 - tw / 2) - 10
+    rbox(x0, 268, x0 + tw + 20, 290, 0, true)
+    txt(msg, x0 + 10, 271)
+  end
+  if phase == "intro" then
+    iris(min(260, phaseT * 9))
+    if phaseT < 60 then
+      local t1, t2 = "스테이지 " .. stageIdx, st.name
+      local w = max(textW(t1), textW(t2) * 2) + 40
+      rbox(200 - w // 2, 106, 200 + w // 2, 176, 0, true)
+      txt(t1, 200 - textW(t1) // 2, 113)
+      txtBig(t2, 200 - textW(t2), 133)
+    end
+  end
+  if phase == "fall" and phaseT < 30 and phaseT > 12 then iris(max(0, 260 - phaseT * 14)) end
+  if phase == "clear" and phaseT > 40 then iris(max(0, 260 - (phaseT - 40) * 10)) end
+  if phase == "card" or phase == "end" then
+    cls(1)
+    local big = phase == "end" and "모든 스테이지 클리어!" or "스테이지 클리어!"
+    txtBig(big, 200 - textW(big), 104, 0)
+    local s2
+    if phase == "end" then
+      local all = 0
+      for _, s in ipairs(STAGES) do all = all + #s.cells end
+      s2 = "모은 셀 " .. totalCells .. " / " .. all
+    else
+      s2 = "셀 " .. cellsGot .. " / " .. #cells
+    end
+    txt(s2, 200 - textW(s2) // 2, 146, 0)
+    if (tick >> 5) % 2 == 0 then
+      local s3 = phase == "end" and "A: 처음부터" or "A: 다음 스테이지"
+      txt(s3, 200 - textW(s3) // 2, 190, 0)
+    end
+  end
+end
+
+-- 화면에 보일 수 있는 칸 기둥의 y 범위 (x 마다). TH = 0 이면 식으로 바로, 돌 때는 방 전체.
+-- 화면 x = OX + (x - y)·S,  화면 y = OY + (x + y + 1)·S/2 − z·S  →  x − y 와 x + y 의 범위로 자른다.
+local function colRange(x)
+  if TH ~= 0 then return 0, N - 1 end
+  local dlo, dhi = floor((-2 * S - OX) / S), ceil((W + 2 * S - OX) / S)
+  local slo, shi = floor((-3 * S - OY) * 2 / S - 1), ceil((H + 3 * S - OY + MAXH * S) * 2 / S - 1)
+  return max(0, x - dhi, slo - x), min(N - 1, x - dlo, shi - x)
+end
+
+local function render()
+  cls(0)
+  local items = {}
+  local function push(k, f) items[#items + 1] = { k = k, i = #items + 1, f = f } end
+  local function occ(ix, iy, iz)
+    if ix < 0 or iy < 0 or ix >= N or iy >= N then return false end
+    return iz < Hm[ix][iy]
+  end
+  local function onScr(x, y, z, top)
+    local p, q = projf(x, y, z)
+    return p > -2 * S and p < W + 2 * S and q > -(top or 3) * S and q < H + 3 * S
+  end
+  -- 바깥 벽: 지금 화면에서 먼 쪽 두 변, 높이 3, z = 1 줄에 한 칸 걸러 검은 창
+  local WH = 3
+  local OUT = { W = { -1, 0 }, N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 } }
+  for _, side in ipairs({ "W", "N", "E", "S" }) do
+    local o = OUT[side]
+    local a, b = o[1] * CS - o[2] * SN, o[1] * SN + o[2] * CS
+    if a + b <= -0.02 then
+      for i = -1, N do
+        local wx = side == "W" and -1 or side == "E" and N or i
+        local wy = side == "N" and -1 or side == "S" and N or i
+        local skip = (side == "W" or side == "E") and (i < 0 or i >= N)
+        if not skip and onScr(wx + 0.5, wy + 0.5, 1.5, 4) then
+          for z = 0, WH - 1 do
+            push(depth(wx + 0.5, wy + 0.5, z) + 0.5, function()
+              cuboid(wx, wy, z, 1, 1, 1, { top = z == WH - 1 and "w" or false, left = "l", right = "l", hide = { T = z < WH - 1 },
+                deco = function(vis)
+                  if z == 1 and (i + 100) % 2 == 0 then
+                    for _, f in ipairs(vis) do fdecal(wx, wy, z, 1, 1, 1, f, 0.3, 0.7, 0.25, 0.75, "k") end
+                  end
+                end })
+            end)
+          end
+        end
+      end
+    end
+  end
+  -- 구덩이 바닥 (깊은 어둠)
+  for x = 0, N - 1 do
+    local ya, yb = colRange(x)
+    for y = ya, yb do
+    if Hm[x][y] == 0 and onScr(x + 0.5, y + 0.5, -0.6) then
+      local bridged = false
+      for _, c in ipairs(crates) do if c.x == x and c.y == y and c.z == 0 then bridged = true end end
+      if not bridged and onScr(x + 0.5, y + 0.5, -0.6) then
+        push(depth(x + 0.5, y + 0.5, -1), function()
+          fillPoly({ proj(x, y, -0.6), proj(x + 1, y, -0.6), proj(x + 1, y + 1, -0.6), proj(x, y + 1, -0.6) }, "d")
+        end)
+      end
+    end
+  end end
+  -- 고정 블록 (스위치 · 출구 포함)
+  local swAt = {}
+  for _, s in ipairs(sws) do swAt[s.x * 64 + s.y] = s end
+  for x = 0, N - 1 do
+    local ya, yb = colRange(x)
+    for y = ya, yb do
+    local hgt = Hm[x][y]
+    -- 기둥째 화면 밖이면 건너뛴다 (큰 방에서 칸마다 이웃을 따지는 값을 아낀다)
+    local cpx, cpy = projf(x + 0.5, y + 0.5, 0)
+    if cpx < -2 * S or cpx > W + 2 * S or cpy < -3 * S or cpy - hgt * S > H + 3 * S then hgt = 0 end
+    for z = 0, hgt - 1 do
+      local top = not occ(x, y, z + 1)
+      local hide = { T = not top, E = occ(x + 1, y, z), W = occ(x - 1, y, z), S = occ(x, y + 1, z), N = occ(x, y - 1, z) }
+      -- 모든 면이 가려진 블록 (탑 안쪽) 은 목록에 넣지 않는다
+      local any = top
+      if not any then
+        for _, f in ipairs(FACES) do if not hide[f] and faceVis(f) then any = true end end
+      end
+      if any and onScr(x + 0.5, y + 0.5, z + 0.5) then
+        local te = { N = not occ(x, y - 1, z) or occ(x, y - 1, z + 1), E = not occ(x + 1, y, z) or occ(x + 1, y, z + 1),
+          S = not occ(x, y + 1, z) or occ(x, y + 1, z + 1), W = not occ(x - 1, y, z) or occ(x - 1, y, z + 1) }
+        local sw = (z == hgt - 1) and swAt[x * 64 + y] or nil
+        local isExit = exit.x == x and exit.y == y and z == hgt - 1
+        push(depth(x + 0.5, y + 0.5, z + 0.5), function()
+          cuboid(x, y, z, 1, 1, 1, { top = top and "w" or false, right = "m", left = "l", hide = hide, topEdges = te, deco = function()
+            if not top then return end
+            if sw then
+              local s = 0.2
+              fillPoly({ proj(x + s, y + s, z + 1), proj(x + 1 - s, y + s, z + 1), proj(x + 1 - s, y + 1 - s, z + 1), proj(x + s, y + 1 - s, z + 1) }, sw.on and "m" or "k")
+            elseif isExit then
+              for _, s in ipairs({ 0.12, 0.26, 0.38 }) do
+                local p = { proj(x + s, y + s, z + 1), proj(x + 1 - s, y + s, z + 1), proj(x + 1 - s, y + 1 - s, z + 1), proj(x + s, y + 1 - s, z + 1) }
+                for i = 1, 4 do ln(p[i], p[i % 4 + 1]) end
+              end
+            elseif (x * 7 + y * 3 + z) % 5 == 0 then
+              local q = proj(x + 0.3, y + 0.6, z + 1)
+              line(q[1], q[2], q[1] + 3, q[2] + 1, 1)
+            end
+          end })
+        end)
+      end
+    end
+  end end
+  -- 출구 빛기둥: 위로 60 px 점묘
+  do
+    local z0 = Hm[exit.x][exit.y]
+    push(depth(exit.x + 0.5, exit.y + 0.5, z0 + 0.2), function()
+      local q = proj(exit.x + 0.5, exit.y + 0.5, z0)
+      local cx, cy = q[1], q[2]
+      local hgt = 60
+      for y = cy - hgt, cy do
+        local t = (cy - y) / hgt
+        -- (xx + y + tick/2) % 7 == 0 인 점만 본다
+        local xx = cx - 9 + (-(cx - 9 + y + (tick >> 1))) % 7
+        while xx <= cx + 9 do
+          local w = 1 - abs(xx - cx) / 9
+          if w > 0 and rnd() < w * (1 - t) then pset(xx, y, 1) end
+          xx = xx + 7
+        end
+      end
+      for k = 0, 3 do local ph = ((tick + k * 15) % 60) / 60; pset(cx - 6 + k * 4, round(cy - ph * hgt), 1) end
+    end)
+  end
+  -- 문
+  for _, g in ipairs(gates) do
+    local z0 = Hm[g.x][g.y]
+    if g.cur > 0.01 then
+      push(depth(g.x + 0.5, g.y + 0.5, z0 + g.cur / 2), function()
+        cuboid(g.x, g.y, z0, 1, 1, g.cur, { top = "m", right = "d", left = "m", deco = function(vis)
+          for _, f in ipairs(vis) do for _, u in ipairs({ 0.25, 0.5, 0.75 }) do fline(g.x, g.y, z0, 1, 1, g.cur, f, u, 0, u, 1) end end
+        end })
+      end)
+    end
+  end
+  -- 무너지는 발판
+  for _, c in ipairs(crumbles) do
+    if c.state ~= "gone" then
+      local dz = c.state == "fall" and c.t * c.t * 0.006 or 0
+      local jx = c.state == "shake" and (((tick >> 1) % 2 == 1) and 0.04 or -0.04) or 0
+      push(depth(c.x + 0.5, c.y + 0.5, c.z - 0.5 - dz), function()
+        cuboid(c.x + jx, c.y, c.z - 1 - dz, 1, 1, 1, { top = c.state == "fall" and "m" or "w", right = "m", left = "l", deco = function()
+          local function p(u, v) return proj(c.x + jx + u, c.y + v, c.z - dz) end
+          ln(p(0.2, 0.3), p(0.45, 0.5)); ln(p(0.45, 0.5), p(0.4, 0.8)); ln(p(0.45, 0.5), p(0.8, 0.45))
+        end })
+      end)
+    end
+  end
+  -- 리프트: 가는 기둥 + 두께 0.3 발판
+  for _, l in ipairs(lifts) do
+    push(depth(l.x + 0.5, l.y + 0.5, l.z - 0.15), function()
+      local base = Hm[l.x][l.y]
+      cuboid(l.x + 0.42, l.y + 0.42, base, 0.16, 0.16, max(0.01, l.z - 0.3 - base), { top = false, left = "k", right = "k" })
+      cuboid(l.x, l.y, l.z - 0.3, 1, 1, 0.3, { top = "w", left = "k", right = "d" })
+    end)
+  end
+  -- 상자
+  for _, c in ipairs(crates) do
+    local X, Y, Z = c.x + c.ox, c.y + c.oy, c.z + c.oz
+    push(depth(c.x + 0.5, c.y + 0.5, c.z + 0.5) + 0.01, function()
+      cuboid(X, Y, Z, 1, 1, 1, { top = "w", left = "l", right = "m", deco = function(vis)
+        for _, f in ipairs(vis) do
+          fline(X, Y, Z, 1, 1, 1, f, 0.12, 0.12, 0.88, 0.88)
+          fline(X, Y, Z, 1, 1, 1, f, 0.12, 0.88, 0.88, 0.12)
+        end
+        local p = { proj(X + 0.16, Y + 0.16, Z + 1), proj(X + 0.84, Y + 0.16, Z + 1), proj(X + 0.84, Y + 0.84, Z + 1), proj(X + 0.16, Y + 0.84, Z + 1) }
+        fillPoly(p, "w")
+        for i = 1, 4 do ln(p[i], p[i % 4 + 1]) end
+      end })
+    end)
+  end
+  for _, c in ipairs(cells) do push(depth(c.x, c.y, c.z + 0.4), function() drawCell(c) end) end
+  -- 먼지: 주인공 뒤 · 앞 두 묶음, 묶음마다 밀도장 한 장으로 모아 한 번에 디더
+  do
+    local hd = depth(hero.x, hero.y, hero.z)
+    local groups = { {}, {} }
+    for _, p in ipairs(parts) do
+      if p.kind ~= "spark" then
+        local d = depth(p.x, p.y, p.z)
+        local g = groups[d < hd and 1 or 2]
+        g[#g + 1] = { d = d, f = function() addDust(p) end }
+      end
+    end
+    for _, p in ipairs(sdust) do
+      local d = depth(p.wx, p.wy, p.wz)
+      local g = groups[d < hd and 1 or 2]
+      g[#g + 1] = { d = d, f = function() addSDust(p) end }
+    end
+    for gi, g in ipairs(groups) do
+      if #g > 0 then
+        local k = -1e9
+        for _, e in ipairs(g) do if e.d > k then k = e.d end end
+        k = k + 0.1
+        push(gi == 1 and min(k, hd + 0.44) or max(k, hd + 0.46), function()
+          for _, e in ipairs(g) do e.f() end
+          flushDust()
+        end)
+      end
+    end
+  end
+  for _, p in ipairs(parts) do if p.kind == "spark" then push(depth(p.x, p.y, p.z) + 0.2, function() drawSpark(p) end) end end
+  if phase ~= "fall" or phaseT >= 30 or phaseT % 4 < 2 then push(depth(hero.x, hero.y, hero.z) + 0.45, drawHero) end
+  heroSnap = nil
+  table.sort(items, function(a, b) if a.k ~= b.k then return a.k < b.k end return a.i < b.i end)
+  for _, it in ipairs(items) do it.f() end
+  heroXray()
+  hud()
+end
+
+-- ── 멈춤 메뉴 (START) ────────────────────────────────────────
+local menu = nil   -- { sel = 1, stage = n }
+local MENU = { "계속", "다시 하기", "스테이지" }
+local function drawMenu()
+  local x0, y0, x1, y1 = 120, 92, 280, 196
+  rbox(x0, y0, x1, y1, 0, true)
+  txt("멈춤", 200 - textW("멈춤") // 2, y0 + 8)
+  for i, s in ipairs(MENU) do
+    local label = s
+    if i == 3 then label = "◀ 스테이지 " .. menu.stage .. " ▶" end
+    local y = y0 + 30 + (i - 1) * 22
+    txt(label, x0 + 30, y)
+    if menu.sel == i then circ(x0 + 18, y + 8, 3, 1, true) end
+  end
+end
+local function menuInput()
+  if btnp("up") then menu.sel = (menu.sel - 2) % #MENU + 1 end
+  if btnp("down") then menu.sel = menu.sel % #MENU + 1 end
+  if menu.sel == 3 then
+    if btnp("left") then menu.stage = (menu.stage - 2) % #STAGES + 1 end
+    if btnp("right") then menu.stage = menu.stage % #STAGES + 1 end
+  end
+  if btnp("a") then
+    if menu.sel == 2 then load(stageIdx)
+    elseif menu.sel == 3 then totalCells = 0; load(menu.stage) end
+    menu = nil
+    jumpPrev = true          -- 메뉴를 닫은 A 가 점프가 되지 않게
+  elseif btnp("b") or btnp("start") then
+    menu = nil
+  end
+end
+
+-- ── 생명주기 ─────────────────────────────────────────────────
+function init()
+  collectgarbage("incremental", 120, 400)   -- 매 프레임 그릴 목록 · 꼭짓점 표가 생겼다 버려진다 — 젊은 것을 자주 치운다
+  load(1)
+end
+
+function update()
+  if menu then menuInput(); return end
+  if btnp("start") then menu = { sel = 1, stage = stageIdx }; return end
+  local rotHeld = btn("b")
+  if rotHeld then
+    if btnp("left") then rotate(1) elseif btnp("right") then rotate(-1) end
+  end
+  keys.up = not rotHeld and btn("up")
+  keys.down = not rotHeld and btn("down")
+  keys.left = not rotHeld and btn("left")
+  keys.right = not rotHeld and btn("right")
+  keys.jump = btn("a")
+  step(); step()     -- 논리 60 틱 = 화면 30 fps 한 번에 두 틱
+end
+
+function draw()
+  render()
+  if menu then drawMenu() end
+end

@@ -156,6 +156,11 @@ const EXAMPLES: &[Example] = &[
         "악기 API 예제 — 건반 연주 · 악기 12 가지 · 데모 곡 (멜로디 · 베이스 · 드럼)",
         ["cart.json", "main.lua", "design.md"]
     ),
+    example!(
+        "cube",
+        "CUBE — 아이소 뷰 방을 돌려 가며 출구로 가는 1비트 블록 액션 (7 스테이지, 점프 · 활공 · 상자 · 스위치)",
+        ["cart.json", "main.lua", "stages.lua", "art.lua", "design.md"]
+    ),
 ];
 
 pub fn examples() -> Vec<Template> {
@@ -629,7 +634,7 @@ mod tests {
     #[test]
     fn examples_open_run_and_copy() {
         let ex = examples();
-        for n in ["baram", "bugtap", "tiltball", "blocks", "bricks", "timer", "piano", "jukebox"] {
+        for n in ["baram", "bugtap", "tiltball", "blocks", "bricks", "timer", "piano", "jukebox", "cube"] {
             assert!(ex.iter().any(|t| t.info.name == n), "{n}");
         }
         for t in &ex {
