@@ -23,6 +23,7 @@ MONO42(RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트)용 게임을 �
 | [08-terminal.md](08-terminal.md) | Studio 안 터미널: Claude Code 를 TERMINAL 탭에서, 키 · 한글 IME · 복사 · 붙여넣기, 구조 |
 | [09-game-lifecycle.md](09-game-lifecycle.md) | **그림으로 보는 구조**: 전체 블록도, 게임 파일 (`save.m42` 포함), 런타임 계층, 실행 과정 (불러오기 → 프레임 반복 → 끝내기) |
 | [10-rpg-kit.md](10-rpg-kit.md) | **RPG 킷**: 무엇인가 (엔진 `rpg.lua` + 이야기 `story.lua` + 그림 `art.lua`), 예시 모험, 흐름, 데이터 형식, 기존 `story.py` 와 견주기, 「바람의 펌웨어 수련기」 전체 옮김 (`games/baram/`), 한도 |
+| [11-playdate.md](11-playdate.md) | **Playdate 게임 옮기기**: 다른 점, 순서 (`tools/pd2m42.py` · 호환 층 `playdate.lua`), 조사한 후보 · 라이선스, 1-Bit Fantasy 시험 결과 (호환 층 대응표 · 힙 590 KB) |
 
 ## 지금 상태 (2026-12-06)
 
