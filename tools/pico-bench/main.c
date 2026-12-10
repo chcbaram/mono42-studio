@@ -12,7 +12,7 @@
 #include "hardware/vreg.h"
 
 #define A(n) extern const char a_##n[], a_##n##_end[];
-A(lua) A(int) A(tab) A(flt) A(loop) A(cube) A(cube_st) A(cube_art) A(draw) A(blocks) A(bricks) A(bugtap) A(tiltball) A(galmuri11) A(galmuri9)
+A(lua) A(int) A(tab) A(flt) A(loop) A(cube) A(cube_st) A(cube_art) A(cube_bat) A(draw) A(blocks) A(bricks) A(bugtap) A(tiltball) A(galmuri11) A(galmuri9)
 
 typedef struct { const char *name; const char *src; const char *end; int frames; } work_t;
 static const work_t works[] = {
@@ -42,6 +42,7 @@ static const char *reader(void *ctx, const char *path, size_t *len)
   (void)ctx;
   if (strcmp(path, "stages.lua") == 0) { *len = (size_t)(a_cube_st_end - a_cube_st); return a_cube_st; }
   if (strcmp(path, "art.lua") == 0) { *len = (size_t)(a_cube_art_end - a_cube_art); return a_cube_art; }
+  if (strcmp(path, "art_battery.lua") == 0) { *len = (size_t)(a_cube_bat_end - a_cube_bat); return a_cube_bat; }
   return NULL;
 }
 

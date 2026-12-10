@@ -19,25 +19,6 @@ local function hypot(a, b) return sqrt(a * a + b * b) end
 -- 무늬: w 흰색 · l 25 % · m 50 % · d 75 % · k 검정 (런타임 Bayer 4×4, 화면 고정)
 local PAT = { w = 0, f = gray(2), l = gray(4), m = gray(8), d = gray(12), k = 1 }
 local B4 = { [0] = { [0] = 0, 8, 2, 10 }, { [0] = 12, 4, 14, 6 }, { [0] = 3, 11, 1, 9 }, { [0] = 15, 7, 13, 5 } }
-local B8 = {
-  { 0, 32, 8, 40, 2, 34, 10, 42 }, { 48, 16, 56, 24, 50, 18, 58, 26 }, { 12, 44, 4, 36, 14, 46, 6, 38 },
-  { 60, 28, 52, 20, 62, 30, 54, 22 }, { 3, 35, 11, 43, 1, 33, 9, 41 }, { 51, 19, 59, 27, 49, 17, 57, 25 },
-  { 15, 47, 7, 39, 13, 45, 5, 37 }, { 63, 31, 55, 23, 61, 29, 53, 21 } }
-local function b8(x, y) return (B8[(y & 7) + 1][(x & 7) + 1] + 0.5) / 64 end
-
--- 먼지 결 잡음: 64×64 반복 타일 (문서 이식 메모 — 화면 크기 표 대신). 5×5 평균 뒤 표준편차 1 로.
-local NOISE = {}
-do
-  local s = 12345
-  local raw = {}
-  for i = 0, 64 * 64 - 1 do s = (s * 1103515245 + 12345) & 0x7fffffff; raw[i] = s / 0x7fffffff end
-  for y = 0, 63 do for x = 0, 63 do
-    local a = 0
-    for j = -2, 2 do for i = -2, 2 do a = a + raw[((y + j) & 63) * 64 + ((x + i) & 63)] end end
-    NOISE[y * 64 + x] = (a / 25 - 0.5) * 17.3
-  end end
-end
-local function noise(x, y) return NOISE[(y & 63) * 64 + (x & 63)] end
 
 -- ── 투영 (방 회전 각도 TH 포함) ─────────────────────────────
 local S = 24
@@ -203,6 +184,7 @@ end
 
 -- ── 그림 (주인공 8 장 · 배터리): art.lua 의 잉크 · 마스크 → 1 px 흰 테두리 붙은 스프라이트 ─
 local HS = {}
+local HSAMP = nil -- 가림 검사 표본
 local HMASK = nil -- 주인공 마스크 점: k * 2 + 가장자리 (k = y * HMW + x)
 local HMW = 34
 do
@@ -261,8 +243,49 @@ do
     collectgarbage()
   end
   for k, d in pairs(ART.hero) do make(k, d) end
-  make("battery", ART.battery)
   ART = nil
+  -- 가려졌을 때 윤곽: 가장자리는 체크 무늬, 안쪽은 성긴 흰 점 (스프라이트 한 장, 마스크 밖은 투명)
+  do
+    local hh = (HMASK[#HMASK] >> 1) // HMW + 1
+    local g = {}
+    for y = 0, hh - 1 do g[y] = {} for x = 0, HMW - 1 do g[y][x] = "." end end
+    for _, e in ipairs(HMASK) do
+      local k = e >> 1
+      local x, y = k % HMW, k // HMW
+      if e & 1 == 1 then g[y][x] = ((x + y) & 1 == 1) and "o" or "#"
+      elseif (x + y) % 4 == 0 and y & 1 == 0 then g[y][x] = "o" end
+    end
+    local rows = {}
+    for y = 0, hh - 1 do rows[#rows + 1] = table.concat(g[y], "", 0, HMW - 1) end
+    sprite("xray", rows)
+    -- 가림 검사 표본: 마스크 점 9 개에 하나 (dx, dy, 잉크 위치)
+    HSAMP = {}
+    for i = 1, #HMASK, 9 do local k = HMASK[i] >> 1; HSAMP[#HSAMP + 1] = { k % HMW, k // HMW, k + 1 } end
+  end
+  HMASK = nil
+  -- 출구 빛기둥: 폭 19 · 높이 61, 대각선 점 (lx + ly + 위상) % 7 == 0 을 아래 · 가운데일수록 많이. 위상 7 장
+  local seed = 7
+  for ph = 0, 6 do
+    local rows = {}
+    for ly = 0, 60 do
+      local r = {}
+      for lx = 0, 18 do
+        local ch = "."
+        if (lx + ly + ph) % 7 == 0 then
+          seed = (seed * 1103515245 + 12345) & 0x7fffffff
+          local w, t = 1 - abs(lx - 9) / 9, (60 - ly) / 60
+          if w > 0 and (seed >> 8) / 8388608 < w * (1 - t) then ch = "#" end
+        end
+        r[#r + 1] = ch
+      end
+      rows[#rows + 1] = table.concat(r)
+    end
+    sprite("beam" .. ph, rows)
+  end
+  -- 배터리 셀: 손 도트 앞면 + 깊이 (art_battery.lua, battery3d.py 가 만든다). 1 = 기본, 2 ~ 5 = 반짝임
+  local BAT = require("art_battery")
+  for i, rows in ipairs(BAT) do sprite("battery" .. i, rows) end
+  HS.battery = { w = #BAT[1][1], h = #BAT[1], n = #BAT }
 end
 
 -- ── 소리 (문서의 「남은 결정」: 짧은 효과음만 — 바꾸기 쉽게 한곳에) ─
@@ -279,6 +302,7 @@ end
 -- ── 상태 ─────────────────────────────────────────────────────
 local st, Hm, crates, lifts, cells, sws, gates, crumbles, exit, hero, parts, sdust
 local tick, phase, phaseT, msg, msgT, rotA, cellsGot, lastSafe
+local staticCache = nil -- 정적 배경 캐시 (render). 높이 지도가 바뀌면 (load · remap) 버린다
 local stageIdx, totalCells = 1, 0
 local jumpPrev = false
 local prevFoot, idleT = nil, 0
@@ -287,6 +311,7 @@ local keys = {}
 local camUpdate
 
 local function load(i)
+  staticCache = nil
   stageIdx = i; st = STAGES[i]; N = #st.h
   MAXH = 0
   Hm = {}
@@ -318,6 +343,7 @@ end
 
 -- ── 회전 ─────────────────────────────────────────────────────
 local function remap(d) -- 세계를 90도 돌려 다시 배치 (d = +1: TH = +90도와 같은 모습)
+  staticCache = nil
   local function Rc(x, y) if d > 0 then return N - 1 - y, x else return y, N - 1 - x end end
   local function Rp(x, y) if d > 0 then return N - y, x else return y, N - x end end
   local nH = {}
@@ -722,24 +748,11 @@ local function step()
 end
 
 -- ── 그리기 ───────────────────────────────────────────────────
-local DENS, densBox = {}, nil
+-- 먼지 덩어리: {cx, cy, rx, ry, a} 를 모았다가 fog 한 번 (C 가 밀도를 더해 8×8 Bayer · 결 잡음으로 찍는다)
+local FOG, nFog = {}, 0
 local function densAdd(cx, cy, rx, ry, amp)
-  local x0, x1 = max(0, floor(cx - rx - 2)), min(W - 1, ceil(cx + rx + 3))
-  local y0, y1 = max(0, floor(cy - ry - 2)), min(H - 1, ceil(cy + ry + 3))
-  for y = y0, y1 do
-    local ty = ((y - cy) / ry) ^ 2
-    if ty < 1 then
-      for x = x0, x1 do
-        local r2 = ((x - cx) / rx) ^ 2 + ty
-        if r2 < 1 then local i = y * W + x; DENS[i] = (DENS[i] or 0) + (1 - r2) ^ 1.2 * amp end
-      end
-    end
-  end
-  if not densBox then densBox = { x0, y0, x1, y1 }
-  else
-    densBox[1] = min(densBox[1], x0); densBox[2] = min(densBox[2], y0)
-    densBox[3] = max(densBox[3], x1); densBox[4] = max(densBox[4], y1)
-  end
+  FOG[nFog + 1], FOG[nFog + 2], FOG[nFog + 3], FOG[nFog + 4], FOG[nFog + 5] = cx, cy, rx, ry, amp
+  nFog = nFog + 5
 end
 local function addDust(p)
   local f = p.age / p.life
@@ -756,16 +769,12 @@ local function addSDust(p)
   local pulse = p.idle and (((tick // 40) % 2 == 0) and 1.25 or 0.8) or 1
   densAdd(cx, cy, rx, rx * 0.55, p.a * (1 - f) ^ 1.4 * pulse)
 end
+local FOG_OPT = { jitter = 0.35, max = 0.9 }
 local function flushDust()
-  if not densBox then return end
-  for i, d in pairs(DENS) do
-    if d > 0 then
-      local x, y = i % W, i // W
-      local v = min(0.9, d * (1 + 0.35 * noise(x, y)))
-      if v > b8(x, y) then pset(x, y, 1) end
-    end
-  end
-  DENS = {}; densBox = nil
+  if nFog == 0 then return end
+  for i = #FOG, nFog + 1, -1 do FOG[i] = nil end
+  fog(FOG, FOG_OPT)
+  nFog = 0
 end
 local function drawSpark(p)
   local q = proj(p.x, p.y, p.z)
@@ -784,24 +793,16 @@ local function heroXray() -- 블록에 가려지면 체크 무늬 윤곽으로 �
   if not heroSnap then return end
   local ink, x0, y0 = heroSnap.sp.ink, heroSnap.x0, heroSnap.y0
   local byte = string.byte
-  -- 바뀐 점 비율은 마스크 점 세 개에 하나만 보고 어림한다 (Lua 명령 절약)
+  -- 바뀐 점 비율은 마스크 점 아홉 개에 하나만 보고 어림한다 (Lua 명령 절약)
   local hid, tot = 0, 0
-  for i = 1, #HMASK, 3 do
-    local k = HMASK[i] >> 1
-    local X, Y = x0 + k % HMW, y0 + k // HMW
+  for _, q in ipairs(HSAMP) do
+    local X, Y = x0 + q[1], y0 + q[2]
     if X >= 0 and Y >= 0 and X < W and Y < H then
       tot = tot + 1
-      if pget(X, Y) ~= byte(ink, k + 1) - 48 then hid = hid + 1 end
+      if pget(X, Y) ~= byte(ink, q[3]) - 48 then hid = hid + 1 end
     end
   end
-  if tot > 0 and hid / tot > 0.25 then
-    for _, e in ipairs(HMASK) do
-      local k = e >> 1
-      local x, y = k % HMW, k // HMW
-      if e & 1 == 1 then pset(x0 + x, y0 + y, ((x + y) & 1 == 1) and 0 or 1)
-      elseif (x + y) % 4 == 0 and y & 1 == 0 then pset(x0 + x, y0 + y, 0) end
-    end
-  end
+  if tot > 0 and hid / tot > 0.25 then spr("xray", x0, y0) end
   heroSnap = nil
 end
 local function drawHero()
@@ -835,10 +836,11 @@ local function drawCell(c)
   local bob = sin(tick / 12 + c.x) * 0.08
   local px, py = projf(c.x, c.y, c.z + 0.15 + bob)
   local x0, y0 = round(px - it.w / 2), round(py) - it.h
-  spr("battery", x0, y0)
-  local t = (tick + floor(c.x * 13)) % 90
+  local t = (tick + floor(c.x * 13 + c.y * 7)) % 90 -- 셀마다 다른 때에 반짝인다
+  local f = t < 4 * (it.n - 1) and 2 + t // 4 or 1
+  spr("battery" .. f, x0, y0)
   if t < 12 then
-    local sx, sy, r = x0 + it.w + 1, y0 + 3, t < 6 and 2 or 1
+    local sx, sy, r = x0 + it.w - 1, y0 + 2, t < 6 and 2 or 1
     line(sx - r, sy, sx + r, sy, 1); line(sx, sy - r, sx, sy + r, 1)
   end
 end
@@ -917,10 +919,30 @@ local function colRange(x)
   return max(0, x - dhi, slo - x), min(N - 1, x - dlo, shi - x)
 end
 
-local function render()
-  cls(0)
-  local items = {}
-  local function push(k, f) items[#items + 1] = { k = k, i = #items + 1, f = f } end
+-- 그릴 것마다 화면 범위 (x0, y0, x1, y1) — 정적 배경 캐시에서 다시 그릴 곳을 고른다. 넉넉하게 (테두리 · 장식 포함).
+local function cellBB(x, y, z0, z1) -- 바닥 한 칸 (x, y) ~ (x + 1, y + 1), 높이 z0 ~ z1 인 상자
+  local px, top = projf(x + 0.5, y + 0.5, z1)
+  local _, bot = projf(x + 0.5, y + 0.5, z0)
+  return { px - S - 2, top - S / 2 - 2, px + S + 2, bot + S / 2 + 2 }
+end
+local function cellItemBB(c)
+  local it = HS.battery
+  local px, py = projf(c.x, c.y, c.z + 0.15)
+  return { px - it.w / 2 - 4, py - it.h - 6, px + it.w / 2 + 5, py + 4 }
+end
+local function heroBB()
+  local fx, fy = heroFoot()
+  local b = { fx - 20, fy - 42, fx + 20, fy + 5 }
+  local stz = supportTop(hero.x, hero.y, hero.z + 0.01)
+  if stz > -9 then
+    local cx, cy = projf(hero.x, hero.y, stz)
+    b[1] = min(b[1], cx - 15); b[2] = min(b[2], cy - 8); b[3] = max(b[3], cx + 15); b[4] = max(b[4], cy + 8)
+  end
+  return b
+end
+
+-- 움직이지 않는 것: 바깥 벽 · 구덩이 · 고정 블록 (스위치 · 출구 무늬 포함). push(범위, 깊이, 그리기)
+local function buildStatic(push)
   local function occ(ix, iy, iz)
     if ix < 0 or iy < 0 or ix >= N or iy >= N then return false end
     return iz < Hm[ix][iy]
@@ -942,7 +964,7 @@ local function render()
         local skip = (side == "W" or side == "E") and (i < 0 or i >= N)
         if not skip and onScr(wx + 0.5, wy + 0.5, 1.5, 4) then
           for z = 0, WH - 1 do
-            push(depth(wx + 0.5, wy + 0.5, z) + 0.5, function()
+            push(cellBB(wx, wy, z, z + 1), depth(wx + 0.5, wy + 0.5, z) + 0.5, function()
               cuboid(wx, wy, z, 1, 1, 1, { top = z == WH - 1 and "w" or false, left = "l", right = "l", hide = { T = z < WH - 1 },
                 deco = function(vis)
                   if z == 1 and (i + 100) % 2 == 0 then
@@ -963,7 +985,7 @@ local function render()
       local bridged = false
       for _, c in ipairs(crates) do if c.x == x and c.y == y and c.z == 0 then bridged = true end end
       if not bridged and onScr(x + 0.5, y + 0.5, -0.6) then
-        push(depth(x + 0.5, y + 0.5, -1), function()
+        push(cellBB(x, y, -0.6, -0.6), depth(x + 0.5, y + 0.5, -1), function()
           fillPoly({ proj(x, y, -0.6), proj(x + 1, y, -0.6), proj(x + 1, y + 1, -0.6), proj(x, y + 1, -0.6) }, "d")
         end)
       end
@@ -992,7 +1014,7 @@ local function render()
           S = not occ(x, y + 1, z) or occ(x, y + 1, z + 1), W = not occ(x - 1, y, z) or occ(x - 1, y, z + 1) }
         local sw = (z == hgt - 1) and swAt[x * 64 + y] or nil
         local isExit = exit.x == x and exit.y == y and z == hgt - 1
-        push(depth(x + 0.5, y + 0.5, z + 0.5), function()
+        push(cellBB(x, y, z, z + 1), depth(x + 0.5, y + 0.5, z + 0.5), function()
           cuboid(x, y, z, 1, 1, 1, { top = top and "w" or false, right = "m", left = "l", hide = hide, topEdges = te, deco = function()
             if not top then return end
             if sw then
@@ -1012,23 +1034,19 @@ local function render()
       end
     end
   end end
+end
+
+-- 움직이는 것: 출구 빛 · 문 · 무너지는 발판 · 리프트 · 상자 · 배터리 · 먼지 · 불꽃 · 주인공
+local function buildDynamic(push)
   -- 출구 빛기둥: 위로 60 px 점묘
   do
     local z0 = Hm[exit.x][exit.y]
-    push(depth(exit.x + 0.5, exit.y + 0.5, z0 + 0.2), function()
+    local bq = proj(exit.x + 0.5, exit.y + 0.5, z0)
+    push({ bq[1] - 11, bq[2] - 62, bq[1] + 11, bq[2] + 1 }, depth(exit.x + 0.5, exit.y + 0.5, z0 + 0.2), function()
       local q = proj(exit.x + 0.5, exit.y + 0.5, z0)
       local cx, cy = q[1], q[2]
       local hgt = 60
-      for y = cy - hgt, cy do
-        local t = (cy - y) / hgt
-        -- (xx + y + tick/2) % 7 == 0 인 점만 본다
-        local xx = cx - 9 + (-(cx - 9 + y + (tick >> 1))) % 7
-        while xx <= cx + 9 do
-          local w = 1 - abs(xx - cx) / 9
-          if w > 0 and rnd() < w * (1 - t) then pset(xx, y, 1) end
-          xx = xx + 7
-        end
-      end
+      spr("beam" .. (cx - 9 + cy - hgt + (tick >> 1)) % 7, cx - 9, cy - hgt)
       for k = 0, 3 do local ph = ((tick + k * 15) % 60) / 60; pset(cx - 6 + k * 4, round(cy - ph * hgt), 1) end
     end)
   end
@@ -1036,7 +1054,7 @@ local function render()
   for _, g in ipairs(gates) do
     local z0 = Hm[g.x][g.y]
     if g.cur > 0.01 then
-      push(depth(g.x + 0.5, g.y + 0.5, z0 + g.cur / 2), function()
+      push(cellBB(g.x, g.y, z0, z0 + g.cur), depth(g.x + 0.5, g.y + 0.5, z0 + g.cur / 2), function()
         cuboid(g.x, g.y, z0, 1, 1, g.cur, { top = "m", right = "d", left = "m", deco = function(vis)
           for _, f in ipairs(vis) do for _, u in ipairs({ 0.25, 0.5, 0.75 }) do fline(g.x, g.y, z0, 1, 1, g.cur, f, u, 0, u, 1) end end
         end })
@@ -1048,7 +1066,7 @@ local function render()
     if c.state ~= "gone" then
       local dz = c.state == "fall" and c.t * c.t * 0.006 or 0
       local jx = c.state == "shake" and (((tick >> 1) % 2 == 1) and 0.04 or -0.04) or 0
-      push(depth(c.x + 0.5, c.y + 0.5, c.z - 0.5 - dz), function()
+      push(cellBB(c.x, c.y, c.z - 1 - dz, c.z - dz), depth(c.x + 0.5, c.y + 0.5, c.z - 0.5 - dz), function()
         cuboid(c.x + jx, c.y, c.z - 1 - dz, 1, 1, 1, { top = c.state == "fall" and "m" or "w", right = "m", left = "l", deco = function()
           local function p(u, v) return proj(c.x + jx + u, c.y + v, c.z - dz) end
           ln(p(0.2, 0.3), p(0.45, 0.5)); ln(p(0.45, 0.5), p(0.4, 0.8)); ln(p(0.45, 0.5), p(0.8, 0.45))
@@ -1058,7 +1076,7 @@ local function render()
   end
   -- 리프트: 가는 기둥 + 두께 0.3 발판
   for _, l in ipairs(lifts) do
-    push(depth(l.x + 0.5, l.y + 0.5, l.z - 0.15), function()
+    push(cellBB(l.x, l.y, min(Hm[l.x][l.y], l.z - 0.3), l.z), depth(l.x + 0.5, l.y + 0.5, l.z - 0.15), function()
       local base = Hm[l.x][l.y]
       cuboid(l.x + 0.42, l.y + 0.42, base, 0.16, 0.16, max(0.01, l.z - 0.3 - base), { top = false, left = "k", right = "k" })
       cuboid(l.x, l.y, l.z - 0.3, 1, 1, 0.3, { top = "w", left = "k", right = "d" })
@@ -1067,7 +1085,7 @@ local function render()
   -- 상자
   for _, c in ipairs(crates) do
     local X, Y, Z = c.x + c.ox, c.y + c.oy, c.z + c.oz
-    push(depth(c.x + 0.5, c.y + 0.5, c.z + 0.5) + 0.01, function()
+    push(cellBB(X, Y, Z, Z + 1), depth(c.x + 0.5, c.y + 0.5, c.z + 0.5) + 0.01, function()
       cuboid(X, Y, Z, 1, 1, 1, { top = "w", left = "l", right = "m", deco = function(vis)
         for _, f in ipairs(vis) do
           fline(X, Y, Z, 1, 1, 1, f, 0.12, 0.12, 0.88, 0.88)
@@ -1079,7 +1097,7 @@ local function render()
       end })
     end)
   end
-  for _, c in ipairs(cells) do push(depth(c.x, c.y, c.z + 0.4), function() drawCell(c) end) end
+  for _, c in ipairs(cells) do push(cellItemBB(c), depth(c.x, c.y, c.z + 0.4), function() drawCell(c) end) end
   -- 먼지: 주인공 뒤 · 앞 두 묶음, 묶음마다 밀도장 한 장으로 모아 한 번에 디더
   do
     local hd = depth(hero.x, hero.y, hero.z)
@@ -1088,31 +1106,111 @@ local function render()
       if p.kind ~= "spark" then
         local d = depth(p.x, p.y, p.z)
         local g = groups[d < hd and 1 or 2]
-        g[#g + 1] = { d = d, f = function() addDust(p) end }
+        local cx, cy = projf(p.x, p.y, p.z)   -- 범위는 addDust 와 같은 식 (반지름 최대 13, 떠오름 lift)
+        if p.kind == "dust" then cy = cy - 0.5 * p.age * p.age * 0.02 end
+        g[#g + 1] = { d = d, f = function() addDust(p) end, b = { cx - 17, cy - 11, cx + 17, cy + 12 } }
       end
     end
     for _, p in ipairs(sdust) do
       local d = depth(p.wx, p.wy, p.wz)
       local g = groups[d < hd and 1 or 2]
-      g[#g + 1] = { d = d, f = function() addSDust(p) end }
+      local cx, cy = p.x + p.vx * p.age, p.y + p.vy * p.age - 0.036 * p.age * p.age
+      g[#g + 1] = { d = d, f = function() addSDust(p) end, b = { cx - 14, cy - 9, cx + 15, cy + 10 } }
     end
     for gi, g in ipairs(groups) do
       if #g > 0 then
         local k = -1e9
-        for _, e in ipairs(g) do if e.d > k then k = e.d end end
+        local gb = { 1e9, 1e9, -1e9, -1e9 }
+        for _, e in ipairs(g) do
+          if e.d > k then k = e.d end
+          gb[1] = min(gb[1], e.b[1]); gb[2] = min(gb[2], e.b[2]); gb[3] = max(gb[3], e.b[3]); gb[4] = max(gb[4], e.b[4])
+        end
         k = k + 0.1
-        push(gi == 1 and min(k, hd + 0.44) or max(k, hd + 0.46), function()
+        push(gb, gi == 1 and min(k, hd + 0.44) or max(k, hd + 0.46), function()
           for _, e in ipairs(g) do e.f() end
           flushDust()
         end)
       end
     end
   end
-  for _, p in ipairs(parts) do if p.kind == "spark" then push(depth(p.x, p.y, p.z) + 0.2, function() drawSpark(p) end) end end
-  if phase ~= "fall" or phaseT >= 30 or phaseT % 4 < 2 then push(depth(hero.x, hero.y, hero.z) + 0.45, drawHero) end
-  heroSnap = nil
-  table.sort(items, function(a, b) if a.k ~= b.k then return a.k < b.k end return a.i < b.i end)
-  for _, it in ipairs(items) do it.f() end
+  for _, p in ipairs(parts) do if p.kind == "spark" then local q = proj(p.x, p.y, p.z); push({ q[1] - 4, q[2] - 4, q[1] + 4, q[2] + 4 }, depth(p.x, p.y, p.z) + 0.2, function() drawSpark(p) end) end end
+  if phase ~= "fall" or phaseT >= 30 or phaseT % 4 < 2 then push(heroBB(), depth(hero.x, hero.y, hero.z) + 0.45, drawHero) end
+end
+
+-- 정적 배경 캐시: 방이 서 있고 (TH = 0) 카메라 · 스위치 · 구덩이를 메운 상자가 그대로면 배경을 다시 그리지 않는다.
+-- 그 위에 움직이는 것들의 범위만 clip 해서 (정적 + 움직이는 것) 을 깊이 순서로 다시 그린다 → 전체를 그린 것과 점 하나까지 같다.
+local function staticKey()
+  local t = { OX, OY }
+  for _, s in ipairs(sws) do t[#t + 1] = s.on and 1 or 0 end
+  for _, c in ipairs(crates) do if c.z == 0 then t[#t + 1] = c.x * 64 + c.y end end
+  return table.concat(t, ",")
+end
+local function bbHit(a, b) return a[1] <= b[3] and b[1] <= a[3] and a[2] <= b[4] and b[2] <= a[4] end
+local function byK(a, b) if a.k ~= b.k then return a.k < b.k end return a.i < b.i end
+
+local function render()
+  if TH ~= 0 or rotA then
+    -- 도는 중: 전부 그린다
+    staticCache = nil
+    cls(0)
+    local items = {}
+    local function push(b, k, f) items[#items + 1] = { k = k, i = #items + 1, f = f } end
+    buildStatic(push)
+    buildDynamic(push)
+    heroSnap = nil
+    table.sort(items, byK)
+    for _, it in ipairs(items) do it.f() end
+  else
+    local key = staticKey()
+    if not staticCache or staticCache.key ~= key then
+      local st = {}
+      buildStatic(function(b, k, f) st[#st + 1] = { k = k, i = #st + 1, f = f, b = b } end)
+      table.sort(st, byK)
+      cls(0)
+      for _, it in ipairs(st) do it.f() end
+      screen_save()
+      staticCache = { key = key, items = st }
+    else
+      screen_load()
+    end
+    local dyn = {}
+    buildDynamic(function(b, k, f) dyn[#dyn + 1] = { k = k, i = 100000 + #dyn, f = f, b = b } end)
+    heroSnap = nil
+    -- 다시 그릴 곳: 움직이는 것들의 범위, 겹치면 합친다
+    local regs = {}
+    for _, d in ipairs(dyn) do
+      local b = d.b
+      local r = { max(0, floor(b[1])), max(0, floor(b[2])), min(W - 1, ceil(b[3])), min(H - 1, ceil(b[4])) }
+      if r[1] <= r[3] and r[2] <= r[4] then regs[#regs + 1] = r end
+    end
+    local merged = true
+    while merged do
+      merged = false
+      for a = 1, #regs do
+        for c = #regs, a + 1, -1 do
+          local A, C = regs[a], regs[c]
+          if A and C and bbHit(A, C) then
+            A[1] = min(A[1], C[1]); A[2] = min(A[2], C[2]); A[3] = max(A[3], C[3]); A[4] = max(A[4], C[4])
+            table.remove(regs, c); merged = true
+          end
+        end
+      end
+    end
+    -- 영역 안은 이미 배경 (정적 전부) 이다. 그 위에 움직이는 것 + 그것보다 앞 (깊이 k 가 큰) 정적만 순서대로 —
+    -- 그리기는 모두 덮어쓰기라 점마다 마지막에 그린 것이 남고, 가장 뒤 움직이는 것보다 뒤의 정적은 마지막이 될 수 없다.
+    local sitems = staticCache.items
+    for _, r in ipairs(regs) do
+      local list, kmin = {}, 1e9
+      for _, it in ipairs(dyn) do
+        if bbHit(it.b, r) then list[#list + 1] = it; if it.k < kmin then kmin = it.k end end
+      end
+      for _, it in ipairs(sitems) do if it.k >= kmin and bbHit(it.b, r) then list[#list + 1] = it end end
+      table.sort(list, byK)
+      clip(r[1], r[2], r[3] - r[1] + 1, r[4] - r[2] + 1)
+      for _, it in ipairs(list) do it.f() end
+    end
+    clip()
+  end
   heroXray()
   hud()
 end

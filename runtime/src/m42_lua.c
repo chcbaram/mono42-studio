@@ -10,6 +10,7 @@
  *
  * API (docs/00-handoff.md 5.4절 초안 중 지금 되는 것):
  *   cls([c])  pset(x,y,[c])  pget(x,y)  line(x0,y0,x1,y1,[c])
+ *   clip([x,y,w,h])  screen_save()  screen_load()  fog(blobs, [opt])
  *   rect(x,y,w,h,[c],[fill])  circ(x,y,r,[c],[fill])  poly({x1,y1,x2,y2,...} 또는 {{x,y},...},[c],[fill])
  *   text(x,y,s,[c | {c=, font=, scale=, outline=, wrap=}]) -> w   text_width(s,[opt]) -> w, h
  *   font([name]) -> 이전 이름   font_height() -> 줄 높이
@@ -169,6 +170,45 @@ static int l_rect(lua_State *l)
 static int l_circ(lua_State *l)
 {
   m42_circ(geti(l, 1), geti(l, 2), geti(l, 3), opt_color(l, 4, 1), lua_toboolean(l, 5));
+  return 0;
+}
+
+/* clip(x, y, w, h) : 그리기 사각형. 인자 없으면 화면 전체. */
+static int l_clip(lua_State *l)
+{
+  if (lua_isnoneornil(l, 1)) m42_clip_reset();
+  else m42_clip(geti(l, 1), geti(l, 2), geti(l, 3), geti(l, 4));
+  return 0;
+}
+static int l_screen_save(lua_State *l) { (void)l; m42_screen_save(); return 0; }
+static int l_screen_load(lua_State *l) { (void)l; m42_screen_load(); return 0; }
+
+/* fog(blobs, [opt]) : blobs = {cx, cy, rx, ry, a, …} (5 개씩), opt = {c = 1, jitter = 0, max = 1} */
+static int l_fog(lua_State *l)
+{
+  static float b[5 * M42_FOG_MAX];
+  luaL_checktype(l, 1, LUA_TTABLE);
+  lua_Integer len = luaL_len(l, 1);
+  luaL_argcheck(l, len % 5 == 0, 1, "cx, cy, rx, ry, a groups");
+  luaL_argcheck(l, len <= 5 * M42_FOG_MAX, 1, "too many blobs (256 max)");
+  for (lua_Integer i = 1; i <= len; i++)
+  {
+    lua_rawgeti(l, 1, i);
+    b[i - 1] = (float)luaL_checknumber(l, -1);
+    lua_pop(l, 1);
+  }
+  int   c = 1;
+  float jitter = 0, vmax = 1;
+  if (lua_istable(l, 2))
+  {
+    if (lua_getfield(l, 2, "c") != LUA_TNIL) c = opt_color(l, -1, 1);
+    lua_pop(l, 1);
+    if (lua_getfield(l, 2, "jitter") != LUA_TNIL) jitter = (float)luaL_checknumber(l, -1);
+    lua_pop(l, 1);
+    if (lua_getfield(l, 2, "max") != LUA_TNIL) vmax = (float)luaL_checknumber(l, -1);
+    lua_pop(l, 1);
+  }
+  m42_fog(b, (int)(len / 5), c, jitter, vmax);
   return 0;
 }
 
@@ -505,7 +545,7 @@ void m42_vm_set_reader(m42_read_fn fn, void *ctx)
 
 static const luaL_Reg api[] = {
   { "cls", l_cls },       { "pset", l_pset },   { "pget", l_pget },   { "line", l_line },
-  { "rect", l_rect },     { "circ", l_circ },   { "poly", l_poly },   { "text", l_text },   { "text_width", l_text_width },
+  { "rect", l_rect },     { "circ", l_circ },   { "poly", l_poly },   { "fog", l_fog },   { "clip", l_clip },   { "screen_save", l_screen_save },   { "screen_load", l_screen_load },   { "text", l_text },   { "text_width", l_text_width },
   { "sprite", l_sprite }, { "spr", l_spr },     { "btn", l_btn },     { "btnp", l_btnp },
   { "touch", l_touch }, { "touchp", l_touchp }, { "touchr", l_touchr },
   { "time", l_time },     { "frame", l_frame }, { "rnd", l_rnd },     { "log", l_logf },
@@ -575,6 +615,7 @@ int m42_vm_load(const char *src, size_t len, const char *name)
 {
   m42_vm_close();
   m42_spr_clear();
+  m42_clip_reset();
   m42_log_clear();
   m42_font_use("default");
   m42_rnd_seed(0);

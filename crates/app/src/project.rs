@@ -159,7 +159,7 @@ const EXAMPLES: &[Example] = &[
     example!(
         "cube",
         "CUBE — 아이소 뷰 방을 돌려 가며 출구로 가는 1비트 블록 액션 (7 스테이지, 점프 · 활공 · 상자 · 스위치)",
-        ["cart.json", "main.lua", "stages.lua", "art.lua", "design.md"]
+        ["cart.json", "main.lua", "stages.lua", "art.lua", "art_battery.lua", "battery3d.py", "design.md"]
     ),
 ];
 

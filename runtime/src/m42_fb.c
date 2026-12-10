@@ -7,6 +7,10 @@
 #include "m42_internal.h"
 
 static uint8_t fb[M42_FB_BYTES];
+static uint8_t saved[M42_FB_BYTES]; /* screen_save · screen_load */
+
+/* 그리기 사각형 (안쪽 끝 포함). cls · pget 은 따르지 않는다. */
+static int clx0 = 0, cly0 = 0, clx1 = M42_SCREEN_W - 1, cly1 = M42_SCREEN_H - 1;
 
 /* Bayer 4x4 (nu40dk-kit canvas.c 와 같은 표). 회색 n 은 표 값이 n 보다 작은 칸을 검정으로: n 개 / 16 칸. */
 static const uint8_t bayer4[4][4] = {
@@ -50,9 +54,38 @@ void m42_cls(int c)
   }
 }
 
+void m42_clip(int x, int y, int w, int h)
+{
+  int x1 = x + w - 1, y1 = y + h - 1;
+  clx0 = x < 0 ? 0 : x;
+  cly0 = y < 0 ? 0 : y;
+  clx1 = x1 >= M42_SCREEN_W ? M42_SCREEN_W - 1 : x1;
+  cly1 = y1 >= M42_SCREEN_H ? M42_SCREEN_H - 1 : y1;
+}
+
+void m42_clip_reset(void)
+{
+  m42_clip(0, 0, M42_SCREEN_W, M42_SCREEN_H);
+}
+
+void m42_screen_save(void) { memcpy(saved, fb, sizeof(fb)); }
+void m42_screen_load(void) { memcpy(fb, saved, sizeof(fb)); }
+
+/* 화면 바이트 bx 안에서 그리기 사각형에 드는 비트 */
+static inline uint8_t clip_mask(int bx)
+{
+  int x0 = bx * 8;
+  if (x0 >= clx0 && x0 + 7 <= clx1) return 0xFF;
+  int lo = clx0 - x0, hi = clx1 - x0;
+  if (lo < 0) lo = 0;
+  if (hi > 7) hi = 7;
+  if (lo > hi) return 0;
+  return (uint8_t)((0xFFu >> lo) & (0xFF00u >> (hi + 1)));
+}
+
 void m42_pset_at(int x, int y, int c, int ax, int ay)
 {
-  if (x < 0 || y < 0 || x >= M42_SCREEN_W || y >= M42_SCREEN_H) return;
+  if (x < clx0 || y < cly0 || x > clx1 || y > cly1) return;
   uint8_t *p = &fb[y * M42_FB_STRIDE + (x >> 3)];
   uint8_t  m = (uint8_t)(0x80u >> (x & 7));
   if (ink(x, y, c, ax, ay)) *p |= m;
@@ -96,10 +129,10 @@ static inline void put8(uint8_t *p, uint8_t m, uint8_t pat)
 
 void m42_fb_span(int x0, int x1, int y, uint8_t pat)
 {
-  if (y < 0 || y >= M42_SCREEN_H) return;
+  if (y < cly0 || y > cly1) return;
   if (x0 > x1) { int t = x0; x0 = x1; x1 = t; }
-  if (x0 < 0) x0 = 0;
-  if (x1 >= M42_SCREEN_W) x1 = M42_SCREEN_W - 1;
+  if (x0 < clx0) x0 = clx0;
+  if (x1 > clx1) x1 = clx1;
   if (x0 > x1) return;
   uint8_t *row = &fb[y * M42_FB_STRIDE];
   int      b0 = x0 >> 3, b1 = x1 >> 3;
@@ -116,7 +149,7 @@ void m42_fb_span(int x0, int x1, int y, uint8_t pat)
 
 void m42_fb_bits(int x, int y, const uint8_t *bits, int w, uint8_t pat)
 {
-  if (y < 0 || y >= M42_SCREEN_H || w <= 0) return;
+  if (y < cly0 || y > cly1 || w <= 0) return;
   uint8_t *row = &fb[y * M42_FB_STRIDE];
   int      sh  = x & 7;
   int      nb  = (w + 7) >> 3;
@@ -129,11 +162,11 @@ void m42_fb_bits(int x, int y, const uint8_t *bits, int w, uint8_t pat)
     if (bx >= -1 && bx < M42_FB_STRIDE)
     {
       uint8_t m = (uint8_t)(src >> sh);
-      if (bx >= 0 && m) put8(&row[bx], m, pat);
+      if (bx >= 0 && m) put8(&row[bx], m & clip_mask(bx), pat);
       if (sh)
       {
         uint8_t m2 = (uint8_t)(src << (8 - sh));
-        if (bx + 1 >= 0 && bx + 1 < M42_FB_STRIDE && m2) put8(&row[bx + 1], m2, pat);
+        if (bx + 1 >= 0 && bx + 1 < M42_FB_STRIDE && m2) put8(&row[bx + 1], m2 & clip_mask(bx + 1), pat);
       }
     }
   }
@@ -142,7 +175,7 @@ void m42_fb_bits(int x, int y, const uint8_t *bits, int w, uint8_t pat)
 /* 가로줄 (사각형 채우기 · 원 채우기의 바탕). */
 static void hline(int x0, int x1, int y, int c)
 {
-  if (y < 0 || y >= M42_SCREEN_H) return;
+  if (y < cly0 || y > cly1) return;
   m42_fb_span(x0, x1, y, m42_fb_pat(c, y, 0, 0));
 }
 
@@ -251,6 +284,121 @@ void m42_poly(const double *xy, int n, int c, int fill)
       if (fa < 0) fa = 0;
       if (fb > M42_SCREEN_W - 1) fb = M42_SCREEN_W - 1;
       if (fa <= fb) m42_fb_span((int)fa, (int)fb, y, m42_fb_pat(c, y, 0, 0));
+    }
+  }
+}
+
+/* ── fog ──────────────────────────────────────────────────── */
+static const uint8_t bayer8[8][8] = {
+  {  0, 32,  8, 40,  2, 34, 10, 42 }, { 48, 16, 56, 24, 50, 18, 58, 26 },
+  { 12, 44,  4, 36, 14, 46,  6, 38 }, { 60, 28, 52, 20, 62, 30, 54, 22 },
+  {  3, 35, 11, 43,  1, 33,  9, 41 }, { 51, 19, 59, 27, 49, 17, 57, 25 },
+  { 15, 47,  7, 39, 13, 45,  5, 37 }, { 63, 31, 55, 23, 61, 29, 53, 21 },
+};
+static int8_t fog_noise[64 * 64]; /* 결 잡음 × 32 */
+static float  fog_pow[257];       /* t^1.2, t = i / 256 */
+static int    fog_ready;
+
+static void fog_init(void)
+{
+  static float raw[64 * 64];
+  uint32_t     s = 12345;
+  for (int i = 0; i < 64 * 64; i++)
+  {
+    s      = (s * 1103515245u + 12345u) & 0x7fffffffu;
+    raw[i] = (float)s / (float)0x7fffffff;
+  }
+  for (int y = 0; y < 64; y++)
+    for (int x = 0; x < 64; x++)
+    {
+      float a = 0;
+      for (int j = -2; j <= 2; j++)
+        for (int i = -2; i <= 2; i++) a += raw[((y + j) & 63) * 64 + ((x + i) & 63)];
+      float v = (a / 25.0f - 0.5f) * 17.3f * 32.0f;
+      fog_noise[y * 64 + x] = (int8_t)(v > 127 ? 127 : v < -127 ? -127 : lrintf(v));
+    }
+  for (int i = 0; i <= 256; i++) fog_pow[i] = powf((float)i / 256.0f, 1.2f);
+  fog_ready = 1;
+}
+
+void m42_fog(const float *b, int n, int c, float jitter, float vmax)
+{
+  if (n <= 0) return;
+  if (!fog_ready) fog_init();
+  /* 전체 범위 (clip 안) */
+  float fx0 = 1e9f, fy0 = 1e9f, fx1 = -1e9f, fy1 = -1e9f;
+  for (int k = 0; k < n; k++)
+  {
+    const float *e = &b[k * 5];
+    if (e[2] <= 0 || e[3] <= 0 || e[4] == 0) continue;
+    if (e[0] - e[2] < fx0) fx0 = e[0] - e[2];
+    if (e[0] + e[2] > fx1) fx1 = e[0] + e[2];
+    if (e[1] - e[3] < fy0) fy0 = e[1] - e[3];
+    if (e[1] + e[3] > fy1) fy1 = e[1] + e[3];
+  }
+  if (fx0 > fx1) return;
+  int x0 = (int)floorf(fx0), x1 = (int)ceilf(fx1), y0 = (int)floorf(fy0), y1 = (int)ceilf(fy1);
+  if (x0 < clx0) x0 = clx0;
+  if (x1 > clx1) x1 = clx1;
+  if (y0 < cly0) y0 = cly0;
+  if (y1 > cly1) y1 = cly1;
+  if (x0 > x1 || y0 > y1) return;
+
+  float row[M42_SCREEN_W];
+  float jit = jitter / 32.0f;
+  for (int y = y0; y <= y1; y++)
+  {
+    int lo = x1 + 1, hi = x0 - 1;
+    for (int k = 0; k < n; k++)
+    {
+      const float *e = &b[k * 5];
+      if (e[2] <= 0 || e[3] <= 0 || e[4] == 0) continue;
+      float dy = ((float)y - e[1]) / e[3];
+      float ty = dy * dy;
+      if (ty >= 1.0f) continue;
+      float w  = e[2] * sqrtf(1.0f - ty);
+      int   a  = (int)ceilf(e[0] - w), z = (int)floorf(e[0] + w);
+      if (a < x0) a = x0;
+      if (z > x1) z = x1;
+      if (a > z) continue;
+      /* 새로 넓어진 칸은 0 으로 */
+      if (lo > hi) { for (int x = a; x <= z; x++) row[x] = 0; lo = a; hi = z; }
+      else
+      {
+        for (int x = a; x < lo; x++) row[x] = 0;
+        for (int x = hi + 1; x <= z; x++) row[x] = 0;
+        if (a < lo) lo = a;
+        if (z > hi) hi = z;
+      }
+      float irx = 1.0f / e[2], amp = e[4];
+      for (int x = a; x <= z; x++)
+      {
+        float dx = ((float)x - e[0]) * irx;
+        float r2 = dx * dx + ty;
+        if (r2 < 1.0f)
+        {
+          float t = (1.0f - r2) * 256.0f;
+          int   i = (int)t;
+          row[x] += (fog_pow[i] + (fog_pow[i + (i < 256)] - fog_pow[i]) * (t - (float)i)) * amp;
+        }
+      }
+    }
+    if (lo > hi) continue;
+    const uint8_t *bz = bayer8[y & 7];
+    const int8_t  *nz = &fog_noise[(y & 63) * 64];
+    uint8_t       *line = &fb[y * M42_FB_STRIDE];
+    for (int x = lo; x <= hi; x++)
+    {
+      float d = row[x];
+      if (d <= 0) continue;
+      float v = d * (1.0f + jit * (float)nz[x & 63]);
+      if (v > vmax) v = vmax;
+      if (v * 64.0f > (float)bz[x & 7] + 0.5f)
+      {
+        uint8_t m = (uint8_t)(0x80u >> (x & 7));
+        if (c) line[x >> 3] |= m;
+        else   line[x >> 3] &= (uint8_t)~m;
+      }
     }
   }
 }

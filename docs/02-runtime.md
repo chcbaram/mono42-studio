@@ -58,7 +58,7 @@
 
 | 묶음 | 주요 함수 | 무엇 |
 |---|---|---|
-| 그리기 | `cls` `pset` `line` `rect` `circ` `poly` `gray` | 400×300 1비트 화면, 회색 17단계 (디더) |
+| 그리기 | `cls` `pset` `line` `rect` `circ` `poly` `fog` `clip` `screen_save` `screen_load` `gray` | 400×300 1비트 화면, 회색 17단계 (디더) |
 | 글자 | `text` `text_width` `font` | 한글 16×16 · 영문 8×16, 글꼴 3종 · 배율 · 테두리 · 줄바꿈 |
 | 스프라이트 | `sprite` `spr` | 글자 격자로 그리는 그림, 뒤집기 · 정수 배 · 회색 |
 | 버튼 | `btn` `btnp` | 방향키 · A · B · START · SELECT, 누르고 있음 / 막 눌림 |
@@ -85,6 +85,9 @@
 | `rect(x, y, w, h, [c], [fill])` | 사각형. `fill` 이 참이면 채움 |
 | `circ(x, y, r, [c], [fill])` | 원 |
 | `poly(pts, [c], [fill])` | 다각형. `pts` = `{x1, y1, x2, y2, …}` 또는 `{ {x, y}, … }` (64 점까지, 소수 가능). `fill` 이면 채움 (볼록 다각형 — 아이소 면 · 별 조각처럼 Lua 로 가로줄을 계산하지 말고 이것으로) |
+| `clip([x, y, w, h])` | 이 사각형 안에만 그린다 (없으면 화면 전체). `cls` · `pget` 은 따르지 않는다. 불러올 때 되돌린다 |
+| `screen_save()` / `screen_load()` | 화면 한 장 (15 KB) 을 따로 둠 / 되살림 — 정적 배경 캐시 |
+| `fog(blobs, [opt])` | 타원 덩어리 `{cx, cy, rx, ry, a, …}` (256 개까지) 의 밀도 Σ a·(1 − r²)^1.2 를 8×8 Bayer · 64×64 결 잡음으로 찍는다 (`c` 색만). `opt = { c = 1, jitter = 0, max = 1 }`. 줄 버퍼 하나로 C 에서 |
 | `text(x, y, s, [c 또는 opt])` → 폭 | 글자 (바탕 투명). `opt` = `{c=, font=, scale=, outline=, wrap=}`. 가장 긴 줄의 폭(px)을 돌려줌 |
 | `text_width(s, [opt])` → 폭, 높이 | 그리지 않고 크기만 |
 | `font([name])` → 이전 이름 | 글꼴 바꾸기: `"default"` (16px) · `"galmuri9"` (12px) · `"galmuri11"` (16px). `"default"` 에 없는 기호 (· × → …) 는 galmuri11 에서 빌린다. 자세한 것은 [05-fonts.md](05-fonts.md) |

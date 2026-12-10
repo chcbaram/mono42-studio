@@ -57,6 +57,18 @@ void     m42_circ(int cx, int cy, int r, int c, int fill);
  * 채운다 (볼록 다각형용 — 오목하면 그 줄의 양 끝 사이를 다 채운다). 아니면 꼭짓점을 잇는 선 (소수는 버림). */
 #define M42_POLY_MAX 64
 void     m42_poly(const double *xy, int n, int c, int fill);
+/* 그리기 사각형: 이 안에만 그린다 (pset · line · rect · circ · poly · 글자 · 스프라이트). cls · pget 은 화면 전체.
+ * m42_vm_load 가 화면 전체로 되돌린다. */
+void     m42_clip(int x, int y, int w, int h);
+void     m42_clip_reset(void);
+/* 화면 한 장을 따로 두었다가 (15 KB 복사) 되살린다 — 움직이지 않는 배경을 한 번만 그리기. */
+void     m42_screen_save(void);
+void     m42_screen_load(void);
+/* 연기 · 먼지 · 안개: 부드러운 타원 덩어리 n 개의 밀도를 더해 8×8 Bayer 로 점을 찍는다 (c 색만, 나머지는 투명).
+ * b = {cx, cy, rx, ry, a} × n. 점마다 밀도 = Σ a·(1 − r²)^1.2 (r² = 타원 안 거리², < 1),
+ * v = min(vmax, 밀도 · (1 + jitter · 결 잡음)) 가 Bayer 문턱보다 크면 찍는다. 결 잡음 = 64×64 반복 타일 (평균 0, 표준편차 약 1). */
+#define M42_FOG_MAX 256
+void     m42_fog(const float *b, int n, int c, float jitter, float vmax);
 
 /* ── 글자 (m42_font.c) ─────────────────────────────────────
  * UTF-8. 바탕은 그리지 않는다 (투명). '\n' 은 다음 줄. (x, y) 는 줄의 왼쪽 위.

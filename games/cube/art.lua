@@ -1,4 +1,4 @@
--- art.lua — 주인공 (HARDFAULT 확정 디자인, 34×36, 4 방향 × 뜬 눈 · 감은 눈) 과 배터리 셀 (12×22).
+-- art.lua — 주인공 (HARDFAULT 확정 디자인, 34×36, 4 방향 × 뜬 눈 · 감은 눈). 배터리 셀은 art_battery.lua.
 -- 프로토타입 HERO · ITEMS 그대로: 잉크 · 마스크 각 1 비트, 행 우선, 바이트 안 최상위 비트가 왼쪽, 1 = 검정 / 그림 있음 (base64).
 -- main.lua 가 읽어 1 px 흰 테두리를 붙인 스프라이트로 등록한다.
 local MASK = "AADAAAAA/AAAAP/AAAD//AAA///AAP///AD////A/////H////+//////////////////////////////////////////////////////////////////////////////////////////////////////f////4/////A////wB///+AB///gAB//4AAB/+AAAB/gAAAB4AA"
@@ -14,5 +14,4 @@ return {
     NE_open = h(NE), NE_blink = h(NE),
     NW_open = h(NW), NW_blink = h(NW),
   },
-  battery = { w = 12, h = 22, ink = "P8zX7/0Dv/gBgRgRgxgBixiZjRhhjhjBiBgBgD8f6vP8", mask = "P8////////////////////////////////////////P8" },
 }
