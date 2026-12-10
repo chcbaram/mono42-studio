@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "m42.h"
+#include "m42_internal.h"
 #include "m42_font_data.h"
 
 /* ── 글꼴 등록 ── */
@@ -225,13 +226,22 @@ static void draw_glyph(int x, int y, const glyph_t *g, int c, int scale, int gro
     m42_rect(x + g->left * scale - grow, y + g->top * scale - grow, g->w * scale + grow * 2, g->h * scale + grow * 2, c, 0);
     return;
   }
+  if (scale == 1 && grow == 0)
+  {
+    /* 한 줄씩 바이트 단위로 */
+    for (int r = 0; r < g->h; r++)
+    {
+      int py = y + g->top + r;
+      m42_fb_bits(x + g->left, py, g->bits + r * g->stride, g->w, m42_fb_pat(c, py, 0, 0));
+    }
+    return;
+  }
   for (int r = 0; r < g->h; r++)
     for (int b = 0; b < g->w; b++)
     {
       if (!(g->bits[r * g->stride + (b >> 3)] & (0x80 >> (b & 7)))) continue;
       int px = x + (g->left + b) * scale, py = y + (g->top + r) * scale;
-      if (scale == 1 && grow == 0) m42_pset(px, py, c);
-      else m42_rect(px - grow, py - grow, scale + grow * 2, scale + grow * 2, c, 1);
+      m42_rect(px - grow, py - grow, scale + grow * 2, scale + grow * 2, c, 1);
     }
 }
 

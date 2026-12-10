@@ -53,6 +53,10 @@ int      m42_pget(int x, int y);
 void     m42_line(int x0, int y0, int x1, int y1, int c);
 void     m42_rect(int x, int y, int w, int h, int c, int fill);
 void     m42_circ(int cx, int cy, int r, int c, int fill);
+/* 다각형. xy = {x0, y0, x1, y1, …} (n 점, 소수 가능). fill 이면 픽셀 중심 (y + 0.5) 마다 변과 만나는 가장 왼쪽 ~ 오른쪽을
+ * 채운다 (볼록 다각형용 — 오목하면 그 줄의 양 끝 사이를 다 채운다). 아니면 꼭짓점을 잇는 선 (소수는 버림). */
+#define M42_POLY_MAX 64
+void     m42_poly(const double *xy, int n, int c, int fill);
 
 /* ── 글자 (m42_font.c) ─────────────────────────────────────
  * UTF-8. 바탕은 그리지 않는다 (투명). '\n' 은 다음 줄. (x, y) 는 줄의 왼쪽 위.
@@ -93,7 +97,7 @@ int  m42_text_width(const char *s);
 /* ── 스프라이트 (m42_spr.c) ────────────────────────────────
  * 글자 격자로 정의한다: rows = w*h 글자 (줄을 이어 붙인 것).
  *   '#' 검정, 'o' 흰색(불투명), ':' 회색 25%, '+' 회색 50%, '%' 회색 75%, 그 밖('.' 등) 투명.
- *   회색 무늬는 스프라이트 원점에 고정된다. 한 점 4비트로 담는다 (128x128 = 8 KB, 400x300 = 60 KB).
+ *   회색 무늬는 스프라이트 원점에 고정된다. 한 점 3비트 (줄마다 비트 평면 3 장, 줄은 바이트 단위: 128x128 = 6 KB, 400x300 = 45 KB).
  * 같은 이름으로 다시 정의하면 바꾼다. 돌려주는 값: 0 성공, -1 공간 부족, -2 크기 오류. */
 #ifndef M42_SPR_MAX
 #define M42_SPR_MAX       256
@@ -108,7 +112,7 @@ int  m42_text_width(const char *s);
 #define M42_SPR_POOL_ATTR
 #endif
 #define M42_SPR_NAME_MAX  31
-/* 최대 크기 = 화면 한 장 (타이틀 · 컷신 · 먼 배경도 스프라이트로, 400×300 = 60 KB). 2026-12-09 에 128×128 에서. */
+/* 최대 크기 = 화면 한 장 (타이틀 · 컷신 · 먼 배경도 스프라이트로, 400×300 = 45 KB). 2026-12-09 에 128×128 에서. */
 #define M42_SPR_W_MAX     400
 #define M42_SPR_H_MAX     300
 int  m42_spr_def(const char *name, int w, int h, const char *rows);
@@ -180,7 +184,12 @@ void m42_log_clear(void);
 #ifndef M42_HEAP_LIMIT_DEFAULT
 #define M42_HEAP_LIMIT_DEFAULT  (1024u * 1024u)   /* 기기는 PSRAM 8 MB 에 둔다 (2026-12-09 에 256 KB 에서) */
 #endif
-/* 프레임 하나에 쓸 수 있는 Lua 명령 수 상한 (무한 반복 막기). 넘으면 오류로 멈춘다. */
+/* Lua 명령 수 세기 (1000 단위 hook). 1 = 시뮬레이터: m42_vm_instr 로 예산을 보고, M42_FRAME_INSTR_MAX 를 넘으면
+ * 오류로 멈춘다 (무한 반복 막기). 0 = 기기: hook 이 Lua 를 2 배 느리게 해서 (docs/12-device-speed.md) 걸지 않는다 —
+ * 호스트 타이머가 프레임 시간을 넘기면 m42_vm_interrupt() 를 부른다. m42_vm_instr 는 0. */
+#ifndef M42_COUNT_INSTR
+#define M42_COUNT_INSTR         1
+#endif
 #define M42_FRAME_INSTR_MAX     (20u * 1000u * 1000u)
 
 /* require 가 다른 Lua 파일을 읽을 때 부르는 함수. path = 프로젝트 안 상대 경로 ("story.lua", "data/items.lua").
@@ -258,6 +267,9 @@ int         m42_vm_load(const char *src, size_t len, const char *name);
 /* update() · draw() 한 번. 0 성공. 오류가 나면 VM 은 멈춘 상태가 되고(다시 load 할 때까지) 1 을 돌려준다. */
 int         m42_vm_frame(void);
 void        m42_vm_close(void);
+/* 지금 돌고 있는 Lua 를 다음 명령에서 오류로 멈춘다 ("frame too long"). 타이머 인터럽트에서 불러도 된다.
+ * m42_vm_load · m42_vm_frame 이 너무 오래 걸릴 때 호스트가 (M42_COUNT_INSTR 0). */
+void        m42_vm_interrupt(void);
 int         m42_vm_running(void);
 /* 마지막 오류 (없으면 ""). */
 const char *m42_vm_error(void);

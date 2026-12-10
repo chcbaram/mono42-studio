@@ -8,6 +8,16 @@
 
 #include "lua.h"
 
+/* ── 빠른 그리기 (m42_fb.c) ── 글자 · 스프라이트가 바이트 단위로 쓴다 */
+/* 색 c 의 y 줄 무늬 한 바이트 (화면 바이트 경계 기준, MSB = 왼쪽). (ax, ay) = 회색 무늬 원점. */
+uint8_t m42_fb_pat(int c, int y, int ax, int ay);
+/* 가로 [x0, x1] 를 무늬 pat 으로 (화면 밖은 자른다). */
+void    m42_fb_span(int x0, int x1, int y, uint8_t pat);
+/* (x, y) 부터 w 픽셀: bits (MSB 먼저) 가 1 인 자리만 pat 으로 (화면 밖은 자른다). */
+void    m42_fb_bits(int x, int y, const uint8_t *bits, int w, uint8_t pat);
+/* 바이트 비트 순서 뒤집기 표 */
+extern const uint8_t m42_rev8[256];
+
 /* ── 게임 저장 (m42_save.c) ── */
 /* 새 VM 에 `save` 표를 만들고 저장 파일(M42_SAVE_FILE)을 읽는다. 파일이 깨졌으면 기록에 알리고 빈 저장으로. */
 void m42_save_open(lua_State *l, m42_read_fn reader, void *ctx);

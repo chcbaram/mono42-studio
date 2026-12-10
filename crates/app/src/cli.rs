@@ -210,7 +210,7 @@ impl RunReport {
         ))
     }
 
-    /// 기기 예산 경고 (추정). 기기 실측 전이라 문턱값은 보수적으로 잡은 가정이다 (docs/07-mcp.md).
+    /// 기기 예산 경고 (보수적 추정, docs/07-mcp.md · docs/12-device-speed.md).
     pub fn budget_notes(&self) -> Vec<String> {
         let mut v = Vec::new();
         if self.heap_peak * 4 > self.heap_limit * 3 {
@@ -219,19 +219,51 @@ impl RunReport {
                 self.heap_peak as f32 / 1024.0,
                 self.heap_limit / 1024
             ));
-        }
-        if self.ops_max > OPS_BUDGET {
+        } else if self.heap_peak > HEAP_FAST {
             v.push(format!(
-                "주의: 프레임당 Lua 명령 최대 {} — 기기(150 MHz M33)에서 30 fps 가 빠듯할 수 있음 (추정 예산 {OPS_BUDGET}, 기기 실측 전)",
-                self.ops_max
+                "참고: Lua 메모리 최고 {:.0} KB — 기기 내장 SRAM 힙 (약 {} KB) 을 넘어 PSRAM 을 같이 씀: 느려질 수 있음 (docs/12-device-speed.md 「메모리 배치」)",
+                self.heap_peak as f32 / 1024.0,
+                HEAP_FAST / 1024
+            ));
+        }
+        if self.ops_avg > OPS_BUDGET {
+            v.push(format!(
+                "주의: 프레임당 Lua 명령 평균 {} — 기기 30 fps 예산 {} 를 넘음 (보수적 추정: Lua 만 약 {:.0} ms, 그리기 · 소리 몫을 빼면 Lua 는 {} ms 까지). 줄이는 법: CLAUDE.md 「속도 예산」",
+                self.ops_avg,
+                OPS_BUDGET,
+                lua_ms(self.ops_avg),
+                LUA_MS
+            ));
+        }
+        if self.ops_max > OPS_PEAK {
+            v.push(format!(
+                "주의: 가장 무거운 프레임 Lua 명령 {} (보수적 추정 약 {:.0} ms) — 기기에서 그 프레임이 30 fps (33 ms) 를 놓칠 수 있음 (한도 {})",
+                self.ops_max,
+                lua_ms(self.ops_max),
+                OPS_PEAK
             ));
         }
         v
     }
 }
 
-/// 30 fps 한 프레임에 쓸 만한 Lua 명령 수 (추정). 기기가 나오면 실측으로 바꾼다.
-pub const OPS_BUDGET: u32 = 150_000;
+/// 기기 Lua 힙 중 내장 SRAM 에 드는 양 (추정, docs/12 「메모리 배치」). 넘으면 PSRAM 을 같이 써서 느려질 수 있다.
+pub const HEAP_FAST: usize = 300 * 1024;
+
+/// 기기 30 fps 속도 예산 — 보수적으로 (docs/12-device-speed.md 「예산」). 기준:
+/// Lua 명령 하나 0.7 µs (Pico 2 실측 중 가장 느린 값: Lua 64 비트 · 코드 플래시), 한 프레임 33 ms 중 Lua 는 절반 (나머지는 그리기 · 소리 · 화면 전송).
+pub const LUA_US_PER_OP: f32 = 0.7;
+/// 한 프레임에서 Lua 가 쓸 수 있는 시간 (ms).
+pub const LUA_MS: u32 = 17;
+/// 프레임당 Lua 명령 평균 한도 (≈ 17 ms / 0.7 µs, 여유를 두고 내림).
+pub const OPS_BUDGET: u32 = 25_000;
+/// 한 프레임 최대 (가끔 무거운 프레임 — 장면 전환 · 폭발 등도 33 ms 안에: 그리기 몫을 조금 빌린다).
+pub const OPS_PEAK: u32 = 40_000;
+
+/// 명령 수 → 기기 Lua 시간 (ms, 보수적).
+pub fn lua_ms(ops: u32) -> f32 {
+    ops as f32 * LUA_US_PER_OP / 1000.0
+}
 
 /// 프로젝트를 불러 `frames` 프레임 돌린다. `press` 로 버튼, `shots` 의 프레임마다 화면을 남긴다
 /// (마지막 프레임은 `shot_last` 이면 늘). 오류가 나면 그 프레임 화면도 남긴다.

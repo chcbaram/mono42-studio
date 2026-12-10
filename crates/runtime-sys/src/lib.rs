@@ -454,7 +454,32 @@ mod tests {
         assert!(e.contains("row 2 has 1 chars"), "{e}");
     }
 
-    /// 한도: 256 개 · 128 KB. 128×128 (8 KB) 은 16 개까지, 그다음은 no room.
+    /// poly: 두 점 형식 · 채움 (픽셀 중심) · 테두리 · 화면 밖 자르기.
+    #[test]
+    fn poly_fill_and_outline() {
+        let mut vm = Vm::lock();
+        let src = r####"
+            function draw()
+              cls()
+              poly({ 10, 10, 20, 10, 20, 15, 10, 15 }, 1, true)        -- 10..19 × 10..14 (끝점 중심 규칙)
+              poly({ { 30, 10 }, { 40, 10 }, { 40, 20 } }, 1)          -- 테두리만
+              poly({ -50, 290, 450, 290, 450, 400, -50, 400 }, 1, true) -- 아래 10 줄, 넘친 것은 자름
+            end
+        "####;
+        vm.load(src, "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        let count = |x0: usize, y0: usize, x1: usize, y1: usize| {
+            (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|&(x, y)| vm.pixel(x, y) == 1).count()
+        };
+        assert_eq!(count(0, 0, 30, 30), 10 * 5);
+        assert_eq!((vm.pixel(9, 10), vm.pixel(10, 10), vm.pixel(19, 14), vm.pixel(20, 14)), (0, 1, 1, 0));
+        assert_eq!((vm.pixel(35, 10), vm.pixel(40, 15), vm.pixel(36, 14)), (1, 1, 0));
+        assert_eq!(count(0, 280, 400, 300), 400 * 10);
+        let e = vm.load("function draw() poly({1, 2, 3}) end", "t.lua").and_then(|_| vm.frame(0)).unwrap_err();
+        assert!(e.contains("x, y pairs"), "{e}");
+    }
+
+    /// 한도: 256 개 · 128 KB. 128×128 (한 점 3 비트 = 6 KB) 은 21 개까지, 그다음은 no room.
     #[test]
     fn sprite_pool_limits() {
         let mut vm = Vm::lock();
@@ -462,11 +487,11 @@ mod tests {
             local big = {}
             for i = 1, 128 do big[i] = string.rep("#", 128) end
             local n = 0
-            while n < 20 and pcall(sprite, "b" .. n, big) do n = n + 1 end
+            while n < 30 and pcall(sprite, "b" .. n, big) do n = n + 1 end
             log("%d", n)
         "####;
         vm.load(src, "t.lua").unwrap();
-        assert_eq!(vm.drain_log(), vec!["16"]);
+        assert_eq!(vm.drain_log(), vec!["21"]);
         let src = r####"
             local n = 0
             while n < 300 and pcall(sprite, "s" .. n, { "##", "##" }) do n = n + 1 end

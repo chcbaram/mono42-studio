@@ -2,12 +2,15 @@
  * Lua 5.4 VM 과 게임 API v1 바인딩.
  *
  * - 힙은 m42_vm_set_heap_limit 한도까지만 (기기 Lua 힙 한도를 시뮬레이터에서도 같게).
- * - 프레임마다 Lua 명령 수를 센다 (1000 단위 hook). M42_FRAME_INSTR_MAX 를 넘으면 오류로 멈춘다 (무한 반복).
+ * - 끝없는 반복 막기 두 가지 (M42_COUNT_INSTR):
+ *   1 (시뮬레이터) 프레임마다 Lua 명령 수를 센다 (1000 단위 hook). M42_FRAME_INSTR_MAX 를 넘으면 오류로 멈춘다.
+ *   0 (기기)       hook 을 걸지 않는다 — Lua 5.4 는 hook 이 있으면 명령마다 검사해서 Lua 가 2 배 느려진다 (docs/12).
+ *                  호스트 타이머가 시간을 넘기면 m42_vm_interrupt() 를 부르고, 그때 건 hook 이 오류를 낸다.
  * - 여는 라이브러리: base(일부 제외) · string · table · math · utf8 · coroutine. 파일 · OS · 디버그는 열지 않는다.
  *
  * API (docs/00-handoff.md 5.4절 초안 중 지금 되는 것):
  *   cls([c])  pset(x,y,[c])  pget(x,y)  line(x0,y0,x1,y1,[c])
- *   rect(x,y,w,h,[c],[fill])  circ(x,y,r,[c],[fill])
+ *   rect(x,y,w,h,[c],[fill])  circ(x,y,r,[c],[fill])  poly({x1,y1,x2,y2,...} 또는 {{x,y},...},[c],[fill])
  *   text(x,y,s,[c | {c=, font=, scale=, outline=, wrap=}]) -> w   text_width(s,[opt]) -> w, h
  *   font([name]) -> 이전 이름   font_height() -> 줄 높이
  *   sprite(name, {"..##..", ...} 또는 [[ 줄들 ]]) -> w, h   spr(name,x,y,[{flip=bool, flipy=bool, scale=n}])
@@ -75,12 +78,44 @@ static void *l_alloc(void *ud, void *ptr, size_t osize, size_t nsize)
 
 /* ── 명령 수 ── */
 
+#if M42_COUNT_INSTR
 static void count_hook(lua_State *l, lua_Debug *ar)
 {
   (void)ar;
   instr_frame += INSTR_STEP;
   if (instr_frame > M42_FRAME_INSTR_MAX)
     luaL_error(l, "frame too long: more than %d Lua instructions (endless loop?)", (int)M42_FRAME_INSTR_MAX);
+}
+#endif
+
+/* 타이머가 부른 뒤 다음 Lua 명령에서 멈춘다 (M42_COUNT_INSTR 0). */
+static volatile int interrupted;
+static void stop_hook(lua_State *l, lua_Debug *ar)
+{
+  (void)ar;
+  lua_sethook(l, NULL, 0, 0);
+  interrupted = 0;
+  luaL_error(l, "frame too long: over the time limit (endless loop?)");
+}
+
+void m42_vm_interrupt(void)
+{
+  if (!L || interrupted) return;
+  interrupted = 1;
+  /* lua_sethook 은 시그널 · 인터럽트에서 불러도 된다 (Lua 매뉴얼) */
+  lua_sethook(L, stop_hook, LUA_MASKCALL | LUA_MASKRET | LUA_MASKCOUNT, 1);
+}
+
+/* 프레임 처음: 지난 프레임 끝에 늦게 들어온 interrupt 는 버린다. */
+static void hook_reset(void)
+{
+#if !M42_COUNT_INSTR
+  if (interrupted)
+  {
+    lua_sethook(L, NULL, 0, 0);
+    interrupted = 0;
+  }
+#endif
 }
 
 /* ── 인자 도우미 ── */
@@ -134,6 +169,44 @@ static int l_rect(lua_State *l)
 static int l_circ(lua_State *l)
 {
   m42_circ(geti(l, 1), geti(l, 2), geti(l, 3), opt_color(l, 4, 1), lua_toboolean(l, 5));
+  return 0;
+}
+
+/* poly(pts, [c], [fill]) : pts = {x1, y1, x2, y2, …} 또는 {{x, y}, …} */
+static int l_poly(lua_State *l)
+{
+  luaL_checktype(l, 1, LUA_TTABLE);
+  double     xy[2 * M42_POLY_MAX];
+  lua_Integer len = luaL_len(l, 1);
+  int        n    = 0;
+  if (len > 0 && lua_rawgeti(l, 1, 1) == LUA_TTABLE)
+  {
+    lua_pop(l, 1);
+    luaL_argcheck(l, len <= M42_POLY_MAX, 1, "too many points (64 max)");
+    for (lua_Integer i = 1; i <= len; i++, n++)
+    {
+      luaL_argcheck(l, lua_rawgeti(l, 1, i) == LUA_TTABLE, 1, "point {x, y}");
+      lua_rawgeti(l, -1, 1);
+      lua_rawgeti(l, -2, 2);
+      xy[2 * n]     = (double)luaL_checknumber(l, -2);
+      xy[2 * n + 1] = (double)luaL_checknumber(l, -1);
+      lua_pop(l, 3);
+    }
+  }
+  else
+  {
+    if (len > 0) lua_pop(l, 1);
+    luaL_argcheck(l, len % 2 == 0, 1, "x, y pairs");
+    luaL_argcheck(l, len <= 2 * M42_POLY_MAX, 1, "too many points (64 max)");
+    for (lua_Integer i = 1; i <= len; i++)
+    {
+      lua_rawgeti(l, 1, i);
+      xy[i - 1] = (double)luaL_checknumber(l, -1);
+      lua_pop(l, 1);
+    }
+    n = (int)(len / 2);
+  }
+  m42_poly(xy, n, opt_color(l, 2, 1), lua_toboolean(l, 3));
   return 0;
 }
 
@@ -272,7 +345,7 @@ static int l_sprite(lua_State *l)
   luaL_argcheck(l, w > 0 && w <= M42_SPR_W_MAX, 2, "1..400 columns");
   luaL_pushresult(&b);
   int r = m42_spr_def(name, w, h, lua_tostring(l, -1));
-  if (r == -1) return luaL_error(l, "sprite '%s': no room (max %d sprites, %d bytes, 4 bits per pixel)", name, M42_SPR_MAX, (int)M42_SPR_POOL_BYTES);
+  if (r == -1) return luaL_error(l, "sprite '%s': no room (max %d sprites, %d bytes, 3 bits per pixel)", name, M42_SPR_MAX, (int)M42_SPR_POOL_BYTES);
   if (r != 0) return luaL_error(l, "sprite '%s': bad size", name);
   lua_pushinteger(l, w);
   lua_pushinteger(l, h);
@@ -432,7 +505,7 @@ void m42_vm_set_reader(m42_read_fn fn, void *ctx)
 
 static const luaL_Reg api[] = {
   { "cls", l_cls },       { "pset", l_pset },   { "pget", l_pget },   { "line", l_line },
-  { "rect", l_rect },     { "circ", l_circ },   { "text", l_text },   { "text_width", l_text_width },
+  { "rect", l_rect },     { "circ", l_circ },   { "poly", l_poly },   { "text", l_text },   { "text_width", l_text_width },
   { "sprite", l_sprite }, { "spr", l_spr },     { "btn", l_btn },     { "btnp", l_btnp },
   { "touch", l_touch }, { "touchp", l_touchp }, { "touchr", l_touchr },
   { "time", l_time },     { "frame", l_frame }, { "rnd", l_rnd },     { "log", l_logf },
@@ -537,7 +610,10 @@ int m42_vm_load(const char *src, size_t len, const char *name)
   lua_pushglobaltable(L);
   luaL_setfuncs(L, api, 0);
   lua_pop(L, 1);
+#if M42_COUNT_INSTR
   lua_sethook(L, count_hook, LUA_MASKCOUNT, INSTR_STEP);
+#endif
+  interrupted = 0;
   /* 저장 파일도 명령 수 한도 안에서 읽는다 (파일 안의 끝없는 반복) */
   m42_save_open(L, reader, reader_ctx);
   m42_map_open(L);
@@ -573,6 +649,7 @@ int m42_vm_load(const char *src, size_t len, const char *name)
 int m42_vm_frame(void)
 {
   if (!L || !running) return 1;
+  hook_reset();
   instr_frame = 0;
   frames++;
   /* 대화창 · 메뉴 · ui.run 이 열려 있으면 그쪽이 입력을 받고, 게임 update() 는 쉰다 */

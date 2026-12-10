@@ -1,0 +1,24 @@
+/* 측정에 쓸 Lua 파일을 펌웨어에 넣는다 (configure_file 이 경로를 채운다). */
+  .section .rodata
+  .balign 4
+#define ASSET(sym, path) \
+  .global sym; sym: .incbin path; .global sym##_end; sym##_end: .byte 0; .balign 4
+ASSET(a_lua,      "@CMAKE_CURRENT_SOURCE_DIR@/bench_lua.lua")
+ASSET(a_int,      "@CMAKE_CURRENT_SOURCE_DIR@/bench_int.lua")
+ASSET(a_tab,      "@CMAKE_CURRENT_SOURCE_DIR@/bench_tab.lua")
+ASSET(a_flt,      "@CMAKE_CURRENT_SOURCE_DIR@/bench_flt.lua")
+ASSET(a_loop,     "@CMAKE_CURRENT_SOURCE_DIR@/bench_loop.lua")
+ASSET(a_cube,     "@REPO@/games/cube/main.lua")
+ASSET(a_cube_st,  "@REPO@/games/cube/stages.lua")
+ASSET(a_cube_art, "@REPO@/games/cube/art.lua")
+ASSET(a_draw,     "@CMAKE_CURRENT_SOURCE_DIR@/bench_draw.lua")
+ASSET(a_blocks,   "@REPO@/games/blocks/main.lua")
+ASSET(a_bricks,   "@REPO@/games/bricks/main.lua")
+ASSET(a_bugtap,   "@REPO@/games/bugtap/main.lua")
+ASSET(a_tiltball, "@REPO@/games/tiltball/main.lua")
+
+/* 글꼴은 크다 (400 KB): RAM 실행 변형에서도 플래시에 두도록 .flashdata 에 */
+  .section .flashdata.font, "a"
+  .balign 4
+ASSET(a_galmuri11, "@REPO@/runtime/fonts/galmuri11.m42f")
+ASSET(a_galmuri9,  "@REPO@/runtime/fonts/galmuri9.m42f")

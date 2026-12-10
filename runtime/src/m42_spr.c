@@ -1,8 +1,10 @@
 /* 스프라이트: 글자 격자로 정의하고, 이름으로 그린다. 비트맵은 정적 공간 하나에 쌓는다.
- * 한 점 = 4비트 코드: 0 투명, 1 흰색, 2 회색 25%, 3 회색 50%, 4 회색 75%, 5 검정. */
+ * 한 점 = 코드 0 투명, 1 흰색, 2 회색 25%, 3 회색 50%, 4 회색 75%, 5 검정 — 줄마다 비트 평면 3 장 (3 비트 / 점, 줄은 바이트 단위).
+ * 그릴 때 바이트 단위로 코드별 마스크를 만들어 찍는다 (점마다 풀지 않는다). */
 #include <string.h>
 
 #include "m42.h"
+#include "m42_internal.h"
 
 typedef struct
 {
@@ -46,15 +48,22 @@ static uint8_t char_code(char ch)
   }
 }
 
-static uint8_t get_code(const uint8_t *data, uint32_t i)
+/* 한 줄 = 비트 평면 3 장 (코드의 비트 0 · 1 · 2, 각 nb 바이트, MSB = 왼쪽). 그릴 때 바이트 단위로 코드별 마스크를 만든다. */
+static inline int row_bytes(int w) { return (w + 7) >> 3; }
+
+static uint8_t get_code(const spr_t *s, const uint8_t *data, int ix, int iy)
 {
-  return (i & 1) ? (data[i >> 1] & 0x0F) : (data[i >> 1] >> 4);
+  int            nb = row_bytes(s->w);
+  const uint8_t *r  = data + (size_t)iy * 3 * nb + (ix >> 3);
+  int            sh = 7 - (ix & 7);
+  return (uint8_t)(((r[0] >> sh) & 1) | (((r[nb] >> sh) & 1) << 1) | (((r[2 * nb] >> sh) & 1) << 2));
 }
 
 int m42_spr_def(const char *name, int w, int h, const char *rows)
 {
   if (w <= 0 || h <= 0 || w > M42_SPR_W_MAX || h > M42_SPR_H_MAX) return -2;
-  uint32_t need = ((uint32_t)w * (uint32_t)h + 1) / 2;
+  int      nb   = row_bytes(w);
+  uint32_t need = (uint32_t)h * 3u * (uint32_t)nb;
 
   spr_t *s = find(name);
   if (!(s && s->size >= need)) /* 같은 이름 · 같은 크기 이하면 자리를 다시 쓴다 */
@@ -76,8 +85,18 @@ int m42_spr_def(const char *name, int w, int h, const char *rows)
 
   uint8_t *data = &pool[s->off];
   memset(data, 0, need);
-  for (uint32_t i = 0; i < (uint32_t)w * (uint32_t)h; i++)
-    data[i >> 1] |= (uint8_t)(char_code(rows[i]) << ((i & 1) ? 0 : 4));
+  for (int y = 0; y < h; y++)
+  {
+    uint8_t *r = data + (size_t)y * 3 * nb;
+    for (int x = 0; x < w; x++)
+    {
+      uint8_t code = char_code(rows[y * w + x]);
+      uint8_t m    = (uint8_t)(0x80u >> (x & 7));
+      if (code & 1) r[x >> 3] |= m;
+      if (code & 2) r[nb + (x >> 3)] |= m;
+      if (code & 4) r[2 * nb + (x >> 3)] |= m;
+    }
+  }
   return 0;
 }
 
@@ -107,23 +126,68 @@ int m42_spr_draw(int idx, int x, int y, int flip, int scale)
   /* 화면 밖이면 건너뛴다 (맵은 보이는 칸만 부르지만 가장자리 칸이 걸친다) */
   if (x >= M42_SCREEN_W || y >= M42_SCREEN_H || x + s->w * scale <= 0 || y + s->h * scale <= 0) return 0;
   const uint8_t *data = &pool[s->off];
+  int            nb   = row_bytes(s->w);
+
+  if (scale == 1)
+  {
+    /* 줄마다 평면 3 장에서 코드별 마스크 (1 흰색 · 2 · 3 · 4 회색 · 5 검정) 를 바이트로 만들어 찍는다 */
+    uint8_t mk[6][M42_SPR_W_MAX / 8 + 1];
+    uint8_t tmp[3][M42_SPR_W_MAX / 8 + 1];
+    int     pad = nb * 8 - s->w; /* 마지막 바이트의 남는 비트 */
+    for (int sy = 0; sy < s->h; sy++)
+    {
+      int py = y + sy;
+      if (py < 0) continue;
+      if (py >= M42_SCREEN_H) break;
+      int            iy = (flip & 2) ? s->h - 1 - sy : sy;
+      const uint8_t *r  = data + (size_t)iy * 3 * nb;
+      const uint8_t *p0 = r, *p1 = r + nb, *p2 = r + 2 * nb;
+      if (flip & 1)
+      {
+        /* 좌우 뒤집기: 바이트 순서 · 비트 순서를 뒤집고 남는 비트만큼 왼쪽으로 민다 */
+        for (int k = 0; k < 3; k++)
+        {
+          const uint8_t *src = r + k * nb;
+          for (int b = 0; b < nb; b++) tmp[k][b] = m42_rev8[src[nb - 1 - b]];
+          if (pad)
+            for (int b = 0; b < nb; b++)
+              tmp[k][b] = (uint8_t)((tmp[k][b] << pad) | (b + 1 < nb ? tmp[k][b + 1] >> (8 - pad) : 0));
+        }
+        p0 = tmp[0], p1 = tmp[1], p2 = tmp[2];
+      }
+      uint8_t used = 0;
+      for (int b = 0; b < nb; b++)
+      {
+        uint8_t a = p0[b], c = p1[b], d = p2[b];
+        uint8_t m1 = (uint8_t)(a & ~c & ~d), m2 = (uint8_t)(~a & c & ~d), m3 = (uint8_t)(a & c & ~d);
+        uint8_t m4 = (uint8_t)(~a & ~c & d), m5 = (uint8_t)(a & ~c & d);
+        mk[1][b] = m1, mk[2][b] = m2, mk[3][b] = m3, mk[4][b] = m4, mk[5][b] = m5;
+        used |= (uint8_t)((m1 ? 2 : 0) | (m2 ? 4 : 0) | (m3 ? 8 : 0) | (m4 ? 16 : 0) | (m5 ? 32 : 0));
+      }
+      for (int code = 1; code <= 5; code++)
+        if (used & (1u << code)) m42_fb_bits(x, py, mk[code], s->w, m42_fb_pat(code_color[code], py, x, y));
+    }
+    return 0;
+  }
 
   for (int sy = 0; sy < s->h; sy++)
-    for (int sx = 0; sx < s->w; sx++)
+  {
+    int iy = (flip & 2) ? s->h - 1 - sy : sy;
+    for (int dy = 0; dy < scale; dy++)
     {
-      int     ix   = (flip & 1) ? s->w - 1 - sx : sx;
-      int     iy   = (flip & 2) ? s->h - 1 - sy : sy;
-      uint8_t code = get_code(data, (uint32_t)(iy * s->w + ix));
-      if (code == 0) continue;
-      int c = code_color[code];
-      if (scale == 1)
+      int py = y + sy * scale + dy;
+      if (py < 0 || py >= M42_SCREEN_H) continue;
+      uint8_t pat[6];
+      for (int code = 1; code <= 5; code++) pat[code] = m42_fb_pat(code_color[code], py, x, y);
+      for (int sx = 0; sx < s->w; sx++)
       {
-        m42_pset_at(x + sx, y + sy, c, x, y);
-        continue;
+        int     ix   = (flip & 1) ? s->w - 1 - sx : sx;
+        uint8_t code = get_code(s, data, ix, iy);
+        if (code == 0) continue;
+        int px = x + sx * scale;
+        m42_fb_span(px, px + scale - 1, py, pat[code]);
       }
-      for (int dy = 0; dy < scale; dy++)
-        for (int dx = 0; dx < scale; dx++)
-          m42_pset_at(x + sx * scale + dx, y + sy * scale + dy, c, x, y);
     }
+  }
   return 0;
 }
