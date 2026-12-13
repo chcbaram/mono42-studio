@@ -32,7 +32,7 @@ Claude Code ──(stdio JSON-RPC)──► mono42-studio mcp ──► 런타�
 
 | 도구 | 인자 | 돌려주는 것 |
 |---|---|---|
-| `sim_run` | `project` (기본 지금 폴더), `frames` (기본 120, 최대 3600), `press`, `shots` (프레임 번호, 최대 4), `scale` (1~3, 기본 2) | 게임 기록 (끝 80줄), `-- N frames, lua heap peak …, ops/frame …`, `-- device est …` (기기 프레임 시간 어림, 12 문서 — 프레임마다 자세히는 명령 `run --trace MS`), 예산 경고, 오류(파일:줄 + 스택), **화면 그림** (shots 마다, 없으면 마지막 프레임). 게임 오류면 `isError` |
+| `sim_run` | `project` (기본 지금 폴더), `frames` (기본 120, 최대 3600), `press`, `shots` (프레임 번호, 최대 4), `scale` (1~3, 기본 2), `profile` (`all` · `N` · `시작-끝`) | 게임 기록 (끝 80줄), `-- N frames, lua heap peak …, ops/frame …`, `-- device est …` (기기 프레임 시간 어림, 12 문서 — 프레임마다 자세히는 명령 `run --trace MS`), 예산 경고, `profile` 이면 무거운 함수 20 · 줄 12 (`-- profile:` 줄들, 12 문서 「프로파일러」), 오류(파일:줄 + 스택), **화면 그림** (shots 마다, 없으면 마지막 프레임). 게임 오류면 `isError` |
 | `sim_explore` | `project`, `runs` (기본 8, 최대 32), `frames` (기본 900 = 30초), `seed` (기본 1) | 오류가 나면: 몇 번째 · 몇 프레임, 오류, **재현 입력** (`sim_run` 에 그대로 넣는 `frames` · `press`), 그때 화면. 없으면: 메모리 · 명령 최대, 나온 기록 줄 종류 (어디까지 갔는지) |
 | `api_reference` | — | Lua API 표 · 색 · 한도 · 글 요령 (`CLAUDE.md` 와 같은 내용) |
 | `template_list` | — | 틀 이름 · 설명 · 파일 |

@@ -10,11 +10,12 @@
  *
  * API (docs/00-handoff.md 5.4절 초안 중 지금 되는 것):
  *   cls([c])  pset(x,y,[c])  pget(x,y)  line(x0,y0,x1,y1,[c])
- *   clip([x,y,w,h])  screen_save()  screen_load([dx, dy])  fog(blobs, [opt])
+ *   clip([x,y,w,h])  screen_save()  screen_load([dx, dy, [x, y, w, h]])  fog(blobs, [opt])  pattern_origin([x, y]) -> 이전 x, y
  *   rect(x,y,w,h,[c],[fill])  circ(x,y,r,[c],[fill])  poly({x1,y1,x2,y2,...} 또는 {{x,y},...},[c],[fill])
  *   text(x,y,s,[c | {c=, font=, scale=, outline=, wrap=}]) -> w   text_width(s,[opt]) -> w, h
  *   font([name]) -> 이전 이름   font_height() -> 줄 높이
  *   sprite(name, {"..##..", ...} 또는 [[ 줄들 ]]) -> w, h   spr(name,x,y,[{flip=bool, flipy=bool, scale=n}])
+ *   sprite_capture(name, x, y, w, h, [{key=0|1}]) -> w, h   (지금 화면 → 스프라이트)
  *   btn(k)  btnp(k)        k = "up" "down" "left" "right" "a" "b" "start" "select" (또는 0..7)
  *   touch() touchp() touchr() -> x, y (닿아 있음 · 막 닿음 · 막 뗌) 아니면 nil
  *   vibrate(ms | {켬, 끔, …}, [세기])  vibrating()  tilt() -> x, y, z   date()   (m42_io.c)
@@ -37,7 +38,7 @@
 #include "lua.h"
 #include "lualib.h"
 
-#define INSTR_STEP 1000
+#define INSTR_STEP 1000 /* 보통 hook 간격. 프로파일러를 켜면 1 */
 
 /* Lua 힙 할당기. 기본은 C 표준 realloc · free. 펌웨어는 m42_config.h 에서 바꾼다 (예: PSRAM 할당기). */
 #ifndef M42_REALLOC
@@ -80,10 +81,68 @@ static void *l_alloc(void *ud, void *ptr, size_t osize, size_t nsize)
 /* ── 명령 수 ── */
 
 #if M42_COUNT_INSTR
+/* ── 프로파일러: 명령마다 hook → 함수 (정의한 줄) · 줄마다 자기 몫 명령 수 ── */
+#define PROF_FN_SLOTS   1024
+#define PROF_LINE_SLOTS 4096
+typedef struct
+{
+  const char *src; /* Lua 가 들고 있는 source 글 (함수 원형이 살아 있는 동안 그대로) — 열쇠 */
+  m42_prof_t  e;
+} prof_slot_t;
+static int          instr_step = INSTR_STEP;
+static int          prof_on, prof_collect;
+static prof_slot_t *prof_tab[2];
+static int          prof_n[2];
+static const int    prof_cap[2] = { PROF_FN_SLOTS, PROF_LINE_SLOTS };
+
+static prof_slot_t *prof_slot(int kind, const char *src, int line)
+{
+  uintptr_t    h   = ((uintptr_t)src >> 3) * 2654435761u + (uintptr_t)line * 40503u;
+  int          cap = prof_cap[kind];
+  prof_slot_t *t   = prof_tab[kind];
+  for (int i = 0; i < cap; i++)
+  {
+    prof_slot_t *s = &t[(h + (uintptr_t)i) & (uintptr_t)(cap - 1)];
+    if (s->src == src && s->e.line == line) return s;
+    if (!s->src)
+    {
+      if (prof_n[kind] >= cap * 3 / 4) return NULL; /* 가득 — 버린다 */
+      prof_n[kind]++;
+      s->src    = src;
+      s->e.line = line;
+      return s;
+    }
+  }
+  return NULL;
+}
+
+static void prof_count(lua_State *l, lua_Debug *ar)
+{
+  if (!lua_getinfo(l, "Sl", ar)) return;
+  prof_slot_t *f = prof_slot(0, ar->source, ar->linedefined);
+  if (f)
+  {
+    if (!f->e.count)
+    {
+      snprintf(f->e.src, sizeof(f->e.src), "%s", ar->short_src);
+      f->e.name[0] = '\0';
+    }
+    if (!f->e.name[0] && lua_getinfo(l, "n", ar) && ar->name)
+      snprintf(f->e.name, sizeof(f->e.name), "%s", ar->name);
+    f->e.count++;
+  }
+  prof_slot_t *n = prof_slot(1, ar->source, ar->currentline);
+  if (n)
+  {
+    if (!n->e.count) snprintf(n->e.src, sizeof(n->e.src), "%s", ar->short_src);
+    n->e.count++;
+  }
+}
+
 static void count_hook(lua_State *l, lua_Debug *ar)
 {
-  (void)ar;
-  instr_frame += INSTR_STEP;
+  if (prof_collect) prof_count(l, ar);
+  instr_frame += (uint32_t)instr_step;
   if (instr_frame > M42_FRAME_INSTR_MAX)
     luaL_error(l, "frame too long: more than %d Lua instructions (endless loop?)", (int)M42_FRAME_INSTR_MAX);
 }
@@ -183,7 +242,9 @@ static int l_clip(lua_State *l)
 static int l_screen_save(lua_State *l) { (void)l; m42_screen_save(); return 0; }
 static int l_screen_load(lua_State *l)
 {
-  if (lua_gettop(l) >= 2) m42_screen_load_at((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2));
+  if (lua_gettop(l) >= 6)
+    m42_screen_load_rect((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2), geti(l, 3), geti(l, 4), geti(l, 5), geti(l, 6));
+  else if (lua_gettop(l) >= 2) m42_screen_load_at((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2));
   else m42_screen_load();
   return 0;
 }
@@ -397,6 +458,39 @@ static int l_sprite(lua_State *l)
   return 2;
 }
 
+/* sprite_capture(name, x, y, w, h, [{key = 0 | 1}]) → w, h : 지금 화면의 그 자리를 스프라이트로 (검정 · 흰색).
+ * key 색 · 화면 밖은 투명. 한 번 그려 둔 복잡한 모양을 spr 한 번으로 다시 그릴 때. */
+static int l_sprite_capture(lua_State *l)
+{
+  const char *name = luaL_checkstring(l, 1);
+  luaL_argcheck(l, strlen(name) <= M42_SPR_NAME_MAX, 1, "name too long");
+  int x = geti(l, 2), y = geti(l, 3), w = geti(l, 4), h = geti(l, 5), key = -1;
+  if (lua_istable(l, 6))
+  {
+    lua_getfield(l, 6, "key");
+    if (!lua_isnil(l, -1)) key = (int)luaL_checkinteger(l, -1) ? 1 : 0;
+    lua_pop(l, 1);
+  }
+  int r = m42_spr_capture(name, x, y, w, h, key);
+  if (r == -1) return luaL_error(l, "sprite '%s': no room (max %d sprites, %d bytes, 3 bits per pixel)", name, M42_SPR_MAX, (int)M42_SPR_POOL_BYTES);
+  if (r != 0) return luaL_error(l, "sprite_capture '%s': bad size %dx%d (1..400 x 1..300)", name, w, h);
+  lua_pushinteger(l, w);
+  lua_pushinteger(l, h);
+  return 2;
+}
+
+/* pattern_origin([x, y]) → 이전 x, y : 화면 그리기 (회색 무늬 · fog · 글자) 의 무늬 원점. 인자 없으면 (0, 0). */
+static int l_pattern_origin(lua_State *l)
+{
+  int ox, oy;
+  m42_pattern_origin_get(&ox, &oy);
+  if (lua_isnoneornil(l, 1)) m42_pattern_origin(0, 0);
+  else m42_pattern_origin(geti(l, 1), geti(l, 2));
+  lua_pushinteger(l, ox);
+  lua_pushinteger(l, oy);
+  return 2;
+}
+
 static int l_spr(lua_State *l)
 {
   const char *name = luaL_checkstring(l, 1);
@@ -551,7 +645,7 @@ void m42_vm_set_reader(m42_read_fn fn, void *ctx)
 static const luaL_Reg api[] = {
   { "cls", l_cls },       { "pset", l_pset },   { "pget", l_pget },   { "line", l_line },
   { "rect", l_rect },     { "circ", l_circ },   { "poly", l_poly },   { "fog", l_fog },   { "clip", l_clip },   { "screen_save", l_screen_save },   { "screen_load", l_screen_load },   { "text", l_text },   { "text_width", l_text_width },
-  { "sprite", l_sprite }, { "spr", l_spr },     { "btn", l_btn },     { "btnp", l_btnp },
+  { "sprite", l_sprite }, { "sprite_capture", l_sprite_capture }, { "pattern_origin", l_pattern_origin }, { "spr", l_spr },     { "btn", l_btn },     { "btnp", l_btnp },
   { "touch", l_touch }, { "touchp", l_touchp }, { "touchr", l_touchr },
   { "time", l_time },     { "frame", l_frame }, { "rnd", l_rnd },     { "log", l_logf },
   { "print", l_print },   { "gray", l_gray },   { "font", l_font },   { "font_height", l_font_height },
@@ -621,6 +715,7 @@ int m42_vm_load(const char *src, size_t len, const char *name)
   m42_vm_close();
   m42_spr_clear();
   m42_clip_reset();
+  m42_pattern_origin(0, 0);
   m42_log_clear();
   m42_font_use("default");
   m42_rnd_seed(0);
@@ -657,7 +752,7 @@ int m42_vm_load(const char *src, size_t len, const char *name)
   luaL_setfuncs(L, api, 0);
   lua_pop(L, 1);
 #if M42_COUNT_INSTR
-  lua_sethook(L, count_hook, LUA_MASKCOUNT, INSTR_STEP);
+  lua_sethook(L, count_hook, LUA_MASKCOUNT, instr_step);
 #endif
   interrupted = 0;
   /* 저장 파일도 명령 수 한도 안에서 읽는다 (파일 안의 끝없는 반복) */
@@ -725,4 +820,51 @@ size_t      m42_vm_heap_peak(void)              { return heap_peak; }
 size_t      m42_vm_heap_limit(void)             { return heap_limit; }
 uint32_t    m42_vm_instr(void)                  { return instr_last; }
 uint32_t    m42_vm_frames(void)                 { return frames; }
+
+void m42_vm_set_profile(int on)
+{
+#if M42_COUNT_INSTR
+  prof_on      = on != 0;
+  prof_collect = 0;
+  instr_step   = prof_on ? 1 : INSTR_STEP;
+  for (int k = 0; k < 2; k++)
+  {
+    if (prof_on && !prof_tab[k]) prof_tab[k] = calloc((size_t)prof_cap[k], sizeof(prof_slot_t));
+    else if (!prof_on)
+    {
+      free(prof_tab[k]);
+      prof_tab[k] = NULL;
+    }
+    else memset(prof_tab[k], 0, (size_t)prof_cap[k] * sizeof(prof_slot_t));
+    prof_n[k] = 0;
+  }
+  if (prof_on && (!prof_tab[0] || !prof_tab[1])) m42_vm_set_profile(0);
+  if (L) lua_sethook(L, count_hook, LUA_MASKCOUNT, instr_step);
+#else
+  (void)on;
+#endif
+}
+
+void m42_vm_profile_collect(int on)
+{
+#if M42_COUNT_INSTR
+  prof_collect = prof_on && on;
+#else
+  (void)on;
+#endif
+}
+
+/* i 번째로 찬 칸 (순서는 해시 순서 — 정렬은 호스트가). 프로파일 결과는 끌 때까지 남는다. */
+const m42_prof_t *m42_vm_profile(int kind, int i)
+{
+#if M42_COUNT_INSTR
+  if (kind < 0 || kind > 1 || !prof_tab[kind] || i < 0) return NULL;
+  for (int j = 0; j < prof_cap[kind]; j++)
+    if (prof_tab[kind][j].src && i-- == 0) return &prof_tab[kind][j].e;
+#else
+  (void)kind;
+  (void)i;
+#endif
+  return NULL;
+}
 void        m42_vm_set_fps(int f)               { fps = f > 0 ? f : 30; }

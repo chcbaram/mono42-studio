@@ -59,17 +59,26 @@ static uint8_t get_code(const spr_t *s, const uint8_t *data, int ix, int iy)
   return (uint8_t)(((r[0] >> sh) & 1) | (((r[nb] >> sh) & 1) << 1) | (((r[2 * nb] >> sh) & 1) << 2));
 }
 
-int m42_spr_def(const char *name, int w, int h, const char *rows)
+/* 이름 자리 · 그림 공간을 잡고 (같은 이름 · 같은 크기 이하면 다시 쓴다) 비운 비트 평면을 돌려준다. 실패 = NULL (*err). */
+static uint8_t *spr_alloc(const char *name, int w, int h, int *err)
 {
-  if (w <= 0 || h <= 0 || w > M42_SPR_W_MAX || h > M42_SPR_H_MAX) return -2;
+  *err = 0;
+  if (w <= 0 || h <= 0 || w > M42_SPR_W_MAX || h > M42_SPR_H_MAX)
+  {
+    *err = -2;
+    return NULL;
+  }
   int      nb   = row_bytes(w);
   uint32_t need = (uint32_t)h * 3u * (uint32_t)nb;
 
   spr_t *s = find(name);
   if (!(s && s->size >= need)) /* 같은 이름 · 같은 크기 이하면 자리를 다시 쓴다 */
   {
-    if (!s && spr_count >= M42_SPR_MAX) return -1;
-    if (pool_used + need > M42_SPR_POOL_BYTES) return -1;
+    if ((!s && spr_count >= M42_SPR_MAX) || pool_used + need > M42_SPR_POOL_BYTES)
+    {
+      *err = -1;
+      return NULL;
+    }
     if (!s)
     {
       s = &sprs[spr_count++];
@@ -85,18 +94,44 @@ int m42_spr_def(const char *name, int w, int h, const char *rows)
 
   uint8_t *data = &pool[s->off];
   memset(data, 0, need);
+  return data;
+}
+
+static inline void put_code(uint8_t *data, int nb, int x, int y, uint8_t code)
+{
+  uint8_t *r = data + (size_t)y * 3 * nb;
+  uint8_t  m = (uint8_t)(0x80u >> (x & 7));
+  if (code & 1) r[x >> 3] |= m;
+  if (code & 2) r[nb + (x >> 3)] |= m;
+  if (code & 4) r[2 * nb + (x >> 3)] |= m;
+}
+
+int m42_spr_def(const char *name, int w, int h, const char *rows)
+{
+  int      err;
+  uint8_t *data = spr_alloc(name, w, h, &err);
+  if (!data) return err;
+  int nb = row_bytes(w);
   for (int y = 0; y < h; y++)
-  {
-    uint8_t *r = data + (size_t)y * 3 * nb;
-    for (int x = 0; x < w; x++)
+    for (int x = 0; x < w; x++) put_code(data, nb, x, y, char_code(rows[y * w + x]));
+  return 0;
+}
+
+int m42_spr_capture(const char *name, int x, int y, int w, int h, int key)
+{
+  int      err;
+  uint8_t *data = spr_alloc(name, w, h, &err);
+  if (!data) return err;
+  int nb = row_bytes(w);
+  for (int sy = 0; sy < h; sy++)
+    for (int sx = 0; sx < w; sx++)
     {
-      uint8_t code = char_code(rows[y * w + x]);
-      uint8_t m    = (uint8_t)(0x80u >> (x & 7));
-      if (code & 1) r[x >> 3] |= m;
-      if (code & 2) r[nb + (x >> 3)] |= m;
-      if (code & 4) r[2 * nb + (x >> 3)] |= m;
+      int px = x + sx, py = y + sy;
+      if (px < 0 || py < 0 || px >= M42_SCREEN_W || py >= M42_SCREEN_H) continue; /* 화면 밖 = 투명 */
+      int v = m42_pget(px, py);
+      if (v == key) continue;
+      put_code(data, nb, sx, sy, v ? 5 : 1);
     }
-  }
   return 0;
 }
 

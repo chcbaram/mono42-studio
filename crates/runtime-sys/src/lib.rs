@@ -71,6 +71,9 @@ pub mod ffi {
         pub fn m42_vm_instr() -> u32;
         pub fn m42_draw_stat() -> *const super::DrawStat;
         pub fn m42_vm_frames() -> u32;
+        pub fn m42_vm_set_profile(on: c_int);
+        pub fn m42_vm_profile_collect(on: c_int);
+        pub fn m42_vm_profile(kind: c_int, i: c_int) -> *const super::ProfRaw;
         pub fn m42_vm_set_fps(fps: c_int);
         pub fn m42_vm_set_reader(f: Option<ReadFn>, ctx: *mut c_void);
         pub fn m42_vm_set_writer(f: Option<WriteFn>, ctx: *mut c_void);
@@ -356,6 +359,32 @@ impl Vm {
         unsafe { ffi::m42_vm_set_fps(fps as c_int) }
     }
 
+    /// 프로파일러 켜기 · 끄기 (load 전에 켠다 — 명령마다 hook 이라 몇 배 느리다). 켜면 앞 결과는 지운다.
+    pub fn set_profile(&mut self, on: bool) {
+        unsafe { ffi::m42_vm_set_profile(on as c_int) }
+    }
+    /// 세기 시작 · 멈춤 (켠 뒤, 볼 프레임 구간에서만).
+    pub fn profile_collect(&mut self, on: bool) {
+        unsafe { ffi::m42_vm_profile_collect(on as c_int) }
+    }
+    /// 센 결과 (정렬 안 됨): `funcs` = 함수마다 (줄 = 정의한 줄), `lines` = 줄마다. 끄기 전에 읽는다.
+    pub fn profile(&self) -> Profile {
+        let read = |kind: c_int| {
+            let mut v = Vec::new();
+            for i in 0.. {
+                let p = unsafe { ffi::m42_vm_profile(kind, i) };
+                if p.is_null() {
+                    break;
+                }
+                let e = unsafe { &*p };
+                let s = |b: &[c_char]| unsafe { CStr::from_ptr(b.as_ptr()) }.to_string_lossy().into_owned();
+                v.push(ProfEntry { src: s(&e.src), line: e.line, name: s(&e.name), count: e.count as u64 });
+            }
+            v
+        };
+        Profile { funcs: read(0), lines: read(1) }
+    }
+
     /// 프레임버퍼 (FB_BYTES 바이트, 한 줄 = FB_STRIDE, MSB 가 왼쪽 픽셀, 1 = 검정).
     pub fn framebuffer(&self) -> &[u8] {
         unsafe { std::slice::from_raw_parts(ffi::m42_fb(), FB_BYTES) }
@@ -387,6 +416,29 @@ impl Vm {
         let s = std::ffi::CString::new(s.replace('\0', "")).unwrap_or_default();
         unsafe { ffi::m42_text(x, y, s.as_ptr(), c as c_int) }
     }
+}
+
+#[repr(C)]
+pub struct ProfRaw {
+    src: [c_char; 48],
+    line: c_int,
+    name: [c_char; 32],
+    count: u32,
+}
+
+/// 프로파일 한 칸: 파일 · 줄 · 함수 이름 (줄 칸은 "") · Lua 명령 수 (자기 몫).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProfEntry {
+    pub src: String,
+    pub line: i32,
+    pub name: String,
+    pub count: u64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Profile {
+    pub funcs: Vec<ProfEntry>,
+    pub lines: Vec<ProfEntry>,
 }
 
 #[cfg(test)]
@@ -434,6 +486,125 @@ mod tests {
             let bad = (0..FB_BYTES).find(|&i| got[i] != fb[i]);
             assert!(bad.is_none(), "shift {dx},{dy}: byte {:?} got {:08b} want {:08b}", bad.map(|i| (i % 50 * 8, i / 50)), got[bad.unwrap()], fb[bad.unwrap()]);
         }
+    }
+
+    #[test]
+    fn screen_load_rect_only_touches_rect() {
+        // 사각형 안만 (밀어서) 되살리고 밖은 그대로
+        let mut vm = Vm::lock();
+        let scene = "poly({50,40,130,70,60,120},1,true) circ(200,150,30,1,true) line(0,0,399,299)";
+        vm.load(&format!("function draw() cls() {scene} screen_save() cls() rect(0,0,400,300,1,true) screen_load(5, -3, 37, 21, 150, 140) end"), "t.lua")
+            .unwrap();
+        vm.frame(0).unwrap();
+        let got = vm.framebuffer().to_vec();
+        vm.load(&format!("function draw() cls() {scene} screen_save() screen_load(5, -3) end"), "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        let shifted = vm.framebuffer().to_vec();
+        for y in 0..SCREEN_H {
+            for x in 0..SCREEN_W {
+                let inside = (37..187).contains(&x) && (21..161).contains(&y);
+                let bit = |b: &[u8]| (b[y * FB_STRIDE + x / 8] >> (7 - x % 8)) & 1;
+                let want = if inside { bit(&shifted) } else { 1 };
+                assert_eq!(bit(&got), want, "{x},{y}");
+            }
+        }
+    }
+
+    #[test]
+    fn pattern_origin_moves_gray() {
+        // 무늬 원점을 (dx, dy) 로 두고 (dx, dy) 만큼 옮겨 그린 회색 = 원점 (0,0) 에서 그린 것을 민 것
+        let mut vm = Vm::lock();
+        let gray = |dx: i32, dy: i32| {
+            format!(
+                "rect({},{},90,60,gray(7),true) poly({{{},{},{},{},{},{}}},gray(11),true) fog({{{},{},30,20,0.8}}) text({},{},'가A',gray(9))",
+                20 + dx, 30 + dy, 150 + dx, 40 + dy, 230 + dx, 60 + dy, 170 + dx, 130 + dy, 300 + dx, 200 + dy, 30 + dx, 200 + dy
+            )
+        };
+        for (dx, dy) in [(3, 5), (-6, 1), (13, -7)] {
+            vm.load(&format!("function draw() cls() {} end", gray(0, 0)), "t.lua").unwrap();
+            vm.frame(0).unwrap();
+            let base = vm.framebuffer().to_vec();
+            vm.load(&format!("function draw() cls() local ox, oy = pattern_origin({dx}, {dy}) assert(ox == 0 and oy == 0) {} pattern_origin() end", gray(dx, dy)), "t.lua")
+                .unwrap();
+            vm.frame(0).unwrap();
+            for y in 0..SCREEN_H as i32 {
+                for x in 0..SCREEN_W as i32 {
+                    let (sx, sy) = (x - dx, y - dy);
+                    let want = if sx >= 0 && sy >= 0 && (sx as usize) < SCREEN_W && (sy as usize) < SCREEN_H {
+                        (base[sy as usize * FB_STRIDE + sx as usize / 8] >> (7 - sx % 8)) & 1
+                    } else {
+                        0
+                    };
+                    assert_eq!(vm.pixel(x as usize, y as usize), want, "origin {dx},{dy} at {x},{y}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sprite_capture_roundtrip() {
+        // 화면을 떠서 다른 자리에 spr = 같은 그림 (key 색은 투명)
+        let mut vm = Vm::lock();
+        vm.load(
+            "function draw() cls() rect(10,10,40,30,gray(8),true) circ(30,25,12) line(10,10,49,39)              local w, h = sprite_capture('cap', 10, 10, 40, 30, {key = 0}) assert(w == 40 and h == 30)              rect(200,100,40,30,1,true) spr('cap', 200, 100)              sprite_capture('edge', 390, 290, 20, 20) spr('edge', 100, 200) end",
+            "t.lua",
+        )
+        .unwrap();
+        vm.frame(0).unwrap();
+        for y in 0..30 {
+            for x in 0..40 {
+                // key 0 (흰색) 자리는 투명 → 밑의 검정이 보인다
+                let src = vm.pixel(10 + x, 10 + y);
+                assert_eq!(vm.pixel(200 + x, 100 + y), 1, "{x},{y} (src {src})");
+            }
+        }
+        // 화면 밖은 투명, 안쪽 흰색은 key 가 없으니 흰색으로 덮는다
+        assert_eq!(vm.pixel(100, 200), 0);
+        vm.load(
+            "function draw() cls() rect(10,10,40,30,gray(8),true) circ(30,25,12)              sprite_capture('cap', 10, 10, 40, 30) rect(200,100,40,30,1,true) spr('cap', 200, 100) end",
+            "t.lua",
+        )
+        .unwrap();
+        vm.frame(0).unwrap();
+        for y in 0..30 {
+            for x in 0..40 {
+                assert_eq!(vm.pixel(200 + x, 100 + y), vm.pixel(10 + x, 10 + y), "{x},{y}");
+            }
+        }
+        assert!(vm.load("sprite_capture('x', 0, 0, 0, 5)", "t.lua").is_err());
+    }
+
+    #[test]
+    fn profile_counts_functions_and_lines() {
+        let mut vm = Vm::lock();
+        vm.set_profile(true);
+        vm.load(
+            "local function heavy()\n  local s = 0\n  for i = 1, 1000 do s = s + i end\n  return s\nend\n\
+             local function light() return 1 end\n\
+             function draw() heavy() light() end\n",
+            "p.lua",
+        )
+        .unwrap();
+        vm.frame(0).unwrap();
+        assert!(vm.profile().funcs.is_empty(), "not collecting yet");
+        vm.profile_collect(true);
+        vm.frame(0).unwrap();
+        vm.frame(0).unwrap();
+        vm.profile_collect(false);
+        vm.frame(0).unwrap();
+        let p = vm.profile();
+        let heavy = p.funcs.iter().find(|e| e.line == 1).expect("heavy");
+        let light = p.funcs.iter().find(|e| e.line == 6).expect("light");
+        assert_eq!(heavy.name, "heavy");
+        assert!(heavy.src.contains("p.lua"));
+        assert!(heavy.count > 2 * 1900 && heavy.count < 2 * 2200, "{}", heavy.count);
+        assert!(light.count < 20);
+        let loop_line = p.lines.iter().find(|e| e.line == 3).expect("line 3");
+        assert!(loop_line.count > 2 * 1900);
+        // 프로파일 중에도 명령 수는 그대로 센다
+        assert!(vm.instr() > 1900 && vm.instr() < 2200, "{}", vm.instr());
+        vm.set_profile(false);
+        assert!(vm.profile().funcs.is_empty());
     }
 
     #[test]

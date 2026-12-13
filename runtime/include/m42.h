@@ -40,7 +40,7 @@ uint32_t m42_api_version(void);
 /* ── 그리기 (m42_fb.c) ─────────────────────────────────────
  * 1비트 프레임버퍼: 한 줄 = M42_FB_STRIDE 바이트, MSB 가 왼쪽 픽셀, 비트 1 = 검정.
  * 색 c: 0 = 흰색, 1 = 검정, 또는 M42_GRAY(n) = 회색 (n: 0 흰색 .. 16 검정, Bayer 4x4 디더 17단계).
- * 회색 무늬는 화면 좌표에 고정된다 (붙은 도형끼리 이어짐). 화면 밖 좌표는 잘라낸다. */
+ * 회색 무늬는 화면 좌표 (무늬 원점 m42_pattern_origin, 기본 0,0) 에 고정된다 (붙은 도형끼리 이어짐). 화면 밖 좌표는 잘라낸다. */
 #define M42_GRAY_BASE   0x100
 #define M42_GRAY_LEVELS 16
 #define M42_GRAY(n)     (M42_GRAY_BASE + (n))
@@ -65,6 +65,11 @@ void     m42_clip_reset(void);
 void     m42_screen_save(void);
 void     m42_screen_load(void);
 void     m42_screen_load_at(int dx, int dy); /* (dx, dy) 만큼 밀어서, 들어온 곳은 흰색 */
+/* 화면 사각형 (x, y, w, h) 만 되살린다 (그 안 (px, py) = 둔 화면 (px − dx, py − dy), 밖에서 들어온 곳은 흰색). */
+void     m42_screen_load_rect(int dx, int dy, int x, int y, int w, int h);
+/* 회색 무늬 기준점: 화면 (x, y) 의 회색 점 = 무늬 (x − ox, y − oy). 기본 (0, 0) = 화면에 붙음. 스프라이트는 늘 자기 원점. */
+void     m42_pattern_origin(int ox, int oy);
+void     m42_pattern_origin_get(int *ox, int *oy);
 /* 연기 · 먼지 · 안개: 부드러운 타원 덩어리 n 개의 밀도를 더해 8×8 Bayer 로 점을 찍는다 (c 색만, 나머지는 투명).
  * b = {cx, cy, rx, ry, a} × n. 점마다 밀도 = Σ a·(1 − r²)^1.2 (r² = 타원 안 거리², < 1),
  * v = min(vmax, 밀도 · (1 + jitter · 결 잡음)) 가 Bayer 문턱보다 크면 찍는다. 결 잡음 = 64×64 반복 타일 (평균 0, 표준편차 약 1). */
@@ -129,6 +134,8 @@ int  m42_text_width(const char *s);
 #define M42_SPR_W_MAX     400
 #define M42_SPR_H_MAX     300
 int  m42_spr_def(const char *name, int w, int h, const char *rows);
+/* 화면 사각형을 스프라이트로 (검정 '#', 흰색 'o', key 색 (0 · 1, -1 = 없음) 과 화면 밖은 투명). m42_spr_def 와 같은 값. */
+int  m42_spr_capture(const char *name, int x, int y, int w, int h, int key);
 /* flip: 1 = 좌우 뒤집기, 2 = 상하 뒤집기 (같이 쓰려면 3). scale: 1 이상 정수 배. 0 성공, -1 이름 없음. */
 int  m42_spr(const char *name, int x, int y, int flip, int scale);
 /* 이름 → 번호 (없으면 -1). 번호는 m42_spr_clear 까지 그대로다 (같은 이름으로 다시 정의해도). 자주 그리는 곳(맵)은 번호로. */
@@ -294,6 +301,20 @@ size_t      m42_vm_heap_limit(void);
 uint32_t    m42_vm_instr(void);
 /* load 이후 지난 프레임 수 (time() 의 바탕). */
 uint32_t    m42_vm_frames(void);
+
+/* 프로파일러 (M42_COUNT_INSTR 1 일 때만): 명령마다 hook 을 걸어 함수 · 줄마다 Lua 명령 수 (자기 몫) 를 센다.
+ * m42_vm_set_profile(1) 을 m42_vm_load 전에 (명령마다 hook 이라 몇 배 느리다 — 시험 명령용), 세는 동안
+ * m42_vm_profile_collect(1). 결과는 m42_vm_profile(kind, i) 로 (kind 0 함수 · 1 줄, 없으면 NULL). */
+typedef struct
+{
+  char     src[48];  /* 파일 (short_src) */
+  int      line;     /* 함수: 정의한 줄 · 줄: 그 줄 */
+  char     name[32]; /* 함수 이름 (부른 쪽에서 본 이름, 모르면 "") */
+  uint32_t count;    /* Lua 명령 수 */
+} m42_prof_t;
+void              m42_vm_set_profile(int on);
+void              m42_vm_profile_collect(int on);
+const m42_prof_t *m42_vm_profile(int kind, int i);
 
 /* 그리기 일의 양 (시뮬레이터가 기기 프레임 시간을 어림하는 데 쓴다, docs/12-device-speed.md 「기기 속도 흉내」).
  * M42_COUNT_DRAW 1 이면 m42_vm_frame 동안 센다 (기본은 M42_COUNT_INSTR 과 같게: 시뮬레이터 1, 기기 0). */

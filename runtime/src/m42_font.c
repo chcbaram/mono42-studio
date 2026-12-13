@@ -233,7 +233,7 @@ static void draw_glyph(int x, int y, const glyph_t *g, int c, int scale, int gro
     for (int r = 0; r < g->h; r++)
     {
       int py = y + g->top + r;
-      m42_fb_bits(x + g->left, py, g->bits + r * g->stride, g->w, m42_fb_pat(c, py, 0, 0));
+      m42_fb_bits(x + g->left, py, g->bits + r * g->stride, g->w, m42_fb_pat(c, py, m42_pat_ox, m42_pat_oy));
     }
     return;
   }

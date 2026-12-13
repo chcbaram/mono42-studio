@@ -8,6 +8,14 @@
 
 static uint8_t fb[M42_FB_BYTES];
 static uint8_t saved[M42_FB_BYTES]; /* screen_save · screen_load */
+int            m42_pat_ox, m42_pat_oy; /* 회색 무늬 기준점 (pattern_origin) */
+
+void m42_pattern_origin(int ox, int oy) { m42_pat_ox = ox, m42_pat_oy = oy; }
+void m42_pattern_origin_get(int *ox, int *oy)
+{
+  if (ox) *ox = m42_pat_ox;
+  if (oy) *oy = m42_pat_oy;
+}
 
 /* ── 그리기 일 세기 ── */
 #if M42_COUNT_DRAW
@@ -76,7 +84,7 @@ void m42_cls(int c)
   {
     uint8_t b = 0;
     for (int x = 0; x < 8; x++)
-      if (ink(x, y, c, 0, 0)) b |= (uint8_t)(0x80u >> x);
+      if (ink(x, y, c, m42_pat_ox, m42_pat_oy)) b |= (uint8_t)(0x80u >> x);
     memset(&fb[y * M42_FB_STRIDE], b, M42_FB_STRIDE);
   }
 }
@@ -101,6 +109,46 @@ void m42_screen_load(void) { M42_DRAW(copy, 1); memcpy(fb, saved, sizeof(fb)); }
 /* 둔 화면을 (dx, dy) 만큼 밀어서 되살린다 — 화면 (x, y) = 둔 화면 (x − dx, y − dy), 밖에서 들어온 곳은 흰색.
    카메라가 정수 점만큼 움직였을 때 배경을 다시 그리지 않고 드러난 띠만 그린다. */
 static inline uint8_t saved_byte(const uint8_t *row, int q) { return (q >= 0 && q < M42_FB_STRIDE) ? row[q] : 0; }
+/* 둔 화면의 줄 sy 를 dx 만큼 밀어 d 에 (밖은 0) */
+static void shifted_row(uint8_t *d, int sy, int dx)
+{
+  if (sy < 0 || sy >= M42_SCREEN_H)
+  {
+    memset(d, 0, M42_FB_STRIDE);
+    return;
+  }
+  const uint8_t *src = &saved[sy * M42_FB_STRIDE];
+  int            s = -dx, q0 = s >> 3, r = s & 7;
+  for (int i = 0; i < M42_FB_STRIDE; i++)
+  {
+    int q = i + q0;
+    d[i] = r ? (uint8_t)((saved_byte(src, q) << r) | (saved_byte(src, q + 1) >> (8 - r))) : saved_byte(src, q);
+  }
+}
+void m42_screen_load_rect(int dx, int dy, int x, int y, int w, int h)
+{
+  int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
+  int x1 = x + w - 1, y1 = y + h - 1;
+  if (x1 > M42_SCREEN_W - 1) x1 = M42_SCREEN_W - 1;
+  if (y1 > M42_SCREEN_H - 1) y1 = M42_SCREEN_H - 1;
+  if (x0 > x1 || y0 > y1) return;
+  M42_DRAW(span, y1 - y0 + 1);
+  M42_DRAW(span_bytes, (uint32_t)(y1 - y0 + 1) * (uint32_t)((x1 >> 3) - (x0 >> 3) + 1));
+  uint8_t row[M42_FB_STRIDE];
+  int     b0 = x0 >> 3, b1 = x1 >> 3;
+  for (int py = y0; py <= y1; py++)
+  {
+    shifted_row(row, py - dy, dx);
+    uint8_t *d = &fb[py * M42_FB_STRIDE];
+    for (int b = b0; b <= b1; b++)
+    {
+      uint8_t m = 0xFF;
+      if (b == b0) m &= (uint8_t)(0xFFu >> (x0 & 7));
+      if (b == b1) m &= (uint8_t)(0xFF00u >> ((x1 & 7) + 1));
+      d[b] = (uint8_t)((d[b] & ~m) | (row[b] & m));
+    }
+  }
+}
 void m42_screen_load_at(int dx, int dy)
 {
   if (dx == 0 && dy == 0)
@@ -152,7 +200,7 @@ void m42_pset_at(int x, int y, int c, int ax, int ay)
 
 void m42_pset(int x, int y, int c)
 {
-  m42_pset_at(x, y, c, 0, 0);
+  m42_pset_at(x, y, c, m42_pat_ox, m42_pat_oy);
 }
 
 int m42_pget(int x, int y)
@@ -237,7 +285,7 @@ void m42_fb_bits(int x, int y, const uint8_t *bits, int w, uint8_t pat)
 static void hline(int x0, int x1, int y, int c)
 {
   if (y < cly0 || y > cly1) return;
-  m42_fb_span(x0, x1, y, m42_fb_pat(c, y, 0, 0));
+  m42_fb_span(x0, x1, y, m42_fb_pat(c, y, m42_pat_ox, m42_pat_oy));
 }
 
 void m42_line(int x0, int y0, int x1, int y1, int c)
@@ -354,7 +402,7 @@ void m42_poly(const double *xy, int n, int c, int fill)
       double fa = ceil(xl - 0.5), fb = floor(xr - 0.5);
       if (fa < 0) fa = 0;
       if (fb > M42_SCREEN_W - 1) fb = M42_SCREEN_W - 1;
-      if (fa <= fb) m42_fb_span((int)fa, (int)fb, y, m42_fb_pat(c, y, 0, 0));
+      if (fa <= fb) m42_fb_span((int)fa, (int)fb, y, m42_fb_pat(c, y, m42_pat_ox, m42_pat_oy));
     }
   }
 }
@@ -458,16 +506,16 @@ void m42_fog(const float *b, int n, int c, float jitter, float vmax)
     }
     if (lo > hi) continue;
     M42_DRAW(fog_px, hi - lo + 1);
-    const uint8_t *bz = bayer8[y & 7];
-    const int8_t  *nz = &fog_noise[(y & 63) * 64];
+    const uint8_t *bz = bayer8[(y - m42_pat_oy) & 7];
+    const int8_t  *nz = &fog_noise[((y - m42_pat_oy) & 63) * 64];
     uint8_t       *line = &fb[y * M42_FB_STRIDE];
     for (int x = lo; x <= hi; x++)
     {
       float d = row[x];
       if (d <= 0) continue;
-      float v = d * (1.0f + jit * (float)nz[x & 63]);
+      float v = d * (1.0f + jit * (float)nz[(x - m42_pat_ox) & 63]);
       if (v > vmax) v = vmax;
-      if (v * 64.0f > (float)bz[x & 7] + 0.5f)
+      if (v * 64.0f > (float)bz[(x - m42_pat_ox) & 7] + 0.5f)
       {
         uint8_t m = (uint8_t)(0x80u >> (x & 7));
         if (c) line[x >> 3] |= m;

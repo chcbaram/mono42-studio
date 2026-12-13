@@ -10,7 +10,7 @@ use crate::shell::{self, Buttons};
 use crate::sim::Sim;
 
 pub const NEW_USAGE: &str = "usage: new DIR [--template NAME] [--title TITLE]";
-pub const RUN_USAGE: &str = "usage: run DIR [--frames N] [--press SPEC] [--png FILE] [--scale N] [--wav FILE] [--trace MS]";
+pub const RUN_USAGE: &str = "usage: run DIR [--frames N] [--press SPEC] [--png FILE] [--scale N] [--wav FILE] [--trace MS] [--profile FROM-TO|all]";
 
 /// 옵션 이름 → 값. `--flag VALUE` 꼴만.
 fn opts(args: &[String], usage: &str, allowed: &[&str]) -> Result<(String, Vec<(String, String)>), String> {
@@ -173,6 +173,8 @@ pub struct RunReport {
     pub dev: Option<(crate::devspeed::Cost, f32)>,
     /// 프레임마다 (프레임 번호, Lua 명령, 어림, 그리기 일) — `run --trace`.
     pub trace: Vec<(u32, u32, crate::devspeed::Cost, mono42_runtime_sys::DrawStat)>,
+    /// `--profile`: 센 프레임 수와 함수 · 줄마다 Lua 명령 수.
+    pub profile: Option<(u32, mono42_runtime_sys::Profile)>,
 }
 
 impl RunReport {
@@ -212,6 +214,33 @@ impl RunReport {
             max,
             crate::devspeed::fps(max, 30)
         ))
+    }
+
+    /// `--profile` 결과: 무거운 함수 · 줄 (프레임당 명령 수, 전체 중 %).
+    pub fn profile_lines(&self, top_funcs: usize, top_lines: usize) -> Vec<String> {
+        let Some((n, p)) = &self.profile else { return Vec::new() };
+        let n = (*n).max(1) as f64;
+        let total: u64 = p.funcs.iter().map(|e| e.count).sum();
+        let mut v = vec![format!(
+            "-- profile: {} frames, Lua ops/frame {:.0} (함수 자기 몫 · 줄 단위, C 그리기 시간은 빠짐)",
+            n,
+            total as f64 / n
+        )];
+        let pct = |c: u64| c as f64 * 100.0 / total.max(1) as f64;
+        let mut f = p.funcs.clone();
+        f.sort_by(|a, b| b.count.cmp(&a.count));
+        v.push("--   ops/frame      %  function".into());
+        for e in f.iter().take(top_funcs) {
+            let name = if e.line == 0 { "(main chunk)".to_string() } else if e.name.is_empty() { "?".to_string() } else { e.name.clone() };
+            v.push(format!("--   {:>9.0} {:>6.1}  {name}  {}:{}", e.count as f64 / n, pct(e.count), e.src, e.line));
+        }
+        let mut l = p.lines.clone();
+        l.sort_by(|a, b| b.count.cmp(&a.count));
+        v.push("--   ops/frame      %  line".into());
+        for e in l.iter().take(top_lines) {
+            v.push(format!("--   {:>9.0} {:>6.1}  {}:{}", e.count as f64 / n, pct(e.count), e.src, e.line));
+        }
+        v
     }
 
     pub fn sound_line(&self) -> Option<String> {
@@ -293,9 +322,13 @@ pub fn run_project(
     press: &Press,
     shots: &[u32],
     shot_last: bool,
+    profile: Option<(u32, u32)>,
 ) -> RunReport {
     let mut sim = Sim::new();
+    // 프로파일러는 불러오기 전에 켠다 (명령마다 hook). 그 구간 프레임만 센다.
+    sim.vm_mut().set_profile(profile.is_some());
     load_project(&mut sim, p, None, false);
+    let mut prof_frames = 0;
     let mut shot_v = Vec::new();
     let mut ran = 0;
     let mut ops_max = sim.vm().instr();
@@ -304,7 +337,12 @@ pub fn run_project(
     let (mut dev_sum, mut dev_max, mut dev_n) = (crate::devspeed::Cost::default(), 0.0f32, 0u32);
     let mut trace = Vec::new();
     while ran < frames && sim.error.is_none() {
+        let collect = profile.is_some_and(|(a, b)| (a..=b).contains(&ran));
+        if profile.is_some() {
+            sim.vm_mut().profile_collect(collect);
+        }
         press.step(&mut sim, ran);
+        prof_frames += u32::from(collect);
         if let Some(c) = sim.dev_last() {
             trace.push((ran, sim.vm().instr(), c, sim.vm().draw_stat()));
             dev_sum.lua += c.lua;
@@ -324,6 +362,11 @@ pub fn run_project(
     if (shot_last || sim.error.is_some()) && !shot_v.iter().any(|(f, _)| *f == last) {
         shot_v.push((last, sim.vm().framebuffer().to_vec()));
     }
+    let prof = profile.map(|_| {
+        let r = (prof_frames, sim.vm().profile());
+        sim.vm_mut().set_profile(false);
+        r
+    });
     let vm = sim.vm();
     RunReport {
         log: sim.log.iter().map(|l| l.text.clone()).collect(),
@@ -341,18 +384,39 @@ pub fn run_project(
             (crate::devspeed::Cost { lua: dev_sum.lua / n, draw: dev_sum.draw / n }, dev_max)
         }),
         trace,
+        profile: prof,
+    }
+}
+
+/// `--profile` 범위: `all` · `N` · `A-B` (프레임, 끝 포함).
+pub fn parse_profile(s: &str, frames: u32) -> Result<(u32, u32), String> {
+    let bad = || format!("bad --profile '{s}' (all, N or FROM-TO)");
+    if s == "all" {
+        return Ok((0, frames.saturating_sub(1)));
+    }
+    let n = |t: &str| t.trim().parse::<u32>().map_err(|_| bad());
+    match s.split_once('-') {
+        Some((a, b)) => {
+            let (a, b) = (n(a)?, n(b)?);
+            if a > b {
+                return Err(bad());
+            }
+            Ok((a, b))
+        }
+        None => n(s).map(|a| (a, a)),
     }
 }
 
 pub fn run_cmd(args: &[String]) -> Result<(String, bool), String> {
-    let (dir, o) = opts(args, RUN_USAGE, &["--frames", "--press", "--png", "--scale", "--wav", "--trace"])?;
+    let (dir, o) = opts(args, RUN_USAGE, &["--frames", "--press", "--png", "--scale", "--wav", "--trace", "--profile"])?;
     let trace: Option<f32> = get(&o, "--trace").map(|s| s.parse().map_err(|_| "bad --trace (ms)")).transpose()?;
     let frames: u32 = get(&o, "--frames").map_or(Ok(120), |s| s.parse()).map_err(|_| "bad --frames")?;
     let scale: usize = get(&o, "--scale").map_or(Ok(2), |s| s.parse()).map_err(|_| "bad --scale")?;
     let press = parse_press(get(&o, "--press").unwrap_or(""))?;
     let p = Project::open(Path::new(&dir))?;
     let png = get(&o, "--png");
-    let r = run_project(&p, frames, &press, &[], png.is_some());
+    let profile = get(&o, "--profile").map(|s| parse_profile(s, frames)).transpose()?;
+    let r = run_project(&p, frames, &press, &[], png.is_some(), profile);
 
     let mut out = String::new();
     for l in &r.log {
@@ -370,6 +434,10 @@ pub fn run_cmd(args: &[String]) -> Result<(String, bool), String> {
     }
     out.push_str(&r.stats_line());
     out.push('\n');
+    for l in r.profile_lines(25, 15) {
+        out.push_str(&l);
+        out.push('\n');
+    }
     for n in r.budget_notes() {
         out.push_str(&format!("-- {n}\n"));
     }

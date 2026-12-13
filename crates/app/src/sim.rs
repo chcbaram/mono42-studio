@@ -295,6 +295,9 @@ impl Sim {
     pub fn vm(&self) -> &Vm {
         &self.vm
     }
+    pub fn vm_mut(&mut self) -> &mut Vm {
+        &mut self.vm
+    }
     pub fn clear_log(&mut self) {
         self.log.clear();
     }

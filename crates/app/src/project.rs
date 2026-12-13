@@ -643,7 +643,7 @@ mod tests {
             assert!(p.list().contains(&CLAUDE_MD.to_string()));
             // 제목에서 A 로 시작해 조금 돌려도 오류가 없다
             let press = crate::cli::parse_press("5:a,20:a,30-60:down,70:@200x150,75-89:^0.5x0.5").unwrap();
-            let r = crate::cli::run_project(&p, 90, &press, &[], false);
+            let r = crate::cli::run_project(&p, 90, &press, &[], false, None);
             assert!(r.error.is_none(), "{}: {:?}", t.info.name, r.error);
         }
         let d = tmp("copy");

@@ -57,7 +57,8 @@ impl Handler for Tools {
                         "frames": { "type": "integer", "description": "돌릴 프레임 수 (30 fps, 기본 120, 최대 3600)" },
                         "press": { "type": "string", "description": "버튼 입력. '프레임:버튼' 또는 '시작-끝:버튼'(끝 포함), 쉼표로 여럿, '+' 로 동시에. 프레임은 0부터. 예: '0-40:right,60:a,90-100:left+b'. 버튼: up down left right a b start select. 터치는 '@XxY' (화면 픽셀): '30-32:@120x80'. 기울기는 '^XxY' (g, -1 ~ 1, x + 오른쪽 · y + 아래가 내려감): '40-90:^0.5x0'. 진동이 났으면 '-- vibrate: N frames'" },
                         "shots": { "type": "array", "items": { "type": "integer" }, "description": "화면을 찍을 프레임 번호들 (최대 4). 생략하면 마지막 프레임만" },
-                        "scale": { "type": "integer", "description": "그림 배율 1~3 (기본 2)" }
+                        "scale": { "type": "integer", "description": "그림 배율 1~3 (기본 2)" },
+                        "profile": { "type": "string", "description": "느린 곳 찾기: 이 프레임 구간 ('all', 'N', '시작-끝') 의 Lua 명령 수를 함수 · 줄마다 세어 무거운 순으로 (명령마다 세서 몇 배 느리다). 예: '90-130'" }
                     }
                 }),
             },
@@ -259,8 +260,14 @@ fn sim_run(args: &Value) -> Result<ToolResult, String> {
         Some(a) => a.iter().filter_map(Value::as_u64).map(|n| n as u32).take(MAX_SHOTS).collect(),
         None => Vec::new(),
     };
-    let r = run_project(&p, frames, &press, &shots);
-    let mut out = ToolResult::text(report_text(&r));
+    let profile = args.get("profile").and_then(Value::as_str).map(|s| cli::parse_profile(s, frames)).transpose()?;
+    let r = cli::run_project(&p, frames, &press, &shots, shots.is_empty(), profile);
+    let mut text = report_text(&r);
+    for l in r.profile_lines(20, 12) {
+        text.push_str(&l);
+        text.push('\n');
+    }
+    let mut out = ToolResult::text(text);
     for (f, fb) in &r.shots {
         out.content.push(Content::Text(format!("screen @ frame {f}")));
         out.content.push(Content::Png(cli::encode_png(fb, scale)));
@@ -270,7 +277,7 @@ fn sim_run(args: &Value) -> Result<ToolResult, String> {
 }
 
 fn run_project(p: &Project, frames: u32, press: &cli::Press, shots: &[u32]) -> RunReport {
-    cli::run_project(p, frames, press, shots, shots.is_empty())
+    cli::run_project(p, frames, press, shots, shots.is_empty(), None)
 }
 
 /// 결정적 난수 (xorshift32).
@@ -385,6 +392,7 @@ fn sim_explore(args: &Value) -> Result<ToolResult, String> {
         vibe_frames: 0,
         dev: None,
         trace: Vec::new(),
+        profile: None,
     };
     for n in fake.budget_notes() {
         s.push_str(&format!("-- {n}\n"));
