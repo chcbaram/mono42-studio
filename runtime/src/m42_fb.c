@@ -477,6 +477,9 @@ void m42_poly_fx(const int32_t *xy, int n, int c)
     g->ylo = ylo;
     g->yhi = yhi;
   }
+  /* 회색 무늬는 4 줄마다 되풀이 → 줄마다 만들지 않고 네 줄 몫을 먼저 (줄 y 는 pats[y & 3]) */
+  uint8_t pats[4];
+  for (int i = 0; i < 4; i++) pats[(y0 + i) & 3] = m42_fb_pat(c, y0 + i, m42_pat_ox, m42_pat_oy);
   for (int y = y0; y <= y1; y++)
   {
     int     found = 0;
@@ -496,10 +499,20 @@ void m42_poly_fx(const int32_t *xy, int n, int c)
     /* fa = ceil((xl − 128) / 256), fb = floor((xr − 128) / 256) — xl = lq + lr/ld */
     int32_t t  = lq - 128;
     int     fa = lr == 0 ? -FLOOR256(-t) : FLOOR256(t) + 1;
-    int     fb = FLOOR256(rq - 128);
-    if (fa < 0) fa = 0;
-    if (fb > M42_SCREEN_W - 1) fb = M42_SCREEN_W - 1;
-    if (fa <= fb) m42_fb_span(fa, fb, y, m42_fb_pat(c, y, m42_pat_ox, m42_pat_oy));
+    int     xb = FLOOR256(rq - 128);
+    /* 가로줄 (m42_fb_span 과 같은 결과 — 줄 y 는 이미 그리기 사각형 안) */
+    if (fa < clx0) fa = clx0;
+    if (xb > clx1) xb = clx1;
+    if (fa > xb) continue;
+    uint8_t *row = &fb[y * M42_FB_STRIDE];
+    int      b0 = fa >> 3, b1 = xb >> 3;
+    uint8_t  pat = pats[y & 3];
+    M42_DRAW(span_bytes, b1 - b0 + 1); /* 줄 몫은 poly_rows 에 (가로줄 span 으로 세지 않는다) */
+    uint8_t m0 = (uint8_t)(0xFFu >> (fa & 7)), m1 = (uint8_t)(0xFF00u >> ((xb & 7) + 1));
+    if (b0 == b1) { put8(&row[b0], m0 & m1, pat); continue; }
+    put8(&row[b0], m0, pat);
+    for (int b = b0 + 1; b < b1; b++) row[b] = pat; /* 컴파일러가 memset 으로 */
+    put8(&row[b1], m1, pat);
   }
 }
 

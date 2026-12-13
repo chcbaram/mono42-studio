@@ -123,10 +123,19 @@ local function cuboid(x, y, z, dx, dy, dz, o)
   end
   local hasTop = o.top and not hide.T
   if n == 0 and not hasTop then return end
-  for c = 1, 8 do
-    local i, j, k = (c - 1) & 1, ((c - 1) >> 1) & 1, (c - 1) >> 2
-    local px, py = projf(i == 1 and x + dx or x, j == 1 and y + dy or y, k == 1 and z + dz or z)
-    CBX[c], CBY[c] = floor(px + 0.5), floor(py + 0.5)
+  -- 투영은 x · y · z 에 대해 1 차 → 한 꼭짓점과 세 변 벡터로 나머지 일곱을 더해 얻는다 (projf 여덟 번 대신)
+  local bx, by = projf(x, y, z)
+  local ux, uy = (CS - SN) * S * dx, (CS + SN) * S / 2 * dx -- x 쪽 변
+  local vx, vy = -(SN + CS) * S * dy, (CS - SN) * S / 2 * dy -- y 쪽 변
+  local wy = -S * dz                                        -- z 쪽 변
+  local c = 0
+  for k = 0, 1 do
+    local zy = by + (k == 1 and wy or 0)
+    for j = 0, 1 do
+      local jx, jy = bx + (j == 1 and vx or 0), zy + (j == 1 and vy or 0)
+      c = c + 1; CBX[c], CBY[c] = floor(jx + 0.5), floor(jy + 0.5)
+      c = c + 1; CBX[c], CBY[c] = floor(jx + ux + 0.5), floor(jy + uy + 0.5)
+    end
   end
   for m = 1, n do poly(cbPts(CQ[m], CB_FACE[CVF[m]]), PAT[CVK[m]], true) end
   local T = cbPts(CT, CB_TOP)
@@ -179,7 +188,6 @@ end
 
 -- ── 그림 (주인공 8 장 · 배터리): art.lua 의 잉크 · 마스크 → 1 px 흰 테두리 붙은 스프라이트 ─
 local HS = {}
-local HSAMP = nil -- 가림 검사 표본
 local HMASK = nil -- 주인공 마스크 점: k * 2 + 가장자리 (k = y * HMW + x)
 local HMW = 34
 do
@@ -253,9 +261,21 @@ do
     local rows = {}
     for y = 0, hh - 1 do rows[#rows + 1] = table.concat(g[y], "", 0, HMW - 1) end
     sprite("xray", rows)
-    -- 가림 검사 표본: 마스크 점 9 개에 하나 (dx, dy, 잉크 위치)
-    HSAMP = {}
-    for i = 1, #HMASK, 9 do local k = HMASK[i] >> 1; HSAMP[#HSAMP + 1] = { k % HMW, k // HMW, k + 1 } end
+    -- 가림 검사 표본: 마스크 점 9 개에 하나. 장마다 { dx, dy, 그 점 색, … } (mx · my = 가장 큰 dx · dy) 로 미리 — 잉크 글은 버린다
+    local byte = string.byte
+    for _, sp in pairs(HS) do
+      if sp.w == HMW then
+        local t = { mx = 0, my = 0 }
+        for i = 1, #HMASK, 9 do
+          local k = HMASK[i] >> 1
+          local dx, dy = k % HMW, k // HMW
+          t[#t + 1] = dx; t[#t + 1] = dy; t[#t + 1] = byte(sp.ink, k + 1) - 48
+          t.mx, t.my = max(t.mx, dx), max(t.my, dy)
+        end
+        sp.samp = t
+      end
+      sp.ink = nil
+    end
   end
   HMASK = nil
   -- 출구 빛기둥: 폭 19 · 높이 61, 대각선 점 (lx + ly + 위상) % 7 == 0 을 아래 · 가운데일수록 많이. 위상 7 장
@@ -792,15 +812,20 @@ local heroAfter = false -- 주인공을 그린 뒤 무엇이든 더 그렸나 (�
 local function heroXray() -- 블록에 가려지면 체크 무늬 윤곽으로 위치를 보여 준다
   if not heroSnap then return end
   if not heroAfter then heroSnap = nil; return end
-  local ink, x0, y0 = heroSnap.sp.ink, heroSnap.x0, heroSnap.y0
-  local byte = string.byte
-  -- 바뀐 점 비율은 마스크 점 아홉 개에 하나만 보고 어림한다 (Lua 명령 절약)
+  local sp, x0, y0 = heroSnap.sp, heroSnap.x0, heroSnap.y0
+  -- 바뀐 점 비율은 마스크 점 아홉 개에 하나만 보고 어림한다 (Lua 명령 절약). 표본 (dx, dy, 그 점 색) 은 불러올 때 장마다 (sp.samp)
+  local t = sp.samp
   local hid, tot = 0, 0
-  for _, q in ipairs(HSAMP) do
-    local X, Y = x0 + q[1], y0 + q[2]
-    if X >= 0 and Y >= 0 and X < W and Y < H then
-      tot = tot + 1
-      if pget(X, Y) ~= byte(ink, q[3]) - 48 then hid = hid + 1 end
+  if x0 >= 0 and y0 >= 0 and x0 + t.mx < W and y0 + t.my < H then -- 표본이 다 화면 안
+    tot = #t // 3
+    for i = 1, #t, 3 do if pget(x0 + t[i], y0 + t[i + 1]) ~= t[i + 2] then hid = hid + 1 end end
+  else
+    for i = 1, #t, 3 do
+      local X, Y = x0 + t[i], y0 + t[i + 1]
+      if X >= 0 and Y >= 0 and X < W and Y < H then
+        tot = tot + 1
+        if pget(X, Y) ~= t[i + 2] then hid = hid + 1 end
+      end
     end
   end
   if tot > 0 and hid / tot > 0.25 then spr("xray", x0, y0) end
@@ -849,15 +874,17 @@ end
 
 local function iris(r) -- 화면 가운데 원 밖을 검게
   local cx, cy = 200, 150
-  for y = 0, H - 1 do
+  -- 원 위 · 아래 줄 전체가 검은 띠는 사각형 하나씩 (줄마다 line 대신)
+  local ya = max(0, cy - floor(r))      -- dy² ≤ r² 인 첫 줄
+  local yb = min(H - 1, cy + floor(r))  -- 마지막 줄
+  if ya > 0 then rect(0, 0, W, ya, 1, true) end
+  if yb < H - 1 then rect(0, yb + 1, W, H - 1 - yb, 1, true) end
+  for y = ya, yb do
     local dy = y - cy
-    if dy * dy > r * r then line(0, y, W - 1, y, 1)
-    else
-      local hw = sqrt(r * r - dy * dy)
-      local xa, xb = ceil(cx - hw), floor(cx + hw)
-      if xa > 0 then line(0, y, xa - 1, y, 1) end
-      if xb < W - 1 then line(xb + 1, y, W - 1, y, 1) end
-    end
+    local hw = sqrt(r * r - dy * dy)
+    local xa, xb = ceil(cx - hw), floor(cx + hw)
+    if xa > 0 then line(0, y, xa - 1, y, 1) end
+    if xb < W - 1 then line(xb + 1, y, W - 1, y, 1) end
   end
 end
 
@@ -1099,15 +1126,15 @@ local IVIEW = { cs = 1, sn = 0, cx = 0, cy = 0, ox = 0, oy = 0, s = S, skip = {}
 local IOBJ = {}
 -- 바깥 벽 (변마다 모양 번호가 달라 가까운 변을 skip 한다 — 방을 돌린 뒤에도 다시 놓는다): z = 1 줄에 한 칸 걸러 창
 local function isoWalls(w)
-  for side, id in pairs(IWALL) do
+  -- 칸 줄마다 높이 z 의 모양: 아래 · (z = 1 한 칸 걸러) 창 · 맨 위 — 변마다 id + 0 · +2 · +1
+  local set = w.set
+  for z = 0, WH - 1 do
+    local top = z == WH - 1
     for i = -1, N do
-      local wx = side == "W" and -1 or side == "E" and N or i
-      local wy = side == "N" and -1 or side == "S" and N or i
-      if not ((side == "W" or side == "E") and (i < 0 or i >= N)) then
-        for z = 0, WH - 1 do
-          w:set(wx, wy, z, (z == 1 and (i + 100) % 2 == 0) and id + 2 or z == WH - 1 and id + 1 or id)
-        end
-      end
+      local win = z == 1 and (i + 100) % 2 == 0
+      local o = win and 2 or top and 1 or 0
+      set(w, i, -1, z, IWALL.N + o); set(w, i, N, z, IWALL.S + o)
+      if i >= 0 and i < N then set(w, -1, i, z, IWALL.W + o); set(w, N, i, z, IWALL.E + o) end
     end
   end
 end
@@ -1240,6 +1267,9 @@ local function staticBackground()
 end
 
 render = function()
+  -- 스테이지 첫 프레임은 조리개 반지름 0 (화면이 다 검고 가운데는 제목 상자) → 격자만 채우고 방은 다음 프레임부터 그린다
+  -- (불러오기 · 격자 채우기 · 첫 그리기가 한 프레임에 몰리지 않게)
+  if phase == "intro" and phaseT == 0 then isoPrep(staticKey()); cls(1); pattern_origin(); hud(); return end
   visBegin()
   -- 세상의 회색 무늬 (poly · fog · 그림자) 를 화면이 아니라 세상에 붙인다: 화면을 밀어 되살려도 (screen_load(dx, dy)) 이어진다
   pattern_origin(OX, OY)
@@ -1257,12 +1287,15 @@ render = function()
   else
     local dyn, n, seen = {}, 0, {}
     for m = #PARK, 1, -1 do PARK[m] = nil end
+    -- 이번 프레임에 배경을 통째로 다시 그리면 (staticBackground 와 같은 조건) 가만히 있을 만한 것 (열쇠가 있는 것) 은 바로 주차 —
+    -- 다음 프레임에 하나씩 배경으로 옮기며 사각형마다 다시 그리지 않게
+    local full = staticKey() ~= bgKey or not saveOX or abs(OX - saveOX) >= W // 2 or abs(OY - saveOY) >= H // 2
     buildDynamic(function(b, k, f, sig, kz)
       n = n + 1
       local it = { k = k, i = 100000 + n, f = f, b = b, sig = sig, kz = kz or ZDYN }
-      -- 주차는 앞 프레임에도 같은 열쇠 (모습) 였던 것만 — 움직이는 리프트 · 문은 열쇠가 매번 바뀌어 그냥 움직이는 것으로
+      -- 주차는 앞 프레임에도 같은 열쇠 (모습) 였던 것만 (배경을 통째로 그리는 프레임은 모두) — 움직이는 리프트 · 문은 열쇠가 매번 바뀌어 그냥 움직이는 것으로
       if sig then seen[sig] = true end
-      if sig and sigPrev[sig] then PARK[#PARK + 1] = it else dyn[#dyn + 1] = it end
+      if sig and (full or sigPrev[sig]) then PARK[#PARK + 1] = it else dyn[#dyn + 1] = it end
     end)
     sigPrev = seen
     if #PARK > 1 then table.sort(PARK, byK) end

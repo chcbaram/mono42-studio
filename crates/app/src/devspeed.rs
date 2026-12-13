@@ -23,17 +23,18 @@ mod us {
     pub const CLS_GRAY: f32 = 275.0;
     /// * screen_save · screen_load (15 KB memcpy).
     pub const COPY: f32 = 50.0;
-    /// poly 채우기 (정수 길, 2026-12-13 실측): 한 번 (변 준비) 3 + 줄마다 0.54 + 줄 × 변 0.115 (+ 가로줄 SPAN).
-    /// 회색 4 각 36 줄 72 µs · 150 줄 290 µs · 8 각 150 줄 359 µs. 좌표가 소수면 double 바꾸기로 한 번에 약 9 µs 더 (세지 않음).
-    pub const POLY: f32 = 3.0;
-    pub const POLY_ROW: f32 = 0.54;
-    pub const POLY_EDGE: f32 = 0.115;
+    /// poly 채우기 (정수 길, 2026-12-13 다시 잼 — 무늬 4 줄 미리 · 가로줄을 안에서): 한 번 (변 준비) 6 + 줄마다 0.7
+    /// (가로줄 포함, span 으로 세지 않음) + 줄 × 변 0.095. 회색 정수 4 각 36 줄 46 µs · 150 줄 181 µs · 8 각 150 줄 238 µs.
+    /// 좌표가 소수면 double 바꾸기로 한 번에 약 9 µs 더 (세지 않음).
+    pub const POLY: f32 = 6.0;
+    pub const POLY_ROW: f32 = 0.7;
+    pub const POLY_EDGE: f32 = 0.095;
     /// * fog: 줄 × 덩어리 (sqrtf) · 점마다 (float 몇 번).
     pub const FOG_ROW: f32 = 0.6;
     pub const FOG_PX: f32 = 0.15;
     /// iso:draw 칸 하나: 모으기 · 정렬 · 꼭짓점 · 면 고르기 (채우기 · 선은 따로 셈). 측정 장면 (pico-bench `iso`, 칸 149 개)
-    /// 실측 28.9 ms 에서 poly · 선 · 가로줄 몫을 뺀 나머지 (2026-12-13).
-    pub const ISO_CELL: f32 = 11.0;
+    /// 실측 22.3 ms 에서 poly · 선 몫을 뺀 나머지 (2026-12-13, poly 계수와 같이 맞춤).
+    pub const ISO_CELL: f32 = 8.0;
     /// 프레임마다 고정: 소리 섞기 (조용할 때 610 µs) · GC · Lua 명령 수의 1000 단위 버림 등 세지 않는 몫.
     /// 예제 4 개 (blocks · bricks · bugtap · tiltball) 실측 평균에 맞춰 잡았다 (docs/12 「기기 속도 흉내」).
     pub const FRAME: f32 = 1500.0;
@@ -129,11 +130,11 @@ mod tests {
         assert!(near(draw_us(&DrawStat { glyph: 28, bits: 28 * 11, ..Default::default() }), 300.0));
         // 스프라이트 16×16: 줄 16 · 비트 줄 약 24
         assert!(near(draw_us(&DrawStat { spr_rows: 16, bits: 24, ..Default::default() }), 139.0));
-        // poly 회색 4 각 36 줄 (가로 3 바이트) · 150 줄 · 8 각 150 줄
-        let poly = |rows: u32, n: u32| DrawStat { polys: 1, poly_rows: rows, poly_edges: rows * n, span: rows, span_bytes: rows * 3, ..Default::default() };
-        assert!(near(draw_us(&poly(36, 4)), 72.1));
-        assert!(near(draw_us(&poly(150, 4)), 289.5));
-        assert!(near(draw_us(&poly(150, 8)), 358.5));
+        // poly 회색 4 각 36 줄 (정수 좌표, 가로 3 바이트) · 150 줄 · 8 각 150 줄
+        let poly = |rows: u32, n: u32| DrawStat { polys: 1, poly_rows: rows, poly_edges: rows * n, span_bytes: rows * 3, ..Default::default() };
+        assert!(near(draw_us(&poly(36, 4)), 45.8));
+        assert!(near(draw_us(&poly(150, 4)), 181.0));
+        assert!(near(draw_us(&poly(150, 8)), 237.8));
     }
 
     #[test]
