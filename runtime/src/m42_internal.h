@@ -18,6 +18,16 @@ void    m42_fb_bits(int x, int y, const uint8_t *bits, int w, uint8_t pat);
 /* 바이트 비트 순서 뒤집기 표 */
 extern const uint8_t m42_rev8[256];
 
+/* 그리기 일 세기 (m42_draw_stat). 이번 프레임 것 · 프레임 경계에서 넘기기. */
+#if M42_COUNT_DRAW
+extern m42_draw_stat_t m42_draw_cur;
+#define M42_DRAW(field, n) (m42_draw_cur.field += (uint32_t)(n))
+#else
+#define M42_DRAW(field, n) ((void)0)
+#endif
+void m42_draw_frame_begin(void);
+void m42_draw_frame_end(void);
+
 /* ── 게임 저장 (m42_save.c) ── */
 /* 새 VM 에 `save` 표를 만들고 저장 파일(M42_SAVE_FILE)을 읽는다. 파일이 깨졌으면 기록에 알리고 빈 저장으로. */
 void m42_save_open(lua_State *l, m42_read_fn reader, void *ctx);

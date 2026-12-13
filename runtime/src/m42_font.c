@@ -221,6 +221,7 @@ static void get_glyph(uint32_t cp, glyph_t *g)
 /* 글자 하나를 그린다. grow > 0 이면 픽셀마다 둘레 grow 만큼 넓혀 칠한다 (테두리 그리기). */
 static void draw_glyph(int x, int y, const glyph_t *g, int c, int scale, int grow)
 {
+  M42_DRAW(glyph, 1);
   if (!g->bits)
   {
     m42_rect(x + g->left * scale - grow, y + g->top * scale - grow, g->w * scale + grow * 2, g->h * scale + grow * 2, c, 0);

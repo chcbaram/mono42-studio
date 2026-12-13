@@ -16,6 +16,25 @@ pub const HEAP_LIMIT_DEFAULT: usize = 1024 * 1024;
 /// 소리 표본율 (`M42_SND_RATE`, 모노 16비트).
 pub const SND_RATE: u32 = 16000;
 
+/// 한 프레임의 그리기 일 (`m42_draw_stat_t`, runtime/include/m42.h). 시뮬레이터가 기기 프레임 시간을 어림한다.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DrawStat {
+    pub pset: u32,
+    pub span: u32,
+    pub span_bytes: u32,
+    pub bits: u32,
+    pub glyph: u32,
+    pub spr_rows: u32,
+    pub cls: u32,
+    pub cls_gray: u32,
+    pub copy: u32,
+    pub poly_rows: u32,
+    pub poly_edges: u32,
+    pub fog_rows: u32,
+    pub fog_px: u32,
+}
+
 pub mod ffi {
     use std::ffi::{c_char, c_int, c_void};
 
@@ -50,6 +69,7 @@ pub mod ffi {
         pub fn m42_vm_heap_peak() -> usize;
         pub fn m42_vm_heap_limit() -> usize;
         pub fn m42_vm_instr() -> u32;
+        pub fn m42_draw_stat() -> *const super::DrawStat;
         pub fn m42_vm_frames() -> u32;
         pub fn m42_vm_set_fps(fps: c_int);
         pub fn m42_vm_set_reader(f: Option<ReadFn>, ctx: *mut c_void);
@@ -323,6 +343,10 @@ impl Vm {
     /// 마지막 프레임의 Lua 명령 수 (1000 단위).
     pub fn instr(&self) -> u32 {
         unsafe { ffi::m42_vm_instr() }
+    }
+    /// 마지막 프레임의 그리기 일 (기기 프레임 시간 어림용).
+    pub fn draw_stat(&self) -> DrawStat {
+        unsafe { *ffi::m42_draw_stat() }
     }
     /// 불러온 뒤 지난 프레임 수.
     pub fn frames(&self) -> u32 {

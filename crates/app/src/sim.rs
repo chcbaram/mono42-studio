@@ -2,12 +2,15 @@
 //!
 //! 화면 갱신(egui)과 게임 프레임은 따로 간다: 지난 시간만큼 게임 프레임을 돌린다 (한 번에 최대 3 프레임,
 //! 창이 멈췄다 돌아와도 몰아서 돌지 않게).
+//! 기기 속도 흉내 (`pace`): 프레임마다 기기 시간을 어림해서 (`devspeed`), 그만큼 지나야 다음 프레임을 돌린다 —
+//! 무거운 프레임에서 기기처럼 게임이 느려지고 끊긴다.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use mono42_runtime_sys::{Vm, SND_RATE};
 
+use crate::devspeed::{self, Cost, Profile};
 use crate::shell::Buttons;
 
 /// 기록 줄 수 상한 (넘으면 오래된 것부터 버린다).
@@ -33,6 +36,15 @@ pub struct Sim {
     pub pushed: u64,
     /// 최근 1초(fps 프레임)의 프레임당 Lua 명령 수. STATS 는 평균 · 최대를 보인다 (프레임마다 바뀌는 값은 읽기 어렵다).
     ops: VecDeque<u32>,
+    /// 기기 시간 어림의 가정 · 그 시간대로 프레임을 늦출지 (Run > Device speed).
+    pub profile: Profile,
+    pub pace: bool,
+    /// 최근 1초의 프레임마다 기기 시간 어림.
+    dev: VecDeque<Cost>,
+    /// 최근 1초에 실제로 돈 프레임 시각 (오버레이의 FPS).
+    ran_at: VecDeque<Instant>,
+    /// 다음 프레임까지 (pace 면 지난 프레임의 기기 시간, 아니면 1 / fps).
+    step: Duration,
     /// 게임 프레임마다 만든 소리 (SND_RATE, 모노). 앱이 스피커로, `run --wav` 는 파일로 꺼내 간다.
     audio: VecDeque<i16>,
     /// 불러온 뒤 만든 샘플 수 · 돈 프레임 수 (프레임마다 SND_RATE / fps 를 소수 없이 맞추기).
@@ -60,6 +72,11 @@ impl Sim {
             log: VecDeque::new(),
             pushed: 0,
             ops: VecDeque::new(),
+            profile: devspeed::PROFILES[0],
+            pace: false,
+            dev: VecDeque::new(),
+            ran_at: VecDeque::new(),
+            step: Duration::from_secs(1) / 30,
             audio: VecDeque::new(),
             audio_made: 0,
             audio_frames: 0,
@@ -94,6 +111,9 @@ impl Sim {
         self.acc = Duration::ZERO;
         self.paused = false;
         self.ops.clear();
+        self.dev.clear();
+        self.ran_at.clear();
+        self.step = Duration::from_secs(1) / self.fps.max(1);
         self.audio.clear();
         self.audio_made = 0;
         self.audio_frames = 0;
@@ -156,6 +176,7 @@ impl Sim {
         self.push(format!("ERROR {msg}"), true);
         self.error = Some(msg);
         self.ops.clear();
+        self.dev.clear();
     }
 
     /// 기록에 한 줄 (Studio 알림: 파일 바뀜 · 저장 등).
@@ -171,17 +192,25 @@ impl Sim {
         }
         let dt = self.last.map_or(Duration::ZERO, |l| now - l);
         self.last = Some(now);
-        let step = Duration::from_secs(1) / self.fps;
-        self.acc = (self.acc + dt).min(step * MAX_CATCH_UP);
+        let base = Duration::from_secs(1) / self.fps;
+        if !self.pace {
+            self.step = base;
+        }
+        self.acc = (self.acc + dt).min(self.step * MAX_CATCH_UP);
         let mut ran = self.vm.frames() == 0; // 첫 프레임은 바로
         if ran {
             self.acc = Duration::ZERO;
             self.frame(buttons);
+            self.ran_at.push_back(now);
         }
-        while self.acc >= step && self.vm.running() {
-            self.acc -= step;
+        while self.acc >= self.step && self.vm.running() {
+            self.acc -= self.step;
             self.frame(buttons);
+            self.ran_at.push_back(now);
             ran = true;
+        }
+        while self.ran_at.front().is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(1)) {
+            self.ran_at.pop_front();
         }
         ran
     }
@@ -213,6 +242,40 @@ impl Sim {
             self.ops.pop_front();
         }
         self.ops.push_back(self.vm.instr());
+        let c = devspeed::estimate(self.vm.instr(), &self.vm.draw_stat(), self.profile);
+        if self.dev.len() >= self.fps.max(1) as usize {
+            self.dev.pop_front();
+        }
+        self.dev.push_back(c);
+        let base = Duration::from_secs(1) / self.fps.max(1);
+        self.step = if self.pace { base.max(Duration::from_secs_f32(c.total() / 1000.0)) } else { base };
+    }
+
+    /// 최근 1초에 실제로 돈 프레임 수 (멈춰 있으면 0).
+    pub fn real_fps(&self) -> u32 {
+        if self.running() { self.ran_at.len() as u32 } else { 0 }
+    }
+
+    /// 최근 1초의 프레임마다 기기 시간 어림 (오래된 것부터).
+    pub fn dev_history(&self) -> impl Iterator<Item = &Cost> {
+        self.dev.iter()
+    }
+
+    /// 마지막 프레임의 기기 시간 어림.
+    pub fn dev_last(&self) -> Option<Cost> {
+        self.dev.back().copied()
+    }
+
+    /// 최근 1초의 기기 시간 어림: (평균, 가장 긴 프레임 ms).
+    pub fn dev_stats(&self) -> Option<(Cost, f32)> {
+        let n = self.dev.len() as f32;
+        if n == 0.0 {
+            return None;
+        }
+        let lua = self.dev.iter().map(|c| c.lua).sum::<f32>() / n;
+        let draw = self.dev.iter().map(|c| c.draw).sum::<f32>() / n;
+        let max = self.dev.iter().map(|c| c.total()).fold(0.0, f32::max);
+        Some((Cost { lua, draw }, max))
     }
 
     /// 최근 1초의 프레임당 Lua 명령 수 (평균, 최대). 아직 돈 프레임이 없으면 None.
@@ -343,5 +406,32 @@ mod tests {
         assert!(e.contains("boom") && e.contains("main.lua:1"), "{e}");
         assert!(!sim.running());
         assert!(sim.log.iter().any(|l| l.err));
+    }
+
+    /// Device speed: 무거운 프레임 (Lua 반복 + 화면 채우기) 은 기기 어림 시간만큼 늦게 돈다.
+    #[test]
+    fn device_pace_slows_heavy_frames() {
+        let src = "function draw() for i = 1, 200000 do end rect(0, 0, 400, 300, 1, true) end";
+        let count = |pace: bool| {
+            let mut sim = Sim::new();
+            sim.pace = pace;
+            sim.load(src, "main.lua");
+            let t0 = Instant::now();
+            let mut n = 0;
+            for i in 0..=100 {
+                // 1 초를 10 ms 씩
+                if sim.tick(Buttons::default(), t0 + Duration::from_millis(i * 10)) {
+                    n = sim.vm().frames();
+                }
+            }
+            (n, sim.dev_stats().unwrap().0)
+        };
+        let (fast, _) = count(false);
+        let (slow, c) = count(true);
+        // 명령 수십만 × 0.7 µs → 프레임마다 수십 ms 넘게: 1 초에 30 프레임보다 훨씬 적게
+        assert!(fast >= 30, "{fast}");
+        assert!(c.total() > 100.0, "{c:?}");
+        assert!((2..12).contains(&slow), "{slow} frames, est {c:?}");
+        assert!(c.draw > 1.5, "rect fill counted: {c:?}");
     }
 }

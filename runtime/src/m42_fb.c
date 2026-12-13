@@ -9,6 +9,27 @@
 static uint8_t fb[M42_FB_BYTES];
 static uint8_t saved[M42_FB_BYTES]; /* screen_save · screen_load */
 
+/* ── 그리기 일 세기 ── */
+#if M42_COUNT_DRAW
+m42_draw_stat_t        m42_draw_cur;
+static m42_draw_stat_t draw_last;
+#else
+static const m42_draw_stat_t draw_last;
+#endif
+void m42_draw_frame_begin(void)
+{
+#if M42_COUNT_DRAW
+  memset(&m42_draw_cur, 0, sizeof(m42_draw_cur));
+#endif
+}
+void m42_draw_frame_end(void)
+{
+#if M42_COUNT_DRAW
+  draw_last = m42_draw_cur;
+#endif
+}
+const m42_draw_stat_t *m42_draw_stat(void) { return &draw_last; }
+
 /* 그리기 사각형 (안쪽 끝 포함). cls · pget 은 따르지 않는다. */
 static int clx0 = 0, cly0 = 0, clx1 = M42_SCREEN_W - 1, cly1 = M42_SCREEN_H - 1;
 
@@ -41,9 +62,11 @@ void m42_cls(int c)
 {
   if (c < M42_GRAY_BASE)
   {
+    M42_DRAW(cls, 1);
     memset(fb, c ? 0xFF : 0x00, sizeof(fb));
     return;
   }
+  M42_DRAW(cls_gray, 1);
   /* 회색: 무늬가 4픽셀마다 되풀이되므로 줄마다 한 바이트 무늬로 채운다 */
   for (int y = 0; y < M42_SCREEN_H; y++)
   {
@@ -68,8 +91,8 @@ void m42_clip_reset(void)
   m42_clip(0, 0, M42_SCREEN_W, M42_SCREEN_H);
 }
 
-void m42_screen_save(void) { memcpy(saved, fb, sizeof(fb)); }
-void m42_screen_load(void) { memcpy(fb, saved, sizeof(fb)); }
+void m42_screen_save(void) { M42_DRAW(copy, 1); memcpy(saved, fb, sizeof(fb)); }
+void m42_screen_load(void) { M42_DRAW(copy, 1); memcpy(fb, saved, sizeof(fb)); }
 
 /* 화면 바이트 bx 안에서 그리기 사각형에 드는 비트 */
 static inline uint8_t clip_mask(int bx)
@@ -85,6 +108,7 @@ static inline uint8_t clip_mask(int bx)
 
 void m42_pset_at(int x, int y, int c, int ax, int ay)
 {
+  M42_DRAW(pset, 1);
   if (x < clx0 || y < cly0 || x > clx1 || y > cly1) return;
   uint8_t *p = &fb[y * M42_FB_STRIDE + (x >> 3)];
   uint8_t  m = (uint8_t)(0x80u >> (x & 7));
@@ -136,6 +160,8 @@ void m42_fb_span(int x0, int x1, int y, uint8_t pat)
   if (x0 > x1) return;
   uint8_t *row = &fb[y * M42_FB_STRIDE];
   int      b0 = x0 >> 3, b1 = x1 >> 3;
+  M42_DRAW(span, 1);
+  M42_DRAW(span_bytes, b1 - b0 + 1);
   uint8_t  m0 = (uint8_t)(0xFFu >> (x0 & 7)), m1 = (uint8_t)(0xFF00u >> ((x1 & 7) + 1));
   if (b0 == b1)
   {
@@ -150,6 +176,7 @@ void m42_fb_span(int x0, int x1, int y, uint8_t pat)
 void m42_fb_bits(int x, int y, const uint8_t *bits, int w, uint8_t pat)
 {
   if (y < cly0 || y > cly1 || w <= 0) return;
+  M42_DRAW(bits, 1);
   uint8_t *row = &fb[y * M42_FB_STRIDE];
   int      sh  = x & 7;
   int      nb  = (w + 7) >> 3;
@@ -264,6 +291,8 @@ void m42_poly(const double *xy, int n, int c, int fill)
   int y0 = (int)floor(ymin), y1 = (int)ceil(ymax);
   if (y0 < 0) y0 = 0;
   if (y1 > M42_SCREEN_H - 1) y1 = M42_SCREEN_H - 1;
+  M42_DRAW(poly_rows, y1 - y0 + 1);
+  M42_DRAW(poly_edges, (y1 - y0 + 1) * n);
   for (int y = y0; y <= y1; y++)
   {
     double py = y + 0.5, xl = 1e9, xr = -1e9;
@@ -360,7 +389,9 @@ void m42_fog(const float *b, int n, int c, float jitter, float vmax)
       int   a  = (int)ceilf(e[0] - w), z = (int)floorf(e[0] + w);
       if (a < x0) a = x0;
       if (z > x1) z = x1;
+      M42_DRAW(fog_rows, 1);
       if (a > z) continue;
+      M42_DRAW(fog_px, z - a + 1);
       /* 새로 넓어진 칸은 0 으로 */
       if (lo > hi) { for (int x = a; x <= z; x++) row[x] = 0; lo = a; hi = z; }
       else
@@ -384,6 +415,7 @@ void m42_fog(const float *b, int n, int c, float jitter, float vmax)
       }
     }
     if (lo > hi) continue;
+    M42_DRAW(fog_px, hi - lo + 1);
     const uint8_t *bz = bayer8[y & 7];
     const int8_t  *nz = &fog_noise[(y & 63) * 64];
     uint8_t       *line = &fb[y * M42_FB_STRIDE];

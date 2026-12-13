@@ -103,7 +103,7 @@ pub(crate) const AB: Color32 = Color32::from_rgb(0x9C, 0x36, 0x62);
 const AB_DOWN: Color32 = Color32::from_rgb(0x6E, 0x22, 0x44);
 
 /// 본체를 그린다. `px` = LCD 픽셀 하나의 크기(포인트), `held` = 키보드 등으로 눌린 버튼 (눌린 모양으로).
-/// `shake` = 진동 흔들림 (LCD 픽셀). 돌려주는 값: 이번 화면에서 마우스로 누르고 있는 버튼.
+/// `shake` = 진동 흔들림 (LCD 픽셀). 돌려주는 값: 이번 화면에서 마우스로 누르고 있는 버튼 · 터치 · LCD 화면 자리.
 /// 점을 실제 화면 픽셀 경계에 맞춘다. LCD 화면은 실제 픽셀 정수 배로 그리는데, 시작점이 픽셀 사이에 걸리면
 /// NEAREST 샘플링이 어떤 줄은 두 번 · 어떤 줄은 한 번 골라 디더 무늬에 줄무늬가 생기고 글자 획 굵기가 들쭉날쭉해진다.
 pub fn snap(ui: &egui::Ui, p: Pos2) -> Pos2 {
@@ -132,7 +132,13 @@ pub fn touch_cursor(ui: &egui::Ui, resp: &egui::Response, scr: Rect) {
     }
 }
 
-pub fn show(ui: &mut egui::Ui, screen: TextureId, px: f32, held: Buttons, shake: Vec2) -> (Buttons, Option<(i32, i32)>) {
+pub fn show(
+    ui: &mut egui::Ui,
+    screen: TextureId,
+    px: f32,
+    held: Buttons,
+    shake: Vec2,
+) -> (Buttons, Option<(i32, i32)>, Rect) {
     let (outer, resp) = ui.allocate_exact_size(Vec2::new(BODY_W, BODY_H) * px, egui::Sense::drag());
     let o = outer.min + shake * px;
     let at = |p: Pos2| o + p.to_vec2() * px;
@@ -218,7 +224,7 @@ pub fn show(ui: &mut egui::Ui, screen: TextureId, px: f32, held: Buttons, shake:
     {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    (mouse, touch)
+    (mouse, touch, scr)
 }
 
 /// 본체 좌표(LCD 픽셀 단위) `u` 에 있는 버튼. 누르기 쉽게 그린 모양보다 조금 넓게 잡는다.

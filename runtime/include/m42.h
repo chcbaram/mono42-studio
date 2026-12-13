@@ -293,6 +293,30 @@ size_t      m42_vm_heap_limit(void);
 uint32_t    m42_vm_instr(void);
 /* load 이후 지난 프레임 수 (time() 의 바탕). */
 uint32_t    m42_vm_frames(void);
+
+/* 그리기 일의 양 (시뮬레이터가 기기 프레임 시간을 어림하는 데 쓴다, docs/12-device-speed.md 「기기 속도 흉내」).
+ * M42_COUNT_DRAW 1 이면 m42_vm_frame 동안 센다 (기본은 M42_COUNT_INSTR 과 같게: 시뮬레이터 1, 기기 0). */
+#ifndef M42_COUNT_DRAW
+#define M42_COUNT_DRAW M42_COUNT_INSTR
+#endif
+typedef struct
+{
+  uint32_t pset;       /* 점 하나씩 (선 · 테두리 · 원 테두리 · pset) */
+  uint32_t span;       /* 가로줄 (사각형 · 원 채우기 · poly 채우기 · 확대 스프라이트) */
+  uint32_t span_bytes; /*   그 바이트 수 */
+  uint32_t bits;       /* 비트 줄 (글자 · 스프라이트 한 줄) */
+  uint32_t glyph;      /* 글자 */
+  uint32_t spr_rows;   /* 스프라이트 줄 풀기 (비트 평면 → 마스크) */
+  uint32_t cls;        /* 화면 지우기 (흰색 · 검정) */
+  uint32_t cls_gray;   /*   회색 */
+  uint32_t copy;       /* screen_save · screen_load (15 KB) */
+  uint32_t poly_rows;  /* poly 채우기 줄 */
+  uint32_t poly_edges; /*   줄마다 검사한 변 */
+  uint32_t fog_rows;   /* fog 줄 × 덩어리 */
+  uint32_t fog_px;     /*   계산한 점 (덩어리마다) + 찍을지 본 점 */
+} m42_draw_stat_t;
+/* 마지막 프레임의 그리기 일 (M42_COUNT_DRAW 0 이면 늘 0). */
+const m42_draw_stat_t *m42_draw_stat(void);
 /* 초당 프레임 (time() 계산용, 기본 30). */
 void        m42_vm_set_fps(int fps);
 

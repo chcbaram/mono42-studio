@@ -12,7 +12,7 @@ AI 제작은 Claude Code 가 Studio 의 MCP 도구 · `run` 명령으로 한다 
 
 | 부분 | 상태 | 문서 |
 |---|---|---|
-| Studio 앱 (Rust + egui) | 3단 배치 · 편집기 · 시뮬레이터 · 터미널 · 파일 감시 · 게임패드 (Run ▸ Gamepad…) | 03, 06, 08 |
+| Studio 앱 (Rust + egui) | 3단 배치 · 편집기 · 시뮬레이터 · 터미널 · 파일 감시 · 게임패드 (Run ▸ Gamepad…) · 기기 속도 흉내 (Run ▸ Device speed, Lua + 그리기 어림) · 성능 오버레이 | 03, 06, 08, 12 |
 | 런타임 (C + Lua 5.4, 기기 · PC 같은 소스) | 그리기 · 글꼴 · 스프라이트 (400×300, 128 KB) · 맵 · 대화창 · 저장 · 소리 · MIDI · 터치 · 진동 · 기울기 · 시각, Lua 힙 1 MB | 02, 05, 09 |
 | AI 도구 | MCP (`sim_run` · `sim_explore` …), `run` 명령, 프로젝트 `CLAUDE.md` | 06, 07 |
 | 예제 (File ▸ Examples) | baram (RPG 킷) · bugtap · tiltball · blocks · bricks · timer · piano · jukebox · **cube** | 10, `games/*/design.md` |

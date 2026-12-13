@@ -141,6 +141,7 @@ int m42_spr_draw(int idx, int x, int y, int flip, int scale)
       if (py >= M42_SCREEN_H) break;
       int            iy = (flip & 2) ? s->h - 1 - sy : sy;
       const uint8_t *r  = data + (size_t)iy * 3 * nb;
+      M42_DRAW(spr_rows, 1);
       const uint8_t *p0 = r, *p1 = r + nb, *p2 = r + 2 * nb;
       if (flip & 1)
       {

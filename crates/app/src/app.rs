@@ -22,6 +22,9 @@ const KEY_ROOT: &str = "projects_root";
 const KEY_TERM: &str = "terminal_app";
 const KEY_TERM_POS: &str = "terminal_pos";
 const KEY_GAMEPAD: &str = "gamepad";
+const KEY_DEV_PACE: &str = "device_speed";
+const KEY_OVERLAY: &str = "perf_overlay";
+const KEY_DEV_PROFILE: &str = "device_profile";
 /// 프로젝트 폴더를 훑어 바뀐 파일을 찾는 간격.
 const WATCH_EVERY: Duration = Duration::from_millis(500);
 /// 편집기에서 여는 파일 (글자 파일).
@@ -77,6 +80,8 @@ pub struct App {
     device_frame: bool,
     /// 시뮬레이터 소리 켬 (Run > Sound, 저장).
     sound_on: bool,
+    /// 시뮬레이터 화면 위 성능 오버레이 (View > Perf overlay, 저장).
+    perf_overlay: bool,
     audio: crate::audio::Audio,
     /// 키보드로 누른 버튼 · 본체를 마우스로 누른 버튼.
     keys: Buttons,
@@ -160,6 +165,7 @@ impl App {
             rlcd_view,
             device_frame,
             sound_on,
+            perf_overlay: get(KEY_OVERLAY).is_some_and(|s| s == "1"),
             audio: crate::audio::Audio::new(),
             keys: Buttons::default(),
             mouse: Buttons::default(),
@@ -204,6 +210,10 @@ impl App {
             }),
             shot: crate::dev::Shot::from_env(),
         };
+        app.sim.pace = get(KEY_DEV_PACE).is_some_and(|s| s == "1");
+        if let Some(p) = get(KEY_DEV_PROFILE).and_then(|s| crate::devspeed::profile(&s)) {
+            app.sim.profile = p;
+        }
         app.after_open(&cc.egui_ctx);
         // 개발 · 캡처용: MONO42_TERM_START=1 이면 터미널을 바로 켠다
         if std::env::var_os("MONO42_TERM_START").is_some() {
@@ -1275,6 +1285,17 @@ impl App {
                 if ui.button(m.item("Gamepad…")).clicked() {
                     self.pads.show_window();
                 }
+                theme::menu_sep(ui);
+                m.check(ui, &mut self.sim.pace, "Device speed")
+                    .on_hover_text("프레임마다 기기 시간을 어림해 (Lua 명령 + 그리기) 그만큼 늦게 돈다 — 기기에서 끊기는지 보기");
+                m.sub(ui, "Device profile", true, |ui, m| {
+                    for p in crate::devspeed::PROFILES {
+                        let mut cur = self.sim.profile.name;
+                        if m.radio(ui, &mut cur, p.name, p.name).on_hover_text(p.hint).clicked() {
+                            self.sim.profile = p;
+                        }
+                    }
+                });
                 if ui.button(m.item("Clear console")).clicked() {
                     self.sim.clear_log();
                 }
@@ -1355,6 +1376,8 @@ impl App {
                 });
                 m.check(ui, &mut self.rlcd_view, "RLCD look");
                 m.check(ui, &mut self.device_frame, "Device frame");
+                m.check(ui, &mut self.perf_overlay, "Perf overlay")
+                    .on_hover_text("시뮬레이터 화면에 FPS · Lua 명령 수 · 기기 CPU 부하를 겹쳐 보인다");
                 theme::menu_sep(ui);
                 m.sub(ui, "Theme", true, |ui, m| {
                     for p in theme::ALL {
@@ -1395,6 +1418,13 @@ impl App {
             theme::sep(ui);
             let (s, t) = if self.sim.error.is_some() {
                 ("SIM error".to_string(), Tone::Err)
+            } else if self.sim.running() && self.sim.pace {
+                // 기기 속도 흉내: 최근 1초 어림으로 도는 fps
+                let fps = self.sim.dev_stats().map_or(self.sim.fps as f32, |(a, _)| {
+                    crate::devspeed::fps(a.total(), self.sim.fps)
+                });
+                let t = if fps < self.sim.fps as f32 - 0.5 { Tone::Warn } else { Tone::Ok };
+                (format!("SIM {fps:.0} fps (device)"), t)
             } else if self.sim.running() {
                 (format!("SIM {} fps", self.sim.fps), Tone::Ok)
             } else {
@@ -1543,10 +1573,15 @@ impl App {
             } else {
                 egui::Vec2::ZERO
             };
+            let overlay = self.perf_overlay;
             ui.vertical_centered(|ui| {
                 if frame {
                     let px = fit(shell::BODY_W).max(ppp.ceil()) / ppp;
-                    (self.mouse, self.touch) = shell::show(ui, t, px, self.keys, shake);
+                    let scr;
+                    (self.mouse, self.touch, scr) = shell::show(ui, t, px, self.keys, shake);
+                    if overlay {
+                        crate::perf::overlay(ui, scr, &self.sim);
+                    }
                 } else {
                     self.mouse = Buttons::default();
                     let px = fit(rt::SCREEN_W as f32).max(ppp.ceil()) / ppp;
@@ -1557,6 +1592,9 @@ impl App {
                     ui.painter().image(t, r, uv, Color32::WHITE);
                     self.touch = shell::touch_at(ui, &resp, r, px);
                     shell::touch_cursor(ui, &resp, r);
+                    if overlay {
+                        crate::perf::overlay(ui, r, &self.sim);
+                    }
                 }
             });
         }
@@ -1645,6 +1683,35 @@ impl App {
                 Some((avg, max)) => format!("avg {:>4}  max {:>4}", k(avg), k(max)),
                 None => "--".to_string(),
             });
+            ui.end_row();
+            // 기기 프레임 시간 어림 (devspeed): 최근 1초 평균 = Lua + 그리기, 가장 긴 프레임 → fps
+            theme::field(ui, "device");
+            let budget = 1000.0 / self.sim.fps.max(1) as f32;
+            match self.sim.dev_stats() {
+                Some((avg, max)) => {
+                    let tone = if avg.total() > budget { Tone::Warn } else { Tone::Normal };
+                    ui.label(theme::text(
+                        ui,
+                        format!("{:>5.1} ms  (lua {:.1} · draw {:.1})", avg.total(), avg.lua, avg.draw),
+                        tone,
+                    ))
+                    .on_hover_text(format!(
+                        "기기 시간 어림, 가정 {} — {}. Run > Device speed 로 이 시간대로 돌린다",
+                        self.sim.profile.name, self.sim.profile.hint
+                    ));
+                    ui.end_row();
+                    theme::field(ui, "dev max");
+                    let tone = if max > budget { Tone::Warn } else { Tone::Normal };
+                    ui.label(theme::text(
+                        ui,
+                        format!("{:>5.1} ms  {:>4.1} fps", max, crate::devspeed::fps(max, self.sim.fps)),
+                        tone,
+                    ));
+                }
+                None => {
+                    ui.label("--");
+                }
+            }
             ui.end_row();
             theme::field(ui, "save");
             // 게임 저장 파일 크기 / 한도 (runtime M42_SAVE_MAX)
@@ -1910,6 +1977,9 @@ impl eframe::App for App {
         storage.set_string(KEY_ROOT, self.projects_root.display().to_string());
         storage.set_string(KEY_TERM, self.term_app.clone());
         storage.set_string(KEY_GAMEPAD, self.pads.to_json());
+        storage.set_string(KEY_OVERLAY, if self.perf_overlay { "1" } else { "0" }.to_string());
+        storage.set_string(KEY_DEV_PACE, if self.sim.pace { "1" } else { "0" }.to_string());
+        storage.set_string(KEY_DEV_PROFILE, self.sim.profile.name.to_string());
         if std::env::var_os("MONO42_TERM_POS").is_none() {
             storage.set_string(KEY_TERM_POS, if self.term_right { "right" } else { "bottom" }.to_string());
         }

@@ -693,6 +693,7 @@ int m42_vm_frame(void)
   hook_reset();
   instr_frame = 0;
   frames++;
+  m42_draw_frame_begin();
   /* 대화창 · 메뉴 · ui.run 이 열려 있으면 그쪽이 입력을 받고, 게임 update() 는 쉰다 */
   int u = m42_ui_frame(L);
   if (u < 0)
@@ -707,6 +708,7 @@ int m42_vm_frame(void)
   m42_vibe_advance(1000 / fps);
   m42_clock_tick(fps);
   instr_last = instr_frame;
+  m42_draw_frame_end();
   return 0;
 }
 

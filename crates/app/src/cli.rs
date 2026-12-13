@@ -169,6 +169,8 @@ pub struct RunReport {
     pub audio: Vec<i16>,
     /// 진동이 켜져 있던 프레임 수.
     pub vibe_frames: u32,
+    /// 기기 시간 어림 (devspeed, Conservative): 전체 평균 · 가장 긴 프레임 (ms).
+    pub dev: Option<(crate::devspeed::Cost, f32)>,
 }
 
 impl RunReport {
@@ -187,11 +189,27 @@ impl RunReport {
     /// 소리가 났으면 한 줄: 길이 · 가장 큰 값 (없으면 None).
     /// 소리 · 진동 요약 줄 (난 것만).
     pub fn extra_lines(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.sound_line().into_iter().collect();
+        let mut v: Vec<String> = self.device_line().into_iter().collect();
+        v.extend(self.sound_line());
         if self.vibe_frames > 0 {
             v.push(format!("-- vibrate: {} frames", self.vibe_frames));
         }
         v
+    }
+
+    /// 기기 시간 어림 한 줄 (Lua 명령 + 그리기, docs/12-device-speed.md 「기기 속도 흉내」).
+    pub fn device_line(&self) -> Option<String> {
+        let (avg, max) = self.dev?;
+        Some(format!(
+            "-- device est ({}): avg {:.1} ms (lua {:.1} · draw {:.1}) → {:.0} fps, max {:.1} ms → {:.0} fps",
+            crate::devspeed::PROFILES[0].name,
+            avg.total(),
+            avg.lua,
+            avg.draw,
+            crate::devspeed::fps(avg.total(), 30),
+            max,
+            crate::devspeed::fps(max, 30)
+        ))
     }
 
     pub fn sound_line(&self) -> Option<String> {
@@ -281,8 +299,15 @@ pub fn run_project(
     let mut ops_max = sim.vm().instr();
     let mut audio = Vec::new();
     let mut vibe_frames = 0;
+    let (mut dev_sum, mut dev_max, mut dev_n) = (crate::devspeed::Cost::default(), 0.0f32, 0u32);
     while ran < frames && sim.error.is_none() {
         press.step(&mut sim, ran);
+        if let Some(c) = sim.dev_last() {
+            dev_sum.lua += c.lua;
+            dev_sum.draw += c.draw;
+            dev_max = dev_max.max(c.total());
+            dev_n += 1;
+        }
         audio.extend(sim.take_audio(usize::MAX));
         vibe_frames += u32::from(sim.vm().vibe() > 0);
         ops_max = ops_max.max(sim.vm().instr());
@@ -307,6 +332,10 @@ pub fn run_project(
         shots: shot_v,
         audio,
         vibe_frames,
+        dev: (dev_n > 0).then(|| {
+            let n = dev_n as f32;
+            (crate::devspeed::Cost { lua: dev_sum.lua / n, draw: dev_sum.draw / n }, dev_max)
+        }),
     }
 }
 
