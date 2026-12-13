@@ -384,6 +384,7 @@ fn sim_explore(args: &Value) -> Result<ToolResult, String> {
         audio: Vec::new(),
         vibe_frames: 0,
         dev: None,
+        trace: Vec::new(),
     };
     for n in fake.budget_notes() {
         s.push_str(&format!("-- {n}\n"));

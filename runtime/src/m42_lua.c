@@ -10,7 +10,7 @@
  *
  * API (docs/00-handoff.md 5.4절 초안 중 지금 되는 것):
  *   cls([c])  pset(x,y,[c])  pget(x,y)  line(x0,y0,x1,y1,[c])
- *   clip([x,y,w,h])  screen_save()  screen_load()  fog(blobs, [opt])
+ *   clip([x,y,w,h])  screen_save()  screen_load([dx, dy])  fog(blobs, [opt])
  *   rect(x,y,w,h,[c],[fill])  circ(x,y,r,[c],[fill])  poly({x1,y1,x2,y2,...} 또는 {{x,y},...},[c],[fill])
  *   text(x,y,s,[c | {c=, font=, scale=, outline=, wrap=}]) -> w   text_width(s,[opt]) -> w, h
  *   font([name]) -> 이전 이름   font_height() -> 줄 높이
@@ -181,7 +181,12 @@ static int l_clip(lua_State *l)
   return 0;
 }
 static int l_screen_save(lua_State *l) { (void)l; m42_screen_save(); return 0; }
-static int l_screen_load(lua_State *l) { (void)l; m42_screen_load(); return 0; }
+static int l_screen_load(lua_State *l)
+{
+  if (lua_gettop(l) >= 2) m42_screen_load_at((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2));
+  else m42_screen_load();
+  return 0;
+}
 
 /* fog(blobs, [opt]) : blobs = {cx, cy, rx, ry, a, …} (5 개씩), opt = {c = 1, jitter = 0, max = 1} */
 static int l_fog(lua_State *l)

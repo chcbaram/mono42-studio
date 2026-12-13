@@ -15,6 +15,8 @@ uint8_t m42_fb_pat(int c, int y, int ax, int ay);
 void    m42_fb_span(int x0, int x1, int y, uint8_t pat);
 /* (x, y) 부터 w 픽셀: bits (MSB 먼저) 가 1 인 자리만 pat 으로 (화면 밖은 자른다). */
 void    m42_fb_bits(int x, int y, const uint8_t *bits, int w, uint8_t pat);
+/* 그리기 사각형 (m42_clip, 안쪽 끝 포함) — 스프라이트가 밖 줄을 건너뛴다 */
+extern int m42_clx0, m42_cly0, m42_clx1, m42_cly1;
 /* 바이트 비트 순서 뒤집기 표 */
 extern const uint8_t m42_rev8[256];
 

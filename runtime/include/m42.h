@@ -64,6 +64,7 @@ void     m42_clip_reset(void);
 /* 화면 한 장을 따로 두었다가 (15 KB 복사) 되살린다 — 움직이지 않는 배경을 한 번만 그리기. */
 void     m42_screen_save(void);
 void     m42_screen_load(void);
+void     m42_screen_load_at(int dx, int dy); /* (dx, dy) 만큼 밀어서, 들어온 곳은 흰색 */
 /* 연기 · 먼지 · 안개: 부드러운 타원 덩어리 n 개의 밀도를 더해 8×8 Bayer 로 점을 찍는다 (c 색만, 나머지는 투명).
  * b = {cx, cy, rx, ry, a} × n. 점마다 밀도 = Σ a·(1 − r²)^1.2 (r² = 타원 안 거리², < 1),
  * v = min(vmax, 밀도 · (1 + jitter · 결 잡음)) 가 Bayer 문턱보다 크면 찍는다. 결 잡음 = 64×64 반복 타일 (평균 0, 표준편차 약 1). */

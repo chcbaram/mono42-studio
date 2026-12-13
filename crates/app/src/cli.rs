@@ -10,7 +10,7 @@ use crate::shell::{self, Buttons};
 use crate::sim::Sim;
 
 pub const NEW_USAGE: &str = "usage: new DIR [--template NAME] [--title TITLE]";
-pub const RUN_USAGE: &str = "usage: run DIR [--frames N] [--press SPEC] [--png FILE] [--scale N] [--wav FILE]";
+pub const RUN_USAGE: &str = "usage: run DIR [--frames N] [--press SPEC] [--png FILE] [--scale N] [--wav FILE] [--trace MS]";
 
 /// 옵션 이름 → 값. `--flag VALUE` 꼴만.
 fn opts(args: &[String], usage: &str, allowed: &[&str]) -> Result<(String, Vec<(String, String)>), String> {
@@ -171,6 +171,8 @@ pub struct RunReport {
     pub vibe_frames: u32,
     /// 기기 시간 어림 (devspeed, Conservative): 전체 평균 · 가장 긴 프레임 (ms).
     pub dev: Option<(crate::devspeed::Cost, f32)>,
+    /// 프레임마다 (프레임 번호, Lua 명령, 어림, 그리기 일) — `run --trace`.
+    pub trace: Vec<(u32, u32, crate::devspeed::Cost, mono42_runtime_sys::DrawStat)>,
 }
 
 impl RunReport {
@@ -300,9 +302,11 @@ pub fn run_project(
     let mut audio = Vec::new();
     let mut vibe_frames = 0;
     let (mut dev_sum, mut dev_max, mut dev_n) = (crate::devspeed::Cost::default(), 0.0f32, 0u32);
+    let mut trace = Vec::new();
     while ran < frames && sim.error.is_none() {
         press.step(&mut sim, ran);
         if let Some(c) = sim.dev_last() {
+            trace.push((ran, sim.vm().instr(), c, sim.vm().draw_stat()));
             dev_sum.lua += c.lua;
             dev_sum.draw += c.draw;
             dev_max = dev_max.max(c.total());
@@ -336,11 +340,13 @@ pub fn run_project(
             let n = dev_n as f32;
             (crate::devspeed::Cost { lua: dev_sum.lua / n, draw: dev_sum.draw / n }, dev_max)
         }),
+        trace,
     }
 }
 
 pub fn run_cmd(args: &[String]) -> Result<(String, bool), String> {
-    let (dir, o) = opts(args, RUN_USAGE, &["--frames", "--press", "--png", "--scale", "--wav"])?;
+    let (dir, o) = opts(args, RUN_USAGE, &["--frames", "--press", "--png", "--scale", "--wav", "--trace"])?;
+    let trace: Option<f32> = get(&o, "--trace").map(|s| s.parse().map_err(|_| "bad --trace (ms)")).transpose()?;
     let frames: u32 = get(&o, "--frames").map_or(Ok(120), |s| s.parse()).map_err(|_| "bad --frames")?;
     let scale: usize = get(&o, "--scale").map_or(Ok(2), |s| s.parse()).map_err(|_| "bad --scale")?;
     let press = parse_press(get(&o, "--press").unwrap_or(""))?;
@@ -352,6 +358,15 @@ pub fn run_cmd(args: &[String]) -> Result<(String, bool), String> {
     for l in &r.log {
         out.push_str(l);
         out.push('\n');
+    }
+    if let Some(ms) = trace {
+        // 기기 어림이 ms 이상인 프레임마다: 어림 · 명령 수 · 그리기 일
+        for (f, ops, c, d) in r.trace.iter().filter(|t| t.2.total() >= ms) {
+            out.push_str(&format!(
+                "-- frame {f:>4}: {:>6.1} ms (lua {:>5.1} · draw {:>5.1}) ops {:>6} | poly {} rows {} edges · span {} · pset {} · bits {} · spr {} · glyph {} · copy {} · fog {}\n",
+                c.total(), c.lua, c.draw, ops, d.poly_rows, d.poly_edges, d.span, d.pset, d.bits, d.spr_rows, d.glyph, d.copy, d.fog_px
+            ));
+        }
     }
     out.push_str(&r.stats_line());
     out.push('\n');

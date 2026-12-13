@@ -86,7 +86,7 @@
 | `circ(x, y, r, [c], [fill])` | 원 |
 | `poly(pts, [c], [fill])` | 다각형. `pts` = `{x1, y1, x2, y2, …}` 또는 `{ {x, y}, … }` (64 점까지, 소수 가능). `fill` 이면 채움 (볼록 다각형 — 아이소 면 · 별 조각처럼 Lua 로 가로줄을 계산하지 말고 이것으로) |
 | `clip([x, y, w, h])` | 이 사각형 안에만 그린다 (없으면 화면 전체). `cls` · `pget` 은 따르지 않는다. 불러올 때 되돌린다 |
-| `screen_save()` / `screen_load()` | 화면 한 장 (15 KB) 을 따로 둠 / 되살림 — 정적 배경 캐시 |
+| `screen_save()` / `screen_load([dx, dy])` | 화면 한 장 (15 KB) 을 따로 둠 / 되살림 — 정적 배경 캐시. `dx, dy` = 밀어서 (들어온 곳은 흰색, 카메라 이동) |
 | `fog(blobs, [opt])` | 타원 덩어리 `{cx, cy, rx, ry, a, …}` (256 개까지) 의 밀도 Σ a·(1 − r²)^1.2 를 8×8 Bayer · 64×64 결 잡음으로 찍는다 (`c` 색만). `opt = { c = 1, jitter = 0, max = 1 }`. 줄 버퍼 하나로 C 에서 |
 | `text(x, y, s, [c 또는 opt])` → 폭 | 글자 (바탕 투명). `opt` = `{c=, font=, scale=, outline=, wrap=}`. 가장 긴 줄의 폭(px)을 돌려줌 |
 | `text_width(s, [opt])` → 폭, 높이 | 그리지 않고 크기만 |

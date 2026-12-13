@@ -125,6 +125,8 @@ int m42_spr_draw(int idx, int x, int y, int flip, int scale)
   if (scale < 1) scale = 1;
   /* 화면 밖이면 건너뛴다 (맵은 보이는 칸만 부르지만 가장자리 칸이 걸친다) */
   if (x >= M42_SCREEN_W || y >= M42_SCREEN_H || x + s->w * scale <= 0 || y + s->h * scale <= 0) return 0;
+  /* 그리기 사각형 밖이면 줄을 풀지 않는다 */
+  if (x > m42_clx1 || x + s->w * scale - 1 < m42_clx0 || y > m42_cly1 || y + s->h * scale - 1 < m42_cly0) return 0;
   const uint8_t *data = &pool[s->off];
   int            nb   = row_bytes(s->w);
 
@@ -137,8 +139,8 @@ int m42_spr_draw(int idx, int x, int y, int flip, int scale)
     for (int sy = 0; sy < s->h; sy++)
     {
       int py = y + sy;
-      if (py < 0) continue;
-      if (py >= M42_SCREEN_H) break;
+      if (py < m42_cly0) continue;
+      if (py > m42_cly1) break;
       int            iy = (flip & 2) ? s->h - 1 - sy : sy;
       const uint8_t *r  = data + (size_t)iy * 3 * nb;
       M42_DRAW(spr_rows, 1);
@@ -177,7 +179,7 @@ int m42_spr_draw(int idx, int x, int y, int flip, int scale)
     for (int dy = 0; dy < scale; dy++)
     {
       int py = y + sy * scale + dy;
-      if (py < 0 || py >= M42_SCREEN_H) continue;
+      if (py < m42_cly0 || py > m42_cly1) continue;
       uint8_t pat[6];
       for (int code = 1; code <= 5; code++) pat[code] = m42_fb_pat(code_color[code], py, x, y);
       for (int sx = 0; sx < s->w; sx++)

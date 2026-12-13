@@ -31,7 +31,11 @@ void m42_draw_frame_end(void)
 const m42_draw_stat_t *m42_draw_stat(void) { return &draw_last; }
 
 /* 그리기 사각형 (안쪽 끝 포함). cls · pget 은 따르지 않는다. */
-static int clx0 = 0, cly0 = 0, clx1 = M42_SCREEN_W - 1, cly1 = M42_SCREEN_H - 1;
+int m42_clx0 = 0, m42_cly0 = 0, m42_clx1 = M42_SCREEN_W - 1, m42_cly1 = M42_SCREEN_H - 1;
+#define clx0 m42_clx0
+#define cly0 m42_cly0
+#define clx1 m42_clx1
+#define cly1 m42_cly1
 
 /* Bayer 4x4 (nu40dk-kit canvas.c 와 같은 표). 회색 n 은 표 값이 n 보다 작은 칸을 검정으로: n 개 / 16 칸. */
 static const uint8_t bayer4[4][4] = {
@@ -93,6 +97,36 @@ void m42_clip_reset(void)
 
 void m42_screen_save(void) { M42_DRAW(copy, 1); memcpy(saved, fb, sizeof(fb)); }
 void m42_screen_load(void) { M42_DRAW(copy, 1); memcpy(fb, saved, sizeof(fb)); }
+
+/* 둔 화면을 (dx, dy) 만큼 밀어서 되살린다 — 화면 (x, y) = 둔 화면 (x − dx, y − dy), 밖에서 들어온 곳은 흰색.
+   카메라가 정수 점만큼 움직였을 때 배경을 다시 그리지 않고 드러난 띠만 그린다. */
+static inline uint8_t saved_byte(const uint8_t *row, int q) { return (q >= 0 && q < M42_FB_STRIDE) ? row[q] : 0; }
+void m42_screen_load_at(int dx, int dy)
+{
+  if (dx == 0 && dy == 0)
+  {
+    m42_screen_load();
+    return;
+  }
+  M42_DRAW(copy, 2);
+  int s = -dx, q0 = s >> 3, r = s & 7; /* 점 x 의 원본 = x + s, 바이트 q0 · 비트 r 부터 (내림 나눗셈) */
+  for (int y = 0; y < M42_SCREEN_H; y++)
+  {
+    uint8_t *d = &fb[y * M42_FB_STRIDE];
+    int      sy = y - dy;
+    if (sy < 0 || sy >= M42_SCREEN_H)
+    {
+      memset(d, 0, M42_FB_STRIDE);
+      continue;
+    }
+    const uint8_t *src = &saved[sy * M42_FB_STRIDE];
+    for (int i = 0; i < M42_FB_STRIDE; i++)
+    {
+      int q = i + q0;
+      d[i] = r ? (uint8_t)((saved_byte(src, q) << r) | (saved_byte(src, q + 1) >> (8 - r))) : saved_byte(src, q);
+    }
+  }
+}
 
 /* 화면 바이트 bx 안에서 그리기 사각형에 드는 비트 */
 static inline uint8_t clip_mask(int bx)
@@ -208,6 +242,9 @@ static void hline(int x0, int x1, int y, int c)
 
 void m42_line(int x0, int y0, int x1, int y1, int c)
 {
+  /* 그리기 사각형 밖이면 점을 하나씩 따라가지 않는다 (찍힐 점이 없다) */
+  if ((x0 < x1 ? x1 : x0) < clx0 || (x0 < x1 ? x0 : x1) > clx1 || (y0 < y1 ? y1 : y0) < cly0 || (y0 < y1 ? y0 : y1) > cly1)
+    return;
   if (y0 == y1)
   {
     hline(x0, x1, y0, c);
@@ -281,16 +318,21 @@ void m42_poly(const double *xy, int n, int c, int fill)
     }
     return;
   }
-  double ymin = xy[1], ymax = xy[1];
+  double ymin = xy[1], ymax = xy[1], xmin = xy[0], xmax = xy[0];
   for (int i = 1; i < n; i++)
   {
-    double q = xy[2 * i + 1];
+    double q = xy[2 * i + 1], p = xy[2 * i];
     if (q < ymin) ymin = q;
     if (q > ymax) ymax = q;
+    if (p < xmin) xmin = p;
+    if (p > xmax) xmax = p;
   }
+  /* 그리기 사각형 밖 줄 · 밖 다각형은 계산하지 않는다 (가로줄이 어차피 잘린다) */
+  if (xmax < clx0 || xmin > clx1 + 1) return;
   int y0 = (int)floor(ymin), y1 = (int)ceil(ymax);
-  if (y0 < 0) y0 = 0;
-  if (y1 > M42_SCREEN_H - 1) y1 = M42_SCREEN_H - 1;
+  if (y0 < cly0) y0 = cly0;
+  if (y1 > cly1) y1 = cly1;
+  if (y0 > y1) return; /* 화면 위 · 아래 밖 */
   M42_DRAW(poly_rows, y1 - y0 + 1);
   M42_DRAW(poly_edges, (y1 - y0 + 1) * n);
   for (int y = y0; y <= y1; y++)

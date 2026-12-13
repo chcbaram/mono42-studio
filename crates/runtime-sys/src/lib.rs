@@ -413,6 +413,50 @@ mod tests {
     }
 
     #[test]
+    fn screen_load_shifted() {
+        // 그려 두고 밀어서 되살린 화면 = 처음부터 밀린 자리에 그린 화면 (검정만 — 회색은 화면에 붙은 무늬)
+        let scene = |dx: i32, dy: i32| {
+            format!(
+                "poly({{{a},{b},{c},{d},{e},{f}}},1,true) circ({g},{h},9) line({i},{j},{k},{l}) pset({o},{m}) pset({p},{n})",
+                a = 50 + dx, b = 40 + dy, c = 130 + dx, d = 70 + dy, e = 60 + dx, f = 120 + dy,
+                g = 200 + dx, h = 150 + dy, i = 20 + dx, j = 280 + dy, k = 380 + dx, l = 20 + dy, m = 100 + dy, n = 200 + dy, o = 30 + dx, p = 370 + dx
+            )
+        };
+        let mut vm = Vm::lock();
+        for (dx, dy) in [(-13, 7), (5, -3), (8, 0), (0, -16), (-1, 1)] {
+            vm.load(&format!("function draw() cls() {} screen_save() cls(1) screen_load({dx}, {dy}) end", scene(0, 0)), "t.lua")
+                .unwrap();
+            vm.frame(0).unwrap();
+            let got = vm.framebuffer().to_vec();
+            vm.load(&format!("function draw() cls() {} end", scene(dx, dy)), "t.lua").unwrap();
+            vm.frame(0).unwrap();
+            let fb = vm.framebuffer();
+            let bad = (0..FB_BYTES).find(|&i| got[i] != fb[i]);
+            assert!(bad.is_none(), "shift {dx},{dy}: byte {:?} got {:08b} want {:08b}", bad.map(|i| (i % 50 * 8, i / 50)), got[bad.unwrap()], fb[bad.unwrap()]);
+        }
+    }
+
+    #[test]
+    fn clip_skips_outside() {
+        // clip 밖 줄을 건너뛰어도 안쪽 그림은 그대로
+        let mut vm = Vm::lock();
+        let draw = "sprite('b', {'####','#..#','#..#','####'}) spr('b', 18, 18, {scale = 3}) spr('b', 30, 8) \
+                    poly({0,0,60,10,25,60},1,true) line(0,59,59,0)";
+        vm.load(&format!("function draw() cls() {draw} end"), "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        let full = vm.framebuffer().to_vec();
+        vm.load(&format!("function draw() cls() clip(20, 21, 15, 9) {draw} clip() end"), "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        for y in 0..60 {
+            for x in 0..60 {
+                let inside = (20..35).contains(&x) && (21..30).contains(&y);
+                let want = if inside { (full[y * 50 + x / 8] >> (7 - x % 8)) & 1 } else { 0 };
+                assert_eq!(vm.pixel(x, y), want, "{x},{y}");
+            }
+        }
+    }
+
+    #[test]
     fn rect_circle_line() {
         let mut vm = Vm::lock();
         vm.load("function draw() cls() rect(10,10,4,3,1,true) end", "t.lua").unwrap();
