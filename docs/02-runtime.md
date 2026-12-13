@@ -170,7 +170,7 @@ w:draw({ cs = cos(t), sn = sin(t), cx = 6, cy = 6, ox = 200, oy = 40, s = 24 }, 
 |---|---|
 | `iso.new(x0, y0, z0, nx, ny, nz)` | 세상 (칸 (x0, y0, z0) 부터, 축마다 64 칸까지). userdata (칸 수 × 9 바이트 + 모양 표 약 5 KB, Lua 힙) |
 | `w:style(id, opt)` | `top` · `right` · `left` (색, `false` 없음), `solid` (기본 true — 옆 칸 면 · 윗 칸 윗면을 가린다), `edges` (`"auto"` 옆 칸 윗면과 이어지는 윗 테두리를 뺌 · `"all"` · `"none"`), `h` 높이, `bias` 깊이에 더함, 장식 `inset` · `rings` · `mark` · `window` |
-| `w:set(x, y, z, id)` / `w:get` / `w:clear()` | 칸 모양 (0 = 빈 칸) |
+| `w:set(x, y, z, id)` / `w:get` / `w:clear()` / `w:rotate(d)` | 칸 모양 (0 = 빈 칸) / 격자를 xy 가운데 둘레로 90° (nx = ny, 격자 번호 0 .. M−1 로 d > 0: (x, y) → (M−1−y, x), d < 0: → (y, M−1−x), 모양 번호가 칸을 따라간다) |
 | `w:draw(view, [objs, n])` → 그린 칸 수, 마지막 물체 뒤 칸 수 | `view = { cs, sn, cx, cy, ox, oy, s, skip, kmin }`. 칸을 모아 (보이는 면이 있고 `clip` 에 닿고 깊이 ≥ `kmin`) 깊이 순 정렬 (`qsort`, 같으면 z 순) → 칸마다 보이는 옆면 채우기 → 윗면 → 장식 → 옆면 테두리 → 윗 테두리. `objs` = 4 개씩 (깊이, z, 함수, 인자): 깊이 순 (같으면 z, 넣은 순) 으로 칸 사이에 — 같은 깊이 칸보다 z 가 작으면 먼저 (`false` = 칸 다음). 두 번째 값은 가림 검사용 (주인공을 마지막으로 그린 뒤 칸을 그렸나) |
 
 - 투영은 CUBE 의 Lua `proj` 와 같은 식 · 같은 반올림 (격자점 X 반올림, Y 는 높이를 뺀 뒤 반올림) 이라 같은 그림이 점 하나까지 같다.

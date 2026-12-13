@@ -206,6 +206,29 @@ static int l_get(lua_State *l)
   return 1;
 }
 
+/* w:rotate(d) — 격자를 xy 가운데 둘레로 90° 돌린다 (nx = ny 일 때). d > 0: 칸 (x, y) → (M − 1 − y, x), d < 0: → (y, M − 1 − x)
+ * (격자 칸 번호 0 .. M − 1). 방을 돌린 뒤 격자를 다시 채우지 않고 — 장식 (모양 번호) 도 칸을 따라간다. */
+static int l_rotate(lua_State *l)
+{
+  iso_t *w = check(l);
+  int    d = (int)luaL_checkinteger(l, 2);
+  if (w->nx != w->ny) return luaL_error(l, "iso:rotate: grid must be square (nx == ny)");
+  int      M = w->nx, nxy = M * M;
+  uint8_t *tmp = (uint8_t *)w->ent; /* 정렬 작업 공간 (칸 수 × 8 바이트) 을 잠깐 빌린다 */
+  for (int z = 0; z < w->nz; z++)
+  {
+    uint8_t *c = w->c + z * nxy;
+    memcpy(tmp, c, (size_t)nxy);
+    for (int y = 0; y < M; y++)
+      for (int x = 0; x < M; x++)
+      {
+        int a = d > 0 ? M - 1 - y : y, b = d > 0 ? x : M - 1 - x;
+        c[b * M + a] = tmp[y * M + x];
+      }
+  }
+  return 0;
+}
+
 static int l_clear(lua_State *l)
 {
   iso_t *w = check(l);
@@ -510,7 +533,8 @@ static int l_draw(lua_State *l)
 }
 
 static const luaL_Reg methods[] = {
-  { "style", l_style }, { "set", l_set }, { "get", l_get }, { "clear", l_clear }, { "draw", l_draw }, { NULL, NULL },
+  { "style", l_style }, { "set", l_set }, { "get", l_get }, { "clear", l_clear }, { "rotate", l_rotate }, { "draw", l_draw },
+  { NULL, NULL },
 };
 
 static int l_tostring(lua_State *l)

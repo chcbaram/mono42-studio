@@ -612,7 +612,9 @@ mod tests {
             &format!(
                 "{setup} function draw() cls() for x = 0, 2 do for y = 0, 2 do for z = 0, 1 do w:set(x, y, z, 1) end end end \
                  assert(w:draw(V) == 14) clip(0, 0, 10, 10) assert(w:draw(V) == 0) clip() \
-                 assert(w:get(2, 2, 1) == 1 and w:get(9, 9, 9) == 0) w:clear() assert(w:draw(V) == 0) end"
+                 assert(w:get(2, 2, 1) == 1 and w:get(9, 9, 9) == 0) \
+                 w:clear() w:set(0, -1, 2, 1) w:rotate(1) assert(w:get(4, 0, 2) == 1 and w:get(0, -1, 2) == 0) \
+                 w:rotate(-1) assert(w:get(0, -1, 2) == 1) w:clear() assert(w:draw(V) == 0) end"
             ),
             "t.lua",
         )

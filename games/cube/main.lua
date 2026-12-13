@@ -58,42 +58,10 @@ local function facePts(x, y, z, dx, dy, dz, f, u0, u1, v0, v1)
   end
   return { P(u0, v0), P(u1, v0), P(u1, v1), P(u0, v1) }
 end
--- 빠른 길 (TH = 0, 한 칸 정육면체): 면 모양이 늘 같으므로 미리 만든 면 스프라이트를 찍는다 (문서 「이식 메모」).
--- 기준점 = 앞 위 모서리 T2 = proj(x+1, y+1, z+1). 모서리 상대 좌표 (S = 24):
-local C0 = { T0 = { 0, -24 }, T1 = { 24, -12 }, T2 = { 0, 0 }, T3 = { -24, -12 }, B1 = { 24, 12 }, B2 = { 0, 24 }, B3 = { -24, 12 } }
-local FACE_POLY = {
-  T = { C0.T0, C0.T1, C0.T2, C0.T3 },
-  E = { C0.B1, C0.B2, C0.T2, C0.T1 },   -- 오른쪽으로 보이는 면
-  S = { C0.B2, C0.B3, C0.T3, C0.T2 },   -- 왼쪽으로 보이는 면
-}
-local PCH = { w = "o", f = ":", l = ":", m = "+", d = "%", k = "#" }
-local faceSpr = {}
-local function polySprite(key, p, k) -- 볼록 사각형 p (정수 상대 좌표) 를 무늬 k 로 채운 스프라이트 — poly 채우기와 같은 점
-  local s = faceSpr[key]
-  if s then return s end
-  local x0, x1, y0, y1 = 1e9, -1e9, 1e9, -1e9
-  for _, q in ipairs(p) do x0 = min(x0, q[1]); x1 = max(x1, q[1]); y0 = min(y0, q[2]); y1 = max(y1, q[2]) end
-  local rows = {}
-  for y = y0, y1 do
-    local py = y + 0.5
-    local xl, xr = 1e9, -1e9
-    for i = 1, 4 do
-      local a, b = p[i], p[i % 4 + 1]
-      if (a[2] <= py and b[2] > py) or (b[2] <= py and a[2] > py) then
-        local x = a[1] + (py - a[2]) * (b[1] - a[1]) / (b[2] - a[2])
-        xl = min(xl, x); xr = max(xr, x)
-      end
-    end
-    local r = {}
-    for x = x0, x1 do r[#r + 1] = (x >= ceil(xl - 0.5) and x <= floor(xr - 0.5)) and PCH[k] or "." end
-    rows[#rows + 1] = table.concat(r)
-  end
-  s = { name = "f" .. key, ox = x0, oy = y0, rows = rows }
-  sprite(s.name, rows)
-  faceSpr[key] = s
-  return s
-end
-local function faceSprite(f, k) return polySprite(f .. k, FACE_POLY[f], k) end
+-- 빠른 길 (TH = 0, 한 칸 정육면체): 면 모양이 늘 같아서 기준점 T2 = proj(x+1, y+1, z+1) 에서 정수 상대 좌표로 바로 칠한다
+-- (정수 좌표 poly 는 런타임 정수 길 — 회색 무늬는 render 의 pattern_origin 으로 세상에 붙는다). 모서리 (S = 24):
+-- T0 (0, −24) · T1 (24, −12) · T2 (0, 0) · T3 (−24, −12) · B1 (24, 12) · B2 (0, 24) · B3 (−24, 12)
+local CF = {}
 local FAST_VIS_E, FAST_VIS_S, FAST_VIS_ES = { "E" }, { "S" }, { "E", "S" }
 local function cube0(x, y, z, o)
   local hide = o.hide
@@ -103,10 +71,10 @@ local function cube0(x, y, z, o)
   local showS = o.left and not (hide and hide.S)
   local hasTop = o.top and not (hide and hide.T)
   if not (showE or showS or hasTop) then return end
-  local s
-  if showE then s = faceSprite("E", o.right); spr(s.name, px + s.ox, py + s.oy) end
-  if showS then s = faceSprite("S", o.left); spr(s.name, px + s.ox, py + s.oy) end
-  if hasTop then s = faceSprite("T", o.top); spr(s.name, px + s.ox, py + s.oy) end
+  local q = CF
+  if showE then q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8] = px + 24, py + 12, px, py + 24, px, py, px + 24, py - 12; poly(q, PAT[o.right], true) end
+  if showS then q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8] = px, py + 24, px - 24, py + 12, px - 24, py - 12, px, py; poly(q, PAT[o.left], true) end
+  if hasTop then q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8] = px, py - 24, px + 24, py - 12, px, py, px - 24, py - 12; poly(q, PAT[o.top], true) end
   if o.deco then o.deco(showE and showS and FAST_VIS_ES or showE and FAST_VIS_E or showS and FAST_VIS_S or {}) end
   local T0x, T0y, T1x, T1y, T3x, T3y = px, py - 24, px + 24, py - 12, px - 24, py - 12
   if showE then   -- B1 B2 T2 T1
@@ -330,6 +298,7 @@ end
 local st, Hm, crates, lifts, cells, sws, gates, crumbles, exit, hero, parts, sdust
 local tick, phase, phaseT, msg, msgT, rotA, cellsGot, lastSafe
 local resetWorld       -- 방 모양이 바뀜 (iso 격자 다시) — 그리기 쪽에서 정한다
+local rotateWorld      -- 방을 90° 돌림 (iso 격자를 돌린다) — 그리기 쪽에서 정한다
 local stageIdx, totalCells = 1, 0
 local jumpPrev = false
 local prevFoot, idleT = nil, 0
@@ -370,12 +339,15 @@ end
 
 -- ── 회전 ─────────────────────────────────────────────────────
 local function remap(d) -- 세계를 90도 돌려 다시 배치 (d = +1: TH = +90도와 같은 모습)
-  resetWorld()
+  rotateWorld(d)
   local function Rc(x, y) if d > 0 then return N - 1 - y, x else return y, N - 1 - x end end
   local function Rp(x, y) if d > 0 then return N - y, x else return y, N - x end end
-  local nH = {}
-  for x = 0, N - 1 do nH[x] = {} end
-  for x = 0, N - 1 do for y = 0, N - 1 do local a, b = Rc(x, y); nH[a][b] = Hm[x][y] end end
+  local nH, M = {}, N - 1
+  for x = 0, M do nH[x] = {} end
+  for x = 0, M do
+    local col = Hm[x]
+    if d > 0 then for y = 0, M do nH[M - y][x] = col[y] end else for y = 0, M do nH[y][M - x] = col[y] end end
+  end
   Hm = nH
   for _, list in ipairs({ crates, lifts, sws, gates, crumbles, { exit } }) do
     for _, o in ipairs(list) do o.x, o.y = Rc(o.x, o.y) end
@@ -1125,20 +1097,9 @@ local IB, ISW, IEXIT, ISCR, IPIT = 1, 2, 4, 5, 6 -- 블록 · 스위치 (꺼짐 
 local IWALL = { W = 10, N = 13, E = 16, S = 19 } -- 벽 변마다 +0 아래 · +1 맨 위 (윗면) · +2 창
 local IVIEW = { cs = 1, sn = 0, cx = 0, cy = 0, ox = 0, oy = 0, s = S, skip = {}, kmin = -1e9 }
 local IOBJ = {}
-local function isoBuild()
-  local w = iso.new(-1, -1, -1, N + 2, N + 2, max(WH, MAXH) + 1)
-  w:style(IB, { top = PAT.w, right = PAT.m, left = PAT.l })
-  w:style(ISW, { top = PAT.w, right = PAT.m, left = PAT.l, inset = { 0.2, PAT.k } })
-  w:style(ISW + 1, { top = PAT.w, right = PAT.m, left = PAT.l, inset = { 0.2, PAT.m } })
-  w:style(IEXIT, { top = PAT.w, right = PAT.m, left = PAT.l, rings = { 0.12, 0.26, 0.38 } })
-  w:style(ISCR, { top = PAT.w, right = PAT.m, left = PAT.l, mark = { 0.3, 0.6, 3, 1 } })
-  -- 구덩이 바닥: z = −0.6 의 어두운 판 (깊이는 칸 x + y — 옆 바닥 블록 뒤)
-  w:style(IPIT, { top = PAT.d, right = false, left = false, h = 0.4, edges = "none", solid = false, bias = -0.5 })
-  -- 바깥 벽은 방 블록 면을 가리지 않는다 (solid = false), 테두리는 다
+-- 바깥 벽 (변마다 모양 번호가 달라 가까운 변을 skip 한다 — 방을 돌린 뒤에도 다시 놓는다): z = 1 줄에 한 칸 걸러 창
+local function isoWalls(w)
   for side, id in pairs(IWALL) do
-    w:style(id, { top = false, right = PAT.l, left = PAT.l, edges = "all", solid = false })
-    w:style(id + 1, { top = PAT.w, right = PAT.l, left = PAT.l, edges = "all", solid = false })
-    w:style(id + 2, { top = false, right = PAT.l, left = PAT.l, edges = "all", solid = false, window = { 0.3, 0.7, 0.25, 0.75, PAT.k } })
     for i = -1, N do
       local wx = side == "W" and -1 or side == "E" and N or i
       local wy = side == "N" and -1 or side == "S" and N or i
@@ -1149,6 +1110,23 @@ local function isoBuild()
       end
     end
   end
+end
+local function isoBuild()
+  local w = iso.new(-1, -1, -1, N + 2, N + 2, max(WH, MAXH) + 1)
+  w:style(IB, { top = PAT.w, right = PAT.m, left = PAT.l })
+  w:style(ISW, { top = PAT.w, right = PAT.m, left = PAT.l, inset = { 0.2, PAT.k } })
+  w:style(ISW + 1, { top = PAT.w, right = PAT.m, left = PAT.l, inset = { 0.2, PAT.m } })
+  w:style(IEXIT, { top = PAT.w, right = PAT.m, left = PAT.l, rings = { 0.12, 0.26, 0.38 } })
+  w:style(ISCR, { top = PAT.w, right = PAT.m, left = PAT.l, mark = { 0.3, 0.6, 3, 1 } })
+  -- 구덩이 바닥: z = −0.6 의 어두운 판 (깊이는 칸 x + y — 옆 바닥 블록 뒤)
+  w:style(IPIT, { top = PAT.d, right = false, left = false, h = 0.4, edges = "none", solid = false, bias = -0.5 })
+  -- 바깥 벽은 방 블록 면을 가리지 않는다 (solid = false), 테두리는 다
+  for _, id in pairs(IWALL) do
+    w:style(id, { top = false, right = PAT.l, left = PAT.l, edges = "all", solid = false })
+    w:style(id + 1, { top = PAT.w, right = PAT.l, left = PAT.l, edges = "all", solid = false })
+    w:style(id + 2, { top = false, right = PAT.l, left = PAT.l, edges = "all", solid = false, window = { 0.3, 0.7, 0.25, 0.75, PAT.k } })
+  end
+  isoWalls(w)
   for x = 0, N - 1 do
     local HmX = Hm[x]
     for y = 0, N - 1 do
@@ -1162,6 +1140,11 @@ local function isoBuild()
     end
   end
   ISO, isoGen, isoKey = w, WGEN, nil
+end
+-- 방을 돌리면 (remap) 격자를 C 로 돌리고 (블록 · 장식이 칸을 따라간다) 벽만 다시 놓는다
+rotateWorld = function(d)
+  if ISO and isoGen == WGEN then ISO:rotate(d); isoWalls(ISO) else WGEN = WGEN + 1 end
+  isoKey = nil
 end
 -- 격자를 지금 상태로 (key = staticKey(): 방 모양 세대 · 스위치 · 구덩이를 메운 상자)
 local function isoPrep(key)
