@@ -617,11 +617,14 @@ mod tests {
         let save = include_str!("../../../runtime/src/m42_save.c");
         let map = include_str!("../../../runtime/src/m42_map.c");
         let ui = include_str!("../../../runtime/src/m42_ui.c");
+        let iso = include_str!("../../../runtime/src/m42_iso.c");
         for (src, table, prefix, min) in [
             (save, "static const luaL_Reg fns[]", "save.", 4),
             (map, "static const luaL_Reg fns[]", "map.", 1),
             (map, "static const luaL_Reg methods[]", "m:", 8),
             (ui, "static const luaL_Reg fns[]", "ui.", 7),
+            (iso, "static const luaL_Reg fns[]", "iso.", 1),
+            (iso, "static const luaL_Reg methods[]", "w:", 5),
         ] {
             let names = reg(src, table);
             assert!(names.len() >= min, "{prefix} {names:?}");

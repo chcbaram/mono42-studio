@@ -33,6 +33,7 @@ pub struct DrawStat {
     pub poly_edges: u32,
     pub fog_rows: u32,
     pub fog_px: u32,
+    pub iso_cells: u32,
 }
 
 pub mod ffi {
@@ -539,6 +540,48 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn iso_draws_like_polys_and_interleaves_objects() {
+        let mut vm = Vm::lock();
+        let setup = "local w = iso.new(-1, -1, -1, 6, 6, 4) \
+                     w:style(1, { top = 0, right = gray(8), left = gray(4) }) \
+                     local V = { cs = 1, sn = 0, cx = 0, cy = 0, ox = 200, oy = 100, s = 24 } ";
+        // 블록 하나 = 같은 점의 poly · line (면 채우기 E · S → 윗면 → 옆면 테두리 → 윗 테두리)
+        vm.load(&format!("{setup} function draw() cls() w:set(0, 0, 0, 1) assert(w:draw(V) == 1) end"), "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        let a = vm.framebuffer().to_vec();
+        vm.load(
+            "function draw() cls() local E = {224,112, 200,124, 200,100, 224,88} local S = {200,124, 176,112, 176,88, 200,100} \
+             poly(E, gray(8), true) poly(S, gray(4), true) poly({200,76, 224,88, 200,100, 176,88}, 0, true) poly(E, 1) poly(S, 1) \
+             line(200,76,224,88) line(224,88,200,100) line(200,100,176,88) line(176,88,200,76) end",
+            "t.lua",
+        )
+        .unwrap();
+        vm.frame(0).unwrap();
+        assert!(a == vm.framebuffer(), "iso block differs from polys");
+        // 움직이는 것: 블록 (깊이 1.5) 보다 뒤면 가려지고 앞이면 위에
+        for (k, want) in [(1.0, 0u8), (2.0, 1u8)] {
+            vm.load(
+                &format!("{setup} function draw() cls() w:set(0, 0, 0, 1) w:draw(V, {{ {k}, function(c) rect(190, 80, 20, 16, c, true) end, 1 }}, 1) end"),
+                "t.lua",
+            )
+            .unwrap();
+            vm.frame(0).unwrap();
+            assert_eq!(vm.pixel(200, 88), want, "object depth {k}");
+        }
+        // 가려진 칸은 세지 않는다: 3×3×2 덩어리 → 위층 9 + 아래층 앞쪽 5. 그리기 사각형 밖이면 0.
+        vm.load(
+            &format!(
+                "{setup} function draw() cls() for x = 0, 2 do for y = 0, 2 do for z = 0, 1 do w:set(x, y, z, 1) end end end \
+                 assert(w:draw(V) == 14) clip(0, 0, 10, 10) assert(w:draw(V) == 0) clip() \
+                 assert(w:get(2, 2, 1) == 1 and w:get(9, 9, 9) == 0) w:clear() assert(w:draw(V) == 0) end"
+            ),
+            "t.lua",
+        )
+        .unwrap();
+        vm.frame(0).unwrap();
     }
 
     #[test]

@@ -336,6 +336,7 @@ typedef struct
   uint32_t poly_edges; /*   줄마다 검사한 변 */
   uint32_t fog_rows;   /* fog 줄 × 덩어리 */
   uint32_t fog_px;     /*   계산한 점 (덩어리마다) + 찍을지 본 점 */
+  uint32_t iso_cells;  /* iso:draw 가 그린 칸 (투영 · 정렬 · 면 고르기) */
 } m42_draw_stat_t;
 /* 마지막 프레임의 그리기 일 (M42_COUNT_DRAW 0 이면 늘 0). */
 const m42_draw_stat_t *m42_draw_stat(void);

@@ -758,6 +758,7 @@ int m42_vm_load(const char *src, size_t len, const char *name)
   /* 저장 파일도 명령 수 한도 안에서 읽는다 (파일 안의 끝없는 반복) */
   m42_save_open(L, reader, reader_ctx);
   m42_map_open(L);
+  m42_iso_open(L);
   m42_ui_open(L);
   m42_snd_open(L);
   m42_io_open(L);

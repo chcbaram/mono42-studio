@@ -41,6 +41,9 @@ void m42_save_flush(lua_State *l, int force, uint32_t frame);
 /* ── 타일 맵 (m42_map.c) ── `map` 표 */
 void m42_map_open(lua_State *l);
 
+/* ── 아이소 블록 세상 (m42_iso.c) ── `iso` 표 */
+void m42_iso_open(lua_State *l);
+
 /* ── 대화창 · 메뉴 (m42_ui.c) ── `ui` 표 */
 void m42_ui_open(lua_State *l);
 /* 프레임 처음에 (update 앞). 0 = 열린 것 없음 → 게임 update() 를 부른다,

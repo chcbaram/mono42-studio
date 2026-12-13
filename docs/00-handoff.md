@@ -13,7 +13,7 @@ AI 제작은 Claude Code 가 Studio 의 MCP 도구 · `run` 명령으로 한다 
 | 부분 | 상태 | 문서 |
 |---|---|---|
 | Studio 앱 (Rust + egui) | 3단 배치 · 편집기 · 시뮬레이터 · 터미널 · 파일 감시 · 게임패드 (Run ▸ Gamepad…) · 기기 속도 흉내 (Run ▸ Device speed, Lua + 그리기 어림) · 성능 오버레이 | 03, 06, 08, 12 |
-| 런타임 (C + Lua 5.4, 기기 · PC 같은 소스) | 그리기 · 글꼴 · 스프라이트 (400×300, 128 KB) · 맵 · 대화창 · 저장 · 소리 · MIDI · 터치 · 진동 · 기울기 · 시각, Lua 힙 1 MB. `clip` 밖은 계산 안 함, `screen_load(dx, dy, [x, y, w, h])` 밀어서 · 사각형만 되살리기, `pattern_origin` · `sprite_capture` | 02, 05, 09 |
+| 런타임 (C + Lua 5.4, 기기 · PC 같은 소스) | 그리기 · 글꼴 · 스프라이트 (400×300, 128 KB) · 맵 · 대화창 · 저장 · 소리 · MIDI · 터치 · 진동 · 기울기 · 시각, Lua 힙 1 MB. `clip` 밖은 계산 안 함, `screen_load(dx, dy, [x, y, w, h])` 밀어서 · 사각형만 되살리기, `pattern_origin` · `sprite_capture` · 아이소 세상 `iso` (C 가 블록 세상을 어떤 각도로든 깊이 순으로) | 02, 05, 09 |
 | AI 도구 | MCP (`sim_run` · `sim_explore` …), `run` 명령 (`--trace` · `--profile` 함수 · 줄 프로파일러), 프로젝트 `CLAUDE.md` | 06, 07, 12 |
 | 예제 (File ▸ Examples) | baram (RPG 킷) · bugtap · tiltball · blocks · bricks · timer · piano · jukebox · **cube** | 10, `games/*/design.md` |
 | 포팅 도구 | `tools/png2sprite.py` (그림 → 스프라이트), `tools/pd2m42.py` (Playdate 게임) | 11 |
@@ -46,7 +46,7 @@ RP2350B (M33 ×2, 150 MHz, SRAM 520 KB) · 플래시 16 MB · PSRAM 8 MB · ST73
 
 ## 6. 다음 할 일
 
-1. **CUBE 다듬기** (사용자와): 기기 어림 평균 스테이지 1 ~ 7 에서 14 ~ 29 ms (전 25 ~ 140) — 화면 밀기 · 블록 통스프라이트 · 가만히 있는 것 주차 · 방 돌리기 4 프레임. 남은 것: 방 도는 2 프레임 · 끝난 1 프레임 (62 ~ 175 ms), 카메라가 따라갈 때 4 · 6 스테이지 35 ~ 47 ms, 힙 (7 스테이지 최고 약 785 KB), 그리고 게임 요소 (벽면 무늬 · 스테이지 늘리기 · 적 캐릭터) — `games/cube/design.md` 「성능」 · 「개선 할 일」. 새 런타임 함수 (`pattern_origin` · `sprite_capture` · 사각형 `screen_load`) 를 CUBE 에 쓰기 (회색 문 · 승강기 카메라 이동 때 다시 그리기 없애기, 12 문서 「같이 쓰는 최적화 함수」), `--profile` 로 본 `heroXray` 16 %. 런타임 `fog` 는 Rust 테스트 남음. 기기에서 코어 1 이 그리기 명령 목록을 그리는 구조 (Lua 몫 17 → 약 30 ms) 는 3 번과 같이 검토
+1. **CUBE 다듬기** (사용자와): 기기 어림 평균 스테이지 1 ~ 7 에서 14 ~ 22 ms — 화면 밀기 · 블록 통스프라이트 · 주차 · 무늬 원점 · 방 돌리기는 C 아이소 렌더러 (도는 프레임 11 ~ 53 ms). 남은 것: 도는 것 끝난 1 프레임 (61 ~ 183 ms — 서 있는 방 배경도 `iso:draw` 로 바꾸는 것이 다음 후보), 힙 (7 스테이지 최고 약 755 KB), 그리고 게임 요소 (벽면 무늬 · 스테이지 늘리기 · 적 캐릭터) — `games/cube/design.md` 「성능」 · 「개선 할 일」. `--profile` 로 본 `heroXray` 16 %. 런타임 `fog` 는 Rust 테스트 남음. 기기에서 코어 1 이 그리기 명령 목록을 그리는 구조 (Lua 몫 17 → 약 30 ms) 는 3 번과 같이 검토
 2. `LUA_32BITS` 결정 (5절 2번) — 정하면 예산 다시 재기
 3. 실기기 (PCB 도착 후): 런타임을 펌웨어로, 호스트 함수 연결 (02 문서 「호스트가 할 일」). 뜨거운 코드 SRAM (예제 2 배) · 두 단계 할당기 (SRAM → PSRAM) · 클럭 200 ~ 250 MHz 검토 · 타이머로 `m42_vm_interrupt`. PSRAM 속도 실측
 4. API v1 확정 문서 — 지금 기준은 `crates/app/assets/project/CLAUDE.md`

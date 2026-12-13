@@ -29,6 +29,8 @@ mod us {
     /// * fog: 줄 × 덩어리 (sqrtf) · 점마다 (float 몇 번).
     pub const FOG_ROW: f32 = 0.6;
     pub const FOG_PX: f32 = 0.15;
+    /// * iso:draw 칸 하나: 모으기 (double 몇 번, softfp) · 정렬 · 꼭짓점 반올림 · 면 고르기 (채우기 · 선은 따로 셈).
+    pub const ISO_CELL: f32 = 6.0;
     /// 프레임마다 고정: 소리 섞기 (조용할 때 610 µs) · GC · Lua 명령 수의 1000 단위 버림 등 세지 않는 몫.
     /// 예제 4 개 (blocks · bricks · bugtap · tiltball) 실측 평균에 맞춰 잡았다 (docs/12 「기기 속도 흉내」).
     pub const FRAME: f32 = 1500.0;
@@ -94,6 +96,7 @@ pub fn draw_us(d: &DrawStat) -> f32 {
         + f(d.poly_edges, us::POLY_EDGE)
         + f(d.fog_rows, us::FOG_ROW)
         + f(d.fog_px, us::FOG_PX)
+        + f(d.iso_cells, us::ISO_CELL)
 }
 
 pub fn estimate(ops: u32, d: &DrawStat, p: Profile) -> Cost {

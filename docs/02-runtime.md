@@ -41,6 +41,7 @@
 | `src/m42_log.c` | 기록 고리 버퍼 (64줄 × 192자, 가득 차면 오래된 줄부터 버림) |
 | `src/m42_lua.c` | Lua VM · API 바인딩 |
 | `src/m42_map.c` | 타일 맵 `map.new` (아래 "타일 맵") |
+| `src/m42_iso.c` | 아이소 블록 세상 `iso.new` (아래 "아이소 세상") |
 | `src/m42_ui.c` | 대화창 · 메뉴 `ui.*` (아래 "대화창 · 메뉴") |
 | `src/m42_save.c` | 게임 저장 `save.*` (아래 "게임 저장") |
 | `src/m42_snd.c` | 소리 `snd.*`: 합성 4 채널 + WAV 음성 채널 + 악기 음 8 개, `m42_snd_mix` (아래 "소리") |
@@ -66,6 +67,7 @@
 | 진동 · 기울기 | `vibrate` `tilt` | 진동 모터 (ms · 무늬 · 세기), IMU 기울기 (g) |
 | 소리 | `snd.tone` `snd.play` `snd.voice` `snd.note_on` `snd.midi` | 합성 4 채널 · 음표 글 `"C5 E5 G5"`, WAV 음성, 악기 12 가지 · 8 음 동시, MIDI 파일 |
 | 타일 맵 | `map.new` `m:draw` `m:hit` | 글자 한 칸 = 타일 한 칸, 그리기 · 충돌 · 찾기 |
+| 아이소 세상 | `iso.new` `w:style` `w:set` `w:draw` | 칸마다 블록 모양, 어떤 각도에서든 깊이 순으로 한 번에 그리기 (움직이는 것은 그 사이에 Lua 함수로) |
 | 대화창 · 메뉴 | `ui.dialog` `ui.menu` `ui.ask` `ui.run` | 초상화 대화 · 고르기, 차례대로 쓰는 이벤트 |
 | 저장 | `save.set` `save.get` | 기기를 꺼도 남는다 (16 KB) |
 | 시간 · 난수 | `time` `frame` `date` `rnd` | 30 fps, 현지 시각 · 날짜 · 요일, 같은 입력 → 같은 결과 |
@@ -150,6 +152,31 @@ room:draw(0, 30)                       -- 칸 (0,0) 을 화면 (0, 30) 에
 - 칸 좌표는 **0부터** (픽셀과 같게, `cx = px // tile`).
 - 맵은 Lua userdata (칸 수 바이트 + 범례 약 1 KB, Lua 힙에 든다). 스프라이트는 `map.new` 때 번호로 바꿔 두므로 그릴 때 이름을 찾지 않는다 (`m42_spr_find` · `m42_spr_draw`). 화면 밖 스프라이트는 바로 건너뛴다.
 - 기기 코드 크기: `m42_map.o` 약 3.3 KB.
+
+### 아이소 세상 (2026-12-13)
+
+블록을 쌓은 아이소 세상을 C 가 한 번에 그린다 (CUBE 방 돌리기에서 나옴 — Lua 로 블록마다 그리면 블록 하나에 약 400 명령).
+
+```lua
+local w = iso.new(-1, -1, -1, 14, 14, 5)                  -- 칸 x, y -1 .. 12, z -1 .. 3
+w:style(1, { top = 0, right = gray(8), left = gray(4) })   -- 모양 1 ~ 63
+w:style(2, { top = 0, right = gray(8), left = gray(4), inset = { 0.2, 1 } })
+w:set(3, 4, 0, 1)
+local objs = { depth_of_hero, drawHero, false }          -- 움직이는 것: 깊이 · 함수 · 인자
+w:draw({ cs = cos(t), sn = sin(t), cx = 6, cy = 6, ox = 200, oy = 40, s = 24 }, objs, 1)
+```
+
+| 함수 | 설명 |
+|---|---|
+| `iso.new(x0, y0, z0, nx, ny, nz)` | 세상 (칸 (x0, y0, z0) 부터, 축마다 64 칸까지). userdata (칸 수 × 9 바이트 + 모양 표 약 5 KB, Lua 힙) |
+| `w:style(id, opt)` | `top` · `right` · `left` (색, `false` 없음), `solid` (기본 true — 옆 칸 면 · 윗 칸 윗면을 가린다), `edges` (`"auto"` 옆 칸 윗면과 이어지는 윗 테두리를 뺌 · `"all"` · `"none"`), `h` 높이, `bias` 깊이에 더함, 장식 `inset` · `rings` · `mark` · `window` |
+| `w:set(x, y, z, id)` / `w:get` / `w:clear()` | 칸 모양 (0 = 빈 칸) |
+| `w:draw(view, [objs, n])` → 그린 칸 수 | `view = { cs, sn, cx, cy, ox, oy, s, skip }`. 칸을 모아 (보이는 면이 있고 `clip` 에 닿는 것) 깊이 순 정렬 (`qsort`, 같으면 z 순) → 칸마다 보이는 옆면 채우기 → 윗면 → 장식 → 옆면 테두리 → 윗 테두리. `objs` 는 깊이 순 (같으면 넣은 순) 으로 칸 사이에 `함수(인자)` |
+
+- 투영은 CUBE 의 Lua `proj` 와 같은 식 · 같은 반올림 (격자점 X 반올림, Y 는 높이를 뺀 뒤 반올림) 이라 같은 그림이 점 하나까지 같다.
+- 보이는 옆면: 돌린 법선 (a, b) 이 a + b > 0.02. a ≥ b 면 화면 오른쪽 (`right` 무늬), 아니면 왼쪽 (`left`).
+- 채우기 · 선은 `m42_poly` · `m42_line` 이라 무늬 원점 (`pattern_origin`) · `clip` 을 그대로 따른다. 기기 시간 어림은 그리기 일 `iso_cells` (칸 하나 6 µs 어림, 12 문서) + poly · 선.
+- 정렬 칸 · 격자점 작업 공간은 세상 userdata 안 (프레임마다 할당 없음), 움직이는 것은 256 개까지 (정적 C 배열).
 
 ### 대화창 · 메뉴 (2026-12-06)
 

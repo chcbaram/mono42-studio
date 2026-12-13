@@ -121,7 +121,7 @@ PSRAM 은 플래시와 **같은 XIP 캐시 (16 KB)** 를 거친다. Lua 힙은 �
 
 시뮬레이터가 프레임마다 기기 시간을 어림한다 (`crates/app/src/devspeed.rs`): **Lua 명령 수 × 명령 하나 시간 + 그리기 일 × 일마다 시간 + 고정 몫**.
 
-- 그리기 일: 런타임이 `m42_vm_frame` 동안 센다 (`m42_draw_stat`, `M42_COUNT_DRAW` — 기본은 `M42_COUNT_INSTR` 과 같아서 기기 빌드에는 없다). 점 · 가로줄 (+ 바이트) · 비트 줄 · 글자 · 스프라이트 줄 · 화면 지우기 · 화면 복사 · poly 줄 · 변 · fog 줄 · 점.
+- 그리기 일: 런타임이 `m42_vm_frame` 동안 센다 (`m42_draw_stat`, `M42_COUNT_DRAW` — 기본은 `M42_COUNT_INSTR` 과 같아서 기기 빌드에는 없다). 점 · 가로줄 (+ 바이트) · 비트 줄 · 글자 · 스프라이트 줄 · 화면 지우기 · 화면 복사 · poly 줄 · 변 · fog 줄 · 점 · iso 칸 (`iso:draw` 가 모아 그린 칸, 어림 6 µs — 투영 · 정렬 · 면 고르기, 채우기 · 선은 따로).
 - 계수: 위 「결과 — C 그리기」 실측 (점 0.17 · 가로줄 0.9 + 바이트 0.004 · 비트 줄 0.8 · 글자 2 · 스프라이트 줄 5 µs, 지우기 56 / 205 µs). 실측 없는 것 (화면 복사 50 µs · poly · fog) 은 어림. 고정 몫 1.5 ms (소리 섞기 · GC · 1000 단위 버림) 는 아래 예제 실측에 맞췄다.
 - 가정 (Run ▸ Device profile): Conservative (Lua 0.7 µs, 예산 기준) · Measured (0.45 µs) · Fast (0.3 µs, 그리기 절반 — Lua 32 비트 · SRAM 실행 가정).
 - 쓰는 곳: STATS 의 DEVICE · DEV MAX, View ▸ Perf overlay, `run` · `sim_run` 결과의 `-- device est` 줄, **Run ▸ Device speed** (켜면 다음 프레임까지 `max(33 ms, 어림)` 을 기다린다 — 무거운 프레임에서 기기처럼 게임이 느려지고 끊긴다. 소리도 프레임마다 만들어서 같이 끊긴다).
@@ -157,6 +157,7 @@ CUBE 를 다듬으며 Lua 로 돌려 만든 방법을 런타임에 두었다 (�
 |---|---|
 | `screen_load(dx, dy, x, y, w, h)` | 배경 캐시에서 사각형만 되살림 (`m42_screen_load_rect`, 줄마다 비트 밀기 + 바이트 마스크). 움직인 물체 옛 자리 지우기 — `clip` + 전체 `screen_load` 대신 |
 | `pattern_origin(x, y)` | 화면 그리기 회색 무늬 원점 (`m42_pat_ox/oy`). 카메라만큼 옮겨 그리면 회색 면도 밀어 되살릴 수 있다 (CUBE 의 회색 문 · 승강기가 카메라 이동 때 다시 그려지는 까닭을 없앰) |
+| `iso.new` · `w:draw` (아이소 세상) | 블록 세상을 C 가 어떤 각도로든 한 번에 (`m42_iso.c`, 02 문서 「아이소 세상」). CUBE 방 도는 프레임 106 · 151 → 26 · 47 ms (Lua 블록마다 약 400 명령이 없어짐) |
 | `sprite_capture(name, x, y, w, h, {key=})` | 화면 → 스프라이트 (`m42_spr_capture`). CUBE `compSprite` 처럼 면 여러 개를 Lua 로 글자 줄로 만들지 않고 그려서 뜬다 (회색은 검정 · 흰색 점으로 굳는다 — 원점이 화면이라 원하는 무늬로 그리려면 `pattern_origin` 을 맞춘 뒤 뜬다) |
 
 ## 예산 (시뮬레이터 경고, 2026-12-11)
