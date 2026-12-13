@@ -3,7 +3,7 @@
 //! 그림 파일이 아니라 도형으로 그린다 (어떤 배율에서도 선명, 실제 케이스가 정해지면 아래 수치만 바꾼다).
 //! 모든 길이는 LCD 픽셀 단위 (화면 = 400 × 300). PCB 아트웍 중이라 지금 배치는 임시.
 //!
-//! 본체 버튼은 화면 버튼 입력도 맡는다: 마우스로 누를 수 있고, 키보드로 눌린 버튼도 눌린 모양으로 보인다 (게임패드는 나중에 같은 자리로).
+//! 본체 버튼은 화면 버튼 입력도 맡는다: 마우스로 누를 수 있고, 키보드로 눌린 버튼도 눌린 모양으로 보인다 (게임패드도 같은 자리로, `gamepad.rs`).
 //! 색은 기기 색이라 테마(`theme.rs`)를 따르지 않는다 (노란 본체, 2026-12-06 시안).
 
 use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Stroke, TextureId, Vec2};
@@ -262,7 +262,7 @@ pub fn parse(names: &str) -> Buttons {
     k
 }
 
-/// 키보드로 누른 버튼: 화살표, X = A, Z = B, Enter = START, Shift = SELECT.
+/// 키보드로 누른 버튼: 화살표, X = A, Z = B, Enter = START, Shift = SELECT. (게임패드는 `gamepad.rs`.)
 /// 편집기 등 글자 입력칸이 키보드를 쓰는 중이면 아무것도 누르지 않은 것으로 본다.
 pub fn keyboard(ctx: &egui::Context) -> Buttons {
     let mut k = Buttons::default();

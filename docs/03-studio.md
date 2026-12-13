@@ -14,13 +14,13 @@ Rust + egui(eframe 0.37), macOS · Linux · Windows. 모양은 baram-can-studio 
 | ③ EDITOR | 프로젝트 파일 편집 (고정폭), 저장 ⌘S. **`.lua` 는 문법 색** (아래), **줄 번호**, **오류 줄 표시 · 그 줄로 가기**, **찾기 · 바꾸기** (아래) | 정규식 찾기, 여러 파일에서 찾기 |
 | ④ CONSOLE | 게임 `log` · `print`, 불러오기 표시, 오류(빨강, 스택 추적 포함) | MCP 도구 호출 기록 |
 | ⑤ SIMULATOR | 런타임 화면, 본체 모양, 화면 버튼, 화면 마우스 = 터치, 진동하면 본체가 떨림 | 시각 · 배터리 조절 |
-| ⑥ STATS | FRAME · API · BUTTONS(눌린 버튼) · LUA HEAP(지금 / 한도 / 최고) · LUA OPS(프레임당 명령 수, 최근 1초 평균 · 최대. 자리 폭 고정이라 떨리지 않음) | 기기 프레임 시간 추정 |
+| ⑥ STATS | FRAME · API · BUTTONS(눌린 버튼) · GAMEPAD(켠 패드 이름) · LUA HEAP(지금 / 한도 / 최고) · LUA OPS(프레임당 명령 수, 최근 1초 평균 · 최대. 자리 폭 고정이라 떨리지 않음) | 기기 프레임 시간 추정 |
 | ⑥ TOUCH · TILT · VIBRATE | 화면을 마우스로 누른 자리 / 기울기 패드 (끌기, 두 번 눌러 평평) / 진동 세기 — 02-runtime.md "터치" · "진동 · 기울기" | |
 | ⑥ CLOCK | `date()` 가 보는 시각 (PC 현지 시각 + 바꾼 만큼, 바꿨으면 노랑). 값을 누르면 글로 고침 (`2026-12-07 06:59:50` · `06:59:50` · `06:59`, Enter 정함 · Esc 그만), 단추 `-1h` `-1m` `+1m` `+1h` · `now` (PC 시각으로). 바꾼 뒤에도 흐른다, 앱을 다시 켜면 PC 시각 | |
 | ⑥ SAVE | 게임 저장 파일 `save.m42` 크기 / 16 KB (없으면 `--`) | |
 | ⑦ 상태 줄 | SIM 상태(실행 · 멈춤 · 오류) · Lua 힙 · MCP (`.mcp.json` 있음) | 기기 · SD 상태 |
 
-동작하는 메뉴: File (New project · Open project · Save ⌘S · Save as template · Quit), Edit (Find ⌘F · Replace ⌘⌥F / Ctrl+H), Project (Open design.md · Check assets), File > Examples · Save copy as (06-projects.md), Run > Sound (시뮬레이터 소리를 스피커로 · 켬 끔 저장, 소리 장치가 없으면 "Sound (no audio device)" — 02-runtime.md "소리"). Studio 안 터미널은 오른쪽 끝 패널(기본) 또는 아래 패널의 CONSOLE · TERMINAL 탭 — View > Terminal · Terminal position ([08-terminal.md](08-terminal.md)), Run, View, Help (About: 버전 · 제작자 BARAM · GitHub 링크). AI (Claude Code in Studio · Ask Claude Code… · Open in terminal window · Copy command · Update CLAUDE.md · .mcp.json · MCP server settings: 이 프로젝트의 `.mcp.json` 상태 · 쓰기, 사용자 범위 등록 명령 복사, `ANTHROPIC_API_KEY` 경고 — 07 문서). Device · Check assets 는 자리만. 상태 줄 MCP: 프로젝트에 `.mcp.json` 이 있으면 `MCP .mcp.json` (연결 여부는 Claude Code 쪽이라 모른다). 프로젝트 · 틀 · 파일 감시는 [06-projects.md](06-projects.md).
+동작하는 메뉴: File (New project · Open project · Save ⌘S · Save as template · Quit), Edit (Find ⌘F · Replace ⌘⌥F / Ctrl+H), Project (Open design.md · Check assets), File > Examples · Save copy as (06-projects.md), Run > Gamepad… (아래 "게임패드"), Run > Sound (시뮬레이터 소리를 스피커로 · 켬 끔 저장, 소리 장치가 없으면 "Sound (no audio device)" — 02-runtime.md "소리"). Studio 안 터미널은 오른쪽 끝 패널(기본) 또는 아래 패널의 CONSOLE · TERMINAL 탭 — View > Terminal · Terminal position ([08-terminal.md](08-terminal.md)), Run, View, Help (About: 버전 · 제작자 BARAM · GitHub 링크). AI (Claude Code in Studio · Ask Claude Code… · Open in terminal window · Copy command · Update CLAUDE.md · .mcp.json · MCP server settings: 이 프로젝트의 `.mcp.json` 상태 · 쓰기, 사용자 범위 등록 명령 복사, `ANTHROPIC_API_KEY` 경고 — 07 문서). Device · Check assets 는 자리만. 상태 줄 MCP: 프로젝트에 `.mcp.json` 이 있으면 `MCP .mcp.json` (연결 여부는 Claude Code 쪽이라 모른다). 프로젝트 · 틀 · 파일 감시는 [06-projects.md](06-projects.md).
 
 ## 실행 흐름
 
@@ -38,7 +38,40 @@ Rust + egui(eframe 0.37), macOS · Linux · Windows. 모양은 baram-can-studio 
 | Enter / Shift | START / SELECT |
 
 - 편집기에 글자를 입력하는 중에는 게임 키가 먹지 않는다. 편집기 밖을 누르거나 F5.
-- 본체 버튼은 마우스로 눌러도 된다. 키보드로 누른 버튼도 본체에서 눌린 모양으로 보인다.
+- 본체 버튼은 마우스로 눌러도 된다. 키보드 · 게임패드로 누른 버튼도 본체에서 눌린 모양으로 보인다.
+
+## 게임패드 (`crates/app/src/gamepad.rs`)
+
+Xbox 패드 같은 게임패드를 USB · Bluetooth 로 연결하면 바로 시뮬레이터 버튼으로 들어간다 (키보드 · 마우스와 합친다).
+
+| 읽는 쪽 | 패드 |
+|---|---|
+| `gilrs` (macOS · Windows · Linux, 꽂고 뽑기 감지) | 아래를 뺀 모든 패드 |
+| macOS GameController 프레임워크 (`objc2-game-controller`) | macOS 의 Xbox · PlayStation · Switch Pro 패드 (USB vendor 045e · 054c · 057e) |
+
+- macOS 에서 Xbox 패드는 HID 로 보이지만 버튼이 표준 단추가 아니라 제조사 전용 값 하나(page 0xFF00)로 들어와서 `gilrs` 로는 아무것도 안 들어온다. 그래서 GameController 로 읽는다 (2026-12-13, Xbox Series 유선으로 확인).
+- 두 쪽 모두 매 프레임 패드 모습(눌린 단추 · 축 값)을 떠서 쓴다. 매핑 받기 = 지난 프레임과 비교해 새로 눌린 입력.
+
+| 기기 버튼 | 기본 배치 (Xbox 이름) |
+|---|---|
+| UP · DOWN · LEFT · RIGHT | D-pad, 왼쪽 스틱 (반 넘게 기울임) |
+| A | A, Y |
+| B | B, X |
+| START | Menu (≡) |
+| SELECT | View (⧉) |
+
+**Run > Gamepad…** 창:
+
+| 구역 | 하는 일 |
+|---|---|
+| PADS | 연결된 패드 목록. `Use` 를 끄면 그 패드는 시뮬레이터에 안 들어간다. 이름을 누르면 아래 MAPPING 에서 고친다. ● = 지금 뭔가 눌림, 오른쪽 = 읽는 쪽 · 매핑 출처 (`GameController` · `SDL mapping` · `driver` · `no mapping`) |
+| MAPPING | 기기 버튼마다 붙은 패드 입력. 입력을 누르면 지운다, `+` 를 누르고 패드 단추를 누르거나 스틱을 크게 기울이면 붙는다. 지금 눌린 입력은 초록 |
+| Swap A/B | A · B 줄을 맞바꾼다 (Nintendo 배치 패드) |
+| Reset to default | 이 패드의 매핑을 기본 배치로 |
+
+- 매핑은 패드 종류(gilrs UUID, GameController 는 `gc:제조사:종류`)마다 따로 앱 설정(`gamepad` 키, JSON)에 저장한다. 고친 적 없는 패드는 기본 배치 (`(default)` 로 표시).
+- 흔한 패드는 SDL 매핑으로 표준 이름(A · B · D-pad …)이 된다. 매핑이 없는 패드는 단추가 원시 코드 `#번호` 로 잡힌다 (그 OS · 그 패드에서만 맞음).
+- 패드 진동은 아직 없다 (`gilrs` 가 macOS 진동을 지원하지 않음).
 
 ## 시뮬레이터 화면
 

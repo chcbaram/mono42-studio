@@ -21,3 +21,9 @@ portable-pty = "0.9.0"
 vt100 = "0.18.1"
 cpal = "0.18.2"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+gilrs = "0.11.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSArray"] }
+objc2-game-controller = { version = "0.3.2", default-features = false, features = ["std", "GCController", "GCExtendedGamepad", "GCControllerButtonInput", "GCControllerDirectionPad", "GCControllerAxisInput", "GCControllerElement", "GCPhysicalInputProfile", "GCDevice"] }

@@ -1,0 +1,21 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Run Studio",
+      "type": "shell",
+      "command": "cargo run -p mono42-studio",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$rustc"],
+      "presentation": { "panel": "dedicated", "clear": true }
+    },
+    {
+      "label": "Run Studio (release)",
+      "type": "shell",
+      "command": "cargo run -p mono42-studio --release",
+      "group": "build",
+      "problemMatcher": ["$rustc"],
+      "presentation": { "panel": "dedicated", "clear": true }
+    }
+  ]
+}

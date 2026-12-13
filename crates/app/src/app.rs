@@ -21,6 +21,7 @@ const KEY_PROJECT: &str = "project_dir";
 const KEY_ROOT: &str = "projects_root";
 const KEY_TERM: &str = "terminal_app";
 const KEY_TERM_POS: &str = "terminal_pos";
+const KEY_GAMEPAD: &str = "gamepad";
 /// 프로젝트 폴더를 훑어 바뀐 파일을 찾는 간격.
 const WATCH_EVERY: Duration = Duration::from_millis(500);
 /// 편집기에서 여는 파일 (글자 파일).
@@ -80,6 +81,8 @@ pub struct App {
     /// 키보드로 누른 버튼 · 본체를 마우스로 누른 버튼.
     keys: Buttons,
     mouse: Buttons,
+    /// 게임패드 (Xbox 패드 등). 누른 버튼은 `keys` 에 합친다.
+    pads: crate::gamepad::Pads,
     /// 마우스로 LCD 화면을 누르고 있는 자리 (화면 픽셀) = 터치.
     touch: Option<(i32, i32)>,
     /// 기울기 (g, STATS 의 패드로 정함). 놓은 판 = (0, 0).
@@ -160,6 +163,7 @@ impl App {
             audio: crate::audio::Audio::new(),
             keys: Buttons::default(),
             mouse: Buttons::default(),
+            pads: crate::gamepad::Pads::new(get(KEY_GAMEPAD).as_deref()),
             touch: None,
             tilt: (0.0, 0.0),
             clock_off: 0,
@@ -1268,6 +1272,9 @@ impl App {
                 theme::menu_sep(ui);
                 let sound = if self.audio.device.is_some() { "Sound" } else { "Sound (no audio device)" };
                 m.check(ui, &mut self.sound_on, sound); // 끄면 다음 프레임에 쌓인 소리도 버린다
+                if ui.button(m.item("Gamepad…")).clicked() {
+                    self.pads.show_window();
+                }
                 if ui.button(m.item("Clear console")).clicked() {
                     self.sim.clear_log();
                 }
@@ -1612,6 +1619,14 @@ impl App {
                 theme::text(ui, names.join(" "), Tone::Info)
             });
             ui.end_row();
+            theme::field(ui, "gamepad");
+            let pads = self.pads.names();
+            ui.label(if pads.is_empty() {
+                theme::text(ui, "--", Tone::Dim)
+            } else {
+                theme::text(ui, pads.join(", "), Tone::Info)
+            });
+            ui.end_row();
             let vm = self.sim.vm();
             theme::field(ui, "lua heap");
             let kb = |b: usize| b as f32 / 1024.0;
@@ -1894,6 +1909,7 @@ impl eframe::App for App {
         }
         storage.set_string(KEY_ROOT, self.projects_root.display().to_string());
         storage.set_string(KEY_TERM, self.term_app.clone());
+        storage.set_string(KEY_GAMEPAD, self.pads.to_json());
         if std::env::var_os("MONO42_TERM_POS").is_none() {
             storage.set_string(KEY_TERM_POS, if self.term_right { "right" } else { "bottom" }.to_string());
         }
@@ -1923,7 +1939,7 @@ impl eframe::App for App {
         if f8 {
             self.sim.paused = !self.sim.paused;
         }
-        self.keys = shell::keyboard(ctx) | self.shot.as_ref().map_or(Buttons::default(), |s| s.hold);
+        self.keys = shell::keyboard(ctx) | self.pads.poll() | self.shot.as_ref().map_or(Buttons::default(), |s| s.hold);
         self.sim.set_touch(self.touch);
         self.sim.set_tilt(self.tilt.0, self.tilt.1);
         if f10 {
@@ -2008,6 +2024,7 @@ impl eframe::App for App {
         self.ask_dialog_ui(&ctx);
         self.new_dialog_ui(&ctx);
         self.template_dialog_ui(&ctx);
+        self.pads.window_ui(&ctx);
     }
 }
 

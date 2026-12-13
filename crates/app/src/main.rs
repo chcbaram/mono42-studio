@@ -8,6 +8,7 @@ mod audio;
 mod cli;
 mod dev;
 mod find;
+mod gamepad;
 mod highlight;
 mod icon;
 mod link;

@@ -684,7 +684,7 @@ fn close_tag_paint(painter: &egui::Painter, rect: egui::Rect, hovered: bool, sty
 /// 움직이고 크기를 바꿀 수 있는 창 (모달 아님). 모양은 대화상자와 같다. Esc 로 닫힌다.
 /// 처음에는 메뉴 막대 · 장치 줄 아래 왼쪽에 연다 (신호 편집기처럼 옆 화면과 같이 보는 창).
 pub fn window(ctx: &egui::Context, title: &str, open: &mut bool, size: [f32; 2], add: impl FnOnce(&mut egui::Ui)) {
-    window_at(ctx, title, open, size, None, [true, true], add);
+    window_at(ctx, title, open, size, Place::Left, [true, true], add);
 }
 
 /// `window` 와 같고 화면 가운데 위쪽에 연다 (펌웨어 업데이트처럼 그 일만 하는 창). 위치는 기억하지 않는다:
@@ -700,7 +700,30 @@ pub fn window_centered(
     resizable: [bool; 2],
     add: impl FnOnce(&mut egui::Ui),
 ) {
-    window_at(ctx, title, open, size, Some(place), resizable, add);
+    window_at(ctx, title, open, size, Place::Top(place), resizable, add);
+}
+
+/// `window_centered` 와 같고 프로그램 창 한가운데(가로 · 세로)에 연다. 설정 창처럼 내용 높이가 거의 그대로인 창.
+pub fn window_middle(
+    ctx: &egui::Context,
+    title: &str,
+    open: &mut bool,
+    size: [f32; 2],
+    place: bool,
+    resizable: [bool; 2],
+    add: impl FnOnce(&mut egui::Ui),
+) {
+    window_at(ctx, title, open, size, Place::Middle(place), resizable, add);
+}
+
+/// 창을 처음 놓는 자리. `bool` = 이번 프레임에 그 자리로 옮긴다 (연 뒤 처음).
+enum Place {
+    /// 메뉴 막대 · 장치 줄 아래 왼쪽 (위치 기억).
+    Left,
+    /// 가로 가운데 · 위쪽.
+    Top(bool),
+    /// 한가운데.
+    Middle(bool),
 }
 
 fn window_at(
@@ -708,8 +731,7 @@ fn window_at(
     title: &str,
     open: &mut bool,
     size: [f32; 2],
-    // Some 이면 가운데 위쪽 창, Some(true) 인 프레임에 그 자리로 옮긴다
-    center: Option<bool>,
+    place: Place,
     resizable: [bool; 2],
     add: impl FnOnce(&mut egui::Ui),
 ) {
@@ -728,19 +750,28 @@ fn window_at(
         .frame(frame)
         .resizable(resizable)
         .default_size(size);
-    let r = if let Some(place) = center {
-        // 가로는 가운데, 위 가장자리는 화면 위에서 조금 아래: 높이가 바뀌면 아래쪽만 줄고 는다
-        // (가운데 기준이면 높이가 바뀔 때 위 가장자리도 움직였다)
-        let top = screen.top() + (screen.height() * 0.14).max(60.0);
-        let r = r.pivot(egui::Align2::CENTER_TOP).default_pos([screen.center().x, top]);
-        if place {
-            r.current_pos([screen.center().x, top])
-        } else {
-            r
+    let r = match place {
+        Place::Middle(now) => {
+            let r = r.pivot(egui::Align2::CENTER_CENTER).default_pos(screen.center());
+            if now {
+                r.current_pos(screen.center())
+            } else {
+                r
+            }
         }
-    } else {
+        Place::Top(place) => {
+            // 가로는 가운데, 위 가장자리는 화면 위에서 조금 아래: 높이가 바뀌면 아래쪽만 줄고 는다
+            // (가운데 기준이면 높이가 바뀔 때 위 가장자리도 움직였다)
+            let top = screen.top() + (screen.height() * 0.14).max(60.0);
+            let r = r.pivot(egui::Align2::CENTER_TOP).default_pos([screen.center().x, top]);
+            if place {
+                r.current_pos([screen.center().x, top])
+            } else {
+                r
+            }
+        }
         // 메뉴 막대 · 장치 줄을 가리지 않게 그 아래에서 연다
-        r.default_pos([60.0, 100.0])
+        Place::Left => r.default_pos([60.0, 100.0]),
     };
     let r = r.show(ctx, |ui| add(ui));
     if let Some(r) = r {
