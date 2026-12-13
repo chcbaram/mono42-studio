@@ -1443,9 +1443,18 @@ local function buildDynamic(push)
     end, (c.ox == 0 and c.oy == 0 and c.oz == 0) and "c" .. ci .. ":" .. X .. "," .. Y .. "," .. Z or nil)
   end
   for _, c in ipairs(cells) do push(cellItemBB(c), depth(c.x, c.y, c.z + 0.4), function() drawCell(c) end) end
+  -- 주인공 깊이: 서 있는 방 (TH = 0) 에서는 칸으로 — 발 높이 h 아래 블록 (앞 칸 · 앞 대각선 칸 바닥까지, 깊이 ≤ 칸 + h + 2.5) 보다
+  -- 뒤에, 발 높이 이상 앞 블록 (깊이 ≥ 칸 + h + 2.5) 보다 앞에 그린다. 깊이가 같으면 블록 z 로 (hz = h − 0.5, drawMerged).
+  -- 가운데 깊이 + 0.45 로 하면 칸 안 자리에 따라 발 아래 앞 바닥 윗면이 주인공 아랫부분을 덮었다.
+  local hk, hz = depth(hero.x, hero.y, hero.z) + 0.45, nil
+  if TH == 0 then
+    local a, b = rot(hero.x, hero.y)
+    local h = floor(hero.z + 0.01)
+    hk, hz = floor(a) + floor(b) + h + 2.5, h - 0.5
+  end
   -- 먼지: 주인공 뒤 · 앞 두 묶음, 묶음마다 밀도장 한 장으로 모아 한 번에 디더
   do
-    local hd = depth(hero.x, hero.y, hero.z)
+    local hd = depth(hero.x, hero.y, hero.z) -- 앞 · 뒤 나누기는 실제 깊이로, 그리는 깊이는 주인공 (hk) 바로 앞 · 뒤
     local groups = { {}, {} }
     for _, p in ipairs(parts) do
       if p.kind ~= "spark" then
@@ -1471,7 +1480,7 @@ local function buildDynamic(push)
           gb[1] = min(gb[1], e.b[1]); gb[2] = min(gb[2], e.b[2]); gb[3] = max(gb[3], e.b[3]); gb[4] = max(gb[4], e.b[4])
         end
         k = k + 0.1
-        push(gb, gi == 1 and min(k, hd + 0.44) or max(k, hd + 0.46), function()
+        push(gb, gi == 1 and min(k, hk - 0.01) or max(k, hk + 0.01), function()
           for _, e in ipairs(g) do e.f() end
           flushDust()
         end)
@@ -1479,7 +1488,7 @@ local function buildDynamic(push)
     end
   end
   for _, p in ipairs(parts) do if p.kind == "spark" then local q = proj(p.x, p.y, p.z); push({ q[1] - 4, q[2] - 4, q[1] + 4, q[2] + 4 }, depth(p.x, p.y, p.z) + 0.2, function() drawSpark(p) end) end end
-  if phase ~= "fall" or phaseT >= 30 or phaseT % 4 < 2 then push(heroBB(), depth(hero.x, hero.y, hero.z) + 0.45, drawHero) end
+  if phase ~= "fall" or phaseT >= 30 or phaseT % 4 < 2 then push(heroBB(), hk, drawHero, nil, nil, hz) end
 end
 
 -- 정적 배경 캐시: 방이 서 있으면 (TH = 0) 정적 목록 (세계 좌표 = OX, OY 가 0 일 때의 화면 좌표, 그리는 순서) 을
@@ -1494,7 +1503,16 @@ local function staticKey()
   return table.concat(t, ",")
 end
 local function bbHit(a, b) return a[1] <= b[3] and b[1] <= a[3] and a[2] <= b[4] and b[2] <= a[4] end
-local function byK(a, b) if a.k ~= b.k then return a.k < b.k end return a.i < b.i end
+-- 깊이 k, 같으면 z (정적 = 블록 z, 구덩이 −1 · 움직이는 것 = kz, 없으면 정적 다음), 같으면 넣은 순 — drawMerged 와 같은 순서.
+-- 깊이 (x + y + z) 가 같은 블록끼리는 화면에서 겹치지 않아 z 로 줄 세워도 그림은 같다.
+local ZDYN = 1e9
+local function tieZ(t) if t.kz then return t.kz end local a = t.a; return a and a.z or -1 end
+local function byK(a, b)
+  if a.k ~= b.k then return a.k < b.k end
+  local za, zb = tieZ(a), tieZ(b)
+  if za ~= zb then return za < zb end
+  return a.i < b.i
+end
 
 local render
 ;(function() -- 배경 · 영역 다시 그리기 (메인 청크의 지역 변수 한도 200 을 넘지 않게 함수 안에)
@@ -1535,6 +1553,10 @@ local function buildStaticList(key)
   for q = lo, hi do
     local l = bk[q]
     if l then
+      if #l > 1 then -- 같은 깊이는 z 순 (byK 와 같게), 같으면 넣은 순
+        for m = 1, #l do l[m].j = m end
+        table.sort(l, function(a, b) local za, zb = a.z or -1, b.z or -1; if za ~= zb then return za < zb end return a.j < b.j end)
+      end
       for m = 1, #l do
         local it = l[m]
         n = n + 1; ord[n] = it; it.j = n
@@ -1589,7 +1611,7 @@ local function drawMerged(r, kmin, list, nd)
   while a <= ns or b <= nd do
     if heroSnap then heroAfter = true end
     local s, d = a <= ns and sitems[QOUT[a]], b <= nd and list[b]
-    if s and (not d or s.k <= d.k) then
+    if s and (not d or s.k < d.k or (s.k == d.k and (s.z or -1) < d.kz)) then
       local sn = s.sn
       if sn then spr(sn, s.wx + OX, s.wy + OY) else s.f(s) end
       a = a + 1
@@ -1658,18 +1680,18 @@ render = function()
     saveOX = nil
     cls(0)
     local items = {}
-    local function push(b, k, f, a) items[#items + 1] = { k = k, i = #items + 1, f = f, a = a } end
+    local function push(b, k, f, a, kz) items[#items + 1] = { k = k, i = #items + 1, f = f, a = a, kz = kz } end
     buildStatic(push, false)
-    buildDynamic(function(b, k, f) push(b, k, f) end)
+    buildDynamic(function(b, k, f, sig, scr, kz) push(b, k, f, nil, kz or ZDYN) end)
     heroSnap = nil
     table.sort(items, byK)
     for _, it in ipairs(items) do if heroSnap then heroAfter = true end; it.f(it.a) end
   else
     local dyn, n, seen = {}, 0, {}
     for m = #PARK, 1, -1 do PARK[m] = nil end
-    buildDynamic(function(b, k, f, sig, scr)
+    buildDynamic(function(b, k, f, sig, scr, kz)
       n = n + 1
-      local it = { k = k, i = 100000 + n, f = f, b = b, sig = sig, scr = scr }
+      local it = { k = k, i = 100000 + n, f = f, b = b, sig = sig, scr = scr, kz = kz or ZDYN }
       -- 주차는 앞 프레임에도 같은 열쇠 (모습) 였던 것만 — 움직이는 리프트 · 문은 열쇠가 매번 바뀌어 그냥 움직이는 것으로
       if sig then seen[sig] = true end
       if sig and sigPrev[sig] then PARK[#PARK + 1] = it else dyn[#dyn + 1] = it end
