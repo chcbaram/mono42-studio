@@ -1,7 +1,7 @@
 -- main.lua — CUBE: 정육면체 로봇이 아이소 뷰의 방을 돌려 가며 출구 발판까지 가는 1비트 블록 액션.
 -- 브라우저 프로토타입 「CUBE — MONO42 블록 액션」(game.js) 과 전달 문서의 공식 · 상수를 그대로 옮겼다.
--- 조작: 십자키 이동 (화면 대각선: ↑ 오른쪽 위, → 오른쪽 아래), A 점프 (짧게 = 낮게) · 공중에서 누르고 있으면 활공,
---       B + ◀ / ▶ 방 돌리기, START 멈춤 메뉴 (계속 · 다시 하기 · 스테이지 선택).
+-- 조작: 십자키 이동 (화면 대각선: ↑ 오른쪽 위, → 오른쪽 아래), B 점프 (짧게 = 낮게) · 공중에서 누르고 있으면 활공,
+--       A + ◀ / ▶ 방 돌리기, START 멈춤 메뉴 (계속 · 다시 하기 · 스테이지 선택).
 -- 논리 60 틱/초 (화면 30 fps 한 번에 두 틱), 그림은 매 프레임 전부 다시 그린다 (화가 알고리즘).
 
 local ART = require("art")
@@ -904,7 +904,7 @@ local function hud()
     end
     txt(s2, 200 - textW(s2) // 2, 146, 0)
     if (tick >> 5) % 2 == 0 then
-      local s3 = phase == "end" and "A: 처음부터" or "A: 다음 스테이지"
+      local s3 = phase == "end" and "B: 처음부터" or "B: 다음 스테이지"
       txt(s3, 200 - textW(s3) // 2, 190, 0)
     end
   end
@@ -1241,10 +1241,10 @@ local function menuInput()
     if menu.sel == 2 then load(stageIdx)
     elseif menu.sel == 3 then totalCells = 0; load(menu.stage) end
     menu = nil
-    jumpPrev = true          -- 메뉴를 닫은 A 가 점프가 되지 않게
   elseif btnp("b") or btnp("start") then
     menu = nil
   end
+  if not menu then jumpPrev = true end   -- 메뉴를 닫은 B 가 점프가 되지 않게
 end
 
 -- ── 생명주기 ─────────────────────────────────────────────────
@@ -1256,7 +1256,7 @@ end
 function update()
   if menu then menuInput(); return end
   if btnp("start") then menu = { sel = 1, stage = stageIdx }; return end
-  local rotHeld = btn("b")
+  local rotHeld = btn("a")
   if rotHeld then
     if btnp("left") then rotate(1) elseif btnp("right") then rotate(-1) end
   end
@@ -1264,7 +1264,7 @@ function update()
   keys.down = not rotHeld and btn("down")
   keys.left = not rotHeld and btn("left")
   keys.right = not rotHeld and btn("right")
-  keys.jump = btn("a")
+  keys.jump = btn("b")
   step(); step()     -- 논리 60 틱 = 화면 30 fps 한 번에 두 틱
 end
 
