@@ -427,8 +427,8 @@ pub fn run_cmd(args: &[String]) -> Result<(String, bool), String> {
         // 기기 어림이 ms 이상인 프레임마다: 어림 · 명령 수 · 그리기 일
         for (f, ops, c, d) in r.trace.iter().filter(|t| t.2.total() >= ms) {
             out.push_str(&format!(
-                "-- frame {f:>4}: {:>6.1} ms (lua {:>5.1} · draw {:>5.1}) ops {:>6} | poly {} rows {} edges · span {} · pset {} · bits {} · spr {} · glyph {} · copy {} · fog {} · iso {}\n",
-                c.total(), c.lua, c.draw, ops, d.poly_rows, d.poly_edges, d.span, d.pset, d.bits, d.spr_rows, d.glyph, d.copy, d.fog_px, d.iso_cells
+                "-- frame {f:>4}: {:>6.1} ms (lua {:>5.1} · draw {:>5.1}) ops {:>6} | poly {} rows {} edges {} calls · span {} ({} B) · pset {} · bits {} · spr {} · glyph {} · copy {} · fog {} · iso {}\n",
+                c.total(), c.lua, c.draw, ops, d.poly_rows, d.poly_edges, d.polys, d.span, d.span_bytes, d.pset, d.bits, d.spr_rows, d.glyph, d.copy, d.fog_px, d.iso_cells
             ));
         }
     }

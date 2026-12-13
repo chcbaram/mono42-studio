@@ -94,15 +94,6 @@ local function polySprite(key, p, k) -- 볼록 사각형 p (정수 상대 좌표
   return s
 end
 local function faceSprite(f, k) return polySprite(f .. k, FACE_POLY[f], k) end
--- 윗면 안쪽 사각형 (u, v 0 ~ 1 의 s ~ 1 − s) — 기준점 T2 상대. proj 의 반올림과 같다 (정수 + 상대값 반올림)
-local function insetSprite(sv, k)
-  local p = {}
-  for _, uv in ipairs({ { sv, sv }, { 1 - sv, sv }, { 1 - sv, 1 - sv }, { sv, 1 - sv } }) do
-    local u, v = uv[1], uv[2]
-    p[#p + 1] = { floor((u - v) * S + 0.5), floor((u + v - 2) * S / 2 + 0.5) }
-  end
-  return polySprite("in" .. sv .. k, p, k)
-end
 local FAST_VIS_E, FAST_VIS_S, FAST_VIS_ES = { "E" }, { "S" }, { "E", "S" }
 local function cube0(x, y, z, o)
   local hide = o.hide
@@ -338,8 +329,7 @@ end
 -- ── 상태 ─────────────────────────────────────────────────────
 local st, Hm, crates, lifts, cells, sws, gates, crumbles, exit, hero, parts, sdust
 local tick, phase, phaseT, msg, msgT, rotA, cellsGot, lastSafe
-local staticCache = nil -- 정적 목록 (render, 세계 좌표). 높이 지도가 바뀌면 (load · remap) 버린다
-local resetWorld       -- 정적 블록 목록 (WORLD) 버리기 — 그리기 쪽에서 정한다
+local resetWorld       -- 방 모양이 바뀜 (iso 격자 다시) — 그리기 쪽에서 정한다
 local stageIdx, totalCells = 1, 0
 local jumpPrev = false
 local prevFoot, idleT = nil, 0
@@ -348,7 +338,6 @@ local keys = {}
 local camUpdate
 
 local function load(i)
-  staticCache = nil
   resetWorld()
   stageIdx = i; st = STAGES[i]; N = #st.h
   MAXH = 0
@@ -381,7 +370,6 @@ end
 
 -- ── 회전 ─────────────────────────────────────────────────────
 local function remap(d) -- 세계를 90도 돌려 다시 배치 (d = +1: TH = +90도와 같은 모습)
-  staticCache = nil
   resetWorld()
   local function Rc(x, y) if d > 0 then return N - 1 - y, x else return y, N - 1 - x end end
   local function Rp(x, y) if d > 0 then return N - y, x else return y, N - x end end
@@ -952,15 +940,6 @@ local function hud()
   end
 end
 
--- 화면에 보일 수 있는 칸 기둥의 y 범위 (x 마다). TH = 0 이면 식으로 바로, 돌 때는 방 전체.
--- 화면 x = OX + (x - y)·S,  화면 y = OY + (x + y + 1)·S/2 − z·S  →  x − y 와 x + y 의 범위로 자른다.
-local function colRange(x)
-  if TH ~= 0 then return 0, N - 1 end
-  local dlo, dhi = floor((-2 * S - OX) / S), ceil((W + 2 * S - OX) / S)
-  local slo, shi = floor((-3 * S - OY) * 2 / S - 1), ceil((H + 3 * S - OY + MAXH * S) * 2 / S - 1)
-  return max(0, x - dhi, slo - x), min(N - 1, x - dlo, shi - x)
-end
-
 -- 그릴 것마다 화면 범위 (x0, y0, x1, y1) — 정적 배경 캐시에서 다시 그릴 곳을 고른다. 넉넉하게 (테두리 · 장식 포함).
 local function cellBB(x, y, z0, z1) -- 바닥 한 칸 (x, y) ~ (x + 1, y + 1), 높이 z0 ~ z1 인 상자
   local px, top = projf(x + 0.5, y + 0.5, z1)
@@ -984,273 +963,16 @@ local function heroBB()
 end
 
 -- ── 정적 배경 ────────────────────────────────────────────────
--- 움직이지 않는 것: 바깥 벽 · 구덩이 · 고정 블록 (스위치 · 출구 무늬 포함).
--- 블록마다 그리기 정보 (가려진 면 · 윗 테두리 · 장식) 는 방 모양이 바뀔 때 (load · remap) 한 번만 만든다 (WORLD).
--- 프레임마다는 보이는지 · 깊이만 본다 — 방이 도는 동안 · 캐시를 다시 만들 때 Lua 명령과 새 표를 아낀다.
+-- 움직이지 않는 것 (바깥 벽 · 구덩이 · 고정 블록 · 스위치 · 출구 무늬) 은 런타임 아이소 렌더러 iso 가 그린다 (render 안 isoBuild).
 
--- 격자점 투영 캐시: 정수 (x, y) 마다 화면 X (반올림) · z = 0 의 Y (반올림 전). 높이 z 의 Y = round(Y0 − z·S).
--- proj 와 같은 식 · 같은 순서라 값이 점 하나까지 같다. TH · OX · OY 가 바뀌면 다시 (vbegin).
-local VX, VY0, VSt = {}, {}, {}
-local vstamp, vTH, vOX, vOY = 0, nil, nil, nil
-local function vbegin()
-  if TH ~= vTH or OX ~= vOX or OY ~= vOY then vstamp = vstamp + 1; vTH, vOX, vOY = TH, OX, OY end
-end
-local function vcol(x, y) -- 열쇠 (캐시에 채워 둔다)
-  local k = (x + 2) * 64 + y + 2
-  if VSt[k] ~= vstamp then
-    local a, b = rot(x, y)
-    VX[k] = round(OX + (a - b) * S); VY0[k] = OY + (a + b) * S / 2; VSt[k] = vstamp
-  end
-  return k
-end
-
--- 이번 프레임 면 방향 (faceVis 를 블록마다 부르지 않게) — VIS 는 cuboid 위에
-local FACEBIT = { N = 1, E = 2, S = 4, W = 8 }
-local VISM = 0 -- 이번 프레임 보이는 옆면 비트
+-- 이번 프레임 면 방향 (faceVis 를 상자마다 부르지 않게) — VIS 는 cuboid 위에
 local function visBegin()
-  VISM = 0
-  for _, f in ipairs(FACES) do local v = faceVis(f); VIS[f] = v; if v then VISM = VISM | FACEBIT[f] end end
+  for _, f in ipairs(FACES) do VIS[f] = faceVis(f) end
 end
 
--- 한 칸 정육면체 (정수 자리) — cuboid · cube0 과 같은 그림, 꼭짓점은 캐시에서, 면 테두리는 poly 외곽선 한 번
-local FP = { {}, {}, {} }          -- 보이는 면 점 (8 개씩)
-local TP = {}                      -- 윗면 점
--- 서 있는 방, 장식 없는 블록 한 칸을 통째로 스프라이트 한 장 (49×49, 기준점 T2 가 가운데) 으로 — 아래 TH = 0 길과 같은 점:
--- 면 스프라이트 (원점이 4 의 배수만큼 떨어져 회색 무늬도 같다) 를 겹치고, 윤곽 · 윗 테두리는 C line 과 같은 Bresenham.
--- 모양 (무늬 · 보이는 면 · 윗 테두리) 마다 하나, o (같은 모양끼리 나눠 쓰는 표) 에 기억한다.
-local cubeS, compSprite
-do -- (메인 청크의 지역 변수 한도 200 을 넘지 않게 블록 안에)
-local COMP, nComp = {}, 0
-compSprite = function(o)
-  local hide = o.hide or EMPTY
-  local showE = o.right and not hide.E
-  local showS = o.left and not hide.S
-  local hasTop = o.top and not hide.T
-  if not (showE or showS or hasTop) then o.cs = false; return false end
-  local te = o.topEdges
-  local tN, tE, tS, tW = not te or te.N, not te or te.E, not te or te.S, not te or te.W
-  local key = (showE and o.right or "-") .. (showS and o.left or "-") .. (hasTop and o.top or "-")
-    .. (hasTop and ((tN and 8 or 0) + (tE and 4 or 0) + (tS and 2 or 0) + (tW and 1 or 0)) or "") .. (o.win and "w" or "")
-  local cs = COMP[key]
-  if cs == nil then
-    local G, DOTS = {}, string.rep(".", 49)
-    for r = 1, 49 do G[r] = DOTS end
-    local function put(sp) -- 스프라이트 줄 겹치기 (볼록이라 줄마다 '.' 아닌 한 토막, '.' 은 투명)
-      for r, row in ipairs(sp.rows) do
-        local a = row:find("[^.]")
-        if a then
-          local b = #row - (row:reverse():find("[^.]")) + 1
-          local gr, c0 = sp.oy + r + 24, sp.ox + 24 + a -- G 줄 · 시작 칸 (1 부터)
-          local g = G[gr]
-          G[gr] = g:sub(1, c0 - 1) .. row:sub(a, b) .. g:sub(c0 + b - a + 1)
-        end
-      end
-    end
-    local function seg(x0, y0, x1, y1) -- m42_line 과 같은 점
-      local dx, sx = abs(x1 - x0), x0 < x1 and 1 or -1
-      local dy, sy = -abs(y1 - y0), y0 < y1 and 1 or -1
-      local err = dx + dy
-      while true do
-        local g, c = G[y0 + 25], x0 + 25
-        G[y0 + 25] = g:sub(1, c - 1) .. "#" .. g:sub(c + 1)
-        if x0 == x1 and y0 == y1 then break end
-        local e2 = 2 * err
-        if e2 >= dy then err = err + dy; x0 = x0 + sx end
-        if e2 <= dx then err = err + dx; y0 = y0 + sy end
-      end
-    end
-    if showE then put(faceSprite("E", o.right)) end
-    if showS then put(faceSprite("S", o.left)) end
-    if hasTop then put(faceSprite("T", o.top)) end
-    if o.win then -- 벽 창 (fdecal u 0.3 ~ 0.7, v 0.25 ~ 0.75, 검정): 면 위 점을 T2 상대로 (proj 반올림과 같다)
-      local function wp(f, u, v)
-        if f == "E" then return { floor((1 - u) * S + 0.5), floor((u - 1) * S / 2 - (v - 1) * S + 0.5) } end
-        return { floor(-u * S + 0.5), floor(-u * S / 2 - (v - 1) * S + 0.5) }
-      end
-      for _, f in ipairs({ "E", "S" }) do
-        if (f == "E" and showE) or (f == "S" and showS) then
-          put(polySprite("win" .. f, { wp(f, 0.3, 0.25), wp(f, 0.7, 0.25), wp(f, 0.7, 0.75), wp(f, 0.3, 0.75) }, "k"))
-        end
-      end
-    end
-    if showE then seg(24, 12, 0, 24); seg(0, 24, 0, 0); seg(0, 0, 24, -12); seg(24, -12, 24, 12) end
-    if showS then seg(0, 24, -24, 12); seg(-24, 12, -24, -12); seg(-24, -12, 0, 0); seg(0, 0, 0, 24) end
-    if hasTop then
-      if tN then seg(0, -24, 24, -12) end
-      if tE then seg(24, -12, 0, 0) end
-      if tS then seg(0, 0, -24, -12) end
-      if tW then seg(-24, -12, 0, -24) end
-    end
-    local rows = G
-    nComp = nComp + 1
-    cs = "cb" .. nComp
-    sprite(cs, rows)
-    COMP[key] = cs
-  end
-  o.cs = cs
-  return cs
-end
-
-cubeS = function(x, y, z, o)
-  local hide = o.hide or EMPTY
-  if TH == 0 and (not o.deco or o.win) then
-    local cs = o.cs
-    if cs == nil then cs = compSprite(o) end
-    if cs then
-      local kc = vcol(x + 1, y + 1)
-      spr(cs, VX[kc] - 24, floor(VY0[kc] - (z + 1) * S + 0.5) - 24)
-    end
-    return
-  end
-  if TH == 0 then
-    -- cube0 과 같다 (면 스프라이트)
-    local showE = o.right and not hide.E
-    local showS = o.left and not hide.S
-    local hasTop = o.top and not hide.T
-    if not (showE or showS or hasTop) then return end
-    local kc = vcol(x + 1, y + 1)
-    local px, py = VX[kc], floor(VY0[kc] - (z + 1) * S + 0.5)
-    local s
-    if showE then s = faceSprite("E", o.right); spr(s.name, px + s.ox, py + s.oy) end
-    if showS then s = faceSprite("S", o.left); spr(s.name, px + s.ox, py + s.oy) end
-    if hasTop then s = faceSprite("T", o.top); spr(s.name, px + s.ox, py + s.oy) end
-    if o.deco then o.deco(showE and showS and FAST_VIS_ES or showE and FAST_VIS_E or showS and FAST_VIS_S or EMPTY) end
-    local T0x, T0y, T1x, T1y, T3x, T3y = px, py - 24, px + 24, py - 12, px - 24, py - 12
-    local p = FP[1]
-    if showE then p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8] = px + 24, py + 12, px, py + 24, px, py, T1x, T1y; poly(p, 1) end
-    if showS then p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8] = px, py + 24, px - 24, py + 12, T3x, T3y, px, py; poly(p, 1) end
-    if hasTop then
-      local te = o.topEdges
-      if not te or te.N then line(T0x, T0y, T1x, T1y, 1) end
-      if not te or te.E then line(T1x, T1y, px, py, 1) end
-      if not te or te.S then line(px, py, T3x, T3y, 1) end
-      if not te or te.W then line(T3x, T3y, T0x, T0y, 1) end
-    end
-    return
-  end
-end
-end
-local function drawStatic(it) cubeS(it.x, it.y, it.z, it.o) end
-local function drawPit(it) -- 윗면 스프라이트 (무늬가 화면이 아니라 칸에 붙는다 → 카메라를 밀어도 같은 그림)
-  local kc = vcol(it.x + 1, it.y + 1)
-  local s = faceSprite("T", "d")
-  spr(s.name, VX[kc] + s.ox, floor(VY0[kc] + 0.6 * S + 0.5) + s.oy)
-end
-
-local WORLD = nil -- { walls = { W = {...}, N =, E =, S = }, pits = {...}, cols = { [x] = { 블록 ... } } }
 local WH = 3      -- 바깥 벽 높이
-local WGEN = 0 -- 방 모양 세대 (load · remap 마다) — 정적 목록 열쇠에
--- 방 모양이 바뀌면 (load · remap) 옛 블록 표 · 정적 목록은 버리고 한 번 모아 치운다: 새 표를 만들 때 옛 것과 겹쳐
--- 힙 최고가 GC 때를 따라 흔들리지 않게 (도는 동안 쓰레기가 적으면 GC 가 늦게 돌아 900 KB 를 넘었다)
--- 옛 블록 표는 버리지 않고 모아 두었다가 새 방에 다시 쓴다 (방을 돌릴 때마다 수백 개 — 쓰레기가 한 번에 200 KB 넘게 생겨 힙 최고가 튀었다)
-local IPOOL, nIPOOL = {}, 0
-local function recycle(list) for _, it in ipairs(list) do nIPOOL = nIPOOL + 1; IPOOL[nIPOOL] = it end end
-local function newItem(x, y, z, o, f, top, hide, pit)
-  local it
-  if nIPOOL > 0 then it = IPOOL[nIPOOL]; IPOOL[nIPOOL] = nil; nIPOOL = nIPOOL - 1 else it = {} end
-  it.x, it.y, it.z, it.o, it.f, it.top, it.hide, it.pit = x, y, z, o, f, top, hide, pit
-  return it
-end
-resetWorld = function()
-  if WORLD then
-    for _, l in pairs(WORLD.walls) do recycle(l) end
-    recycle(WORLD.pits)
-    for _, l in pairs(WORLD.cols) do recycle(l) end
-  end
-  WORLD = nil; WGEN = WGEN + 1
-end
-local function buildWorld()
-  local w = { walls = {}, pits = {}, cols = {} }
-  local WO = {} -- 창 없는 벽 그리기 정보 (높이마다 하나)
-  -- 바깥 벽: z = 1 줄에 한 칸 걸러 검은 창
-  for _, side in ipairs({ "W", "N", "E", "S" }) do
-    local list = {}
-    for i = -1, N do
-      local wx = side == "W" and -1 or side == "E" and N or i
-      local wy = side == "N" and -1 or side == "S" and N or i
-      local skip = (side == "W" or side == "E") and (i < 0 or i >= N)
-      if not skip then
-        for z = 0, WH - 1 do
-          local o
-          if z == 1 and (i + 100) % 2 == 0 then
-            o = { top = false, left = "l", right = "l", hide = { T = true }, win = true } -- 창은 통스프라이트에 (compSprite)
-          else
-            o = WO[z]
-            if not o then o = { top = z == WH - 1 and "w" or false, left = "l", right = "l", hide = { T = z < WH - 1 } }; WO[z] = o end
-          end
-          list[#list + 1] = newItem(wx, wy, z, o, drawStatic)
-        end
-      end
-    end
-    w.walls[side] = list
-  end
-  -- 구덩이 · 고정 블록
-  local swAt = {}
-  for _, s in ipairs(sws) do swAt[s.x * 64 + s.y] = s end
-  -- 가림 · 윗 테두리 · 그리기 정보 표는 같은 모양끼리 나눠 쓴다 (읽기만 한다) — 명령 · 메모리 절약
-  local HIDE, TE, OS = {}, {}, {}
-  for x = 0, N - 1 do
-    local col = {}
-    local HmW, HmX, HmE = Hm[x - 1], Hm[x], Hm[x + 1] -- 방 밖 = 높이 0
-    for y = 0, N - 1 do
-      local hgt = HmX[y]
-      if hgt == 0 then w.pits[#w.pits + 1] = newItem(x, y, nil, nil, drawPit, nil, nil, true) end
-      -- occ(…, z) = z < 이웃 높이
-      local hE, hW = x + 1 < N and HmE[y] or 0, x > 0 and HmW[y] or 0
-      local hS, hN = y + 1 < N and HmX[y + 1] or 0, y > 0 and HmX[y - 1] or 0
-      -- 가장 낮은 이웃보다 아래 블록은 옆면이 다 가려지고 윗면도 없다 (탑 안쪽) — 거기서부터 본다
-      local z0 = min(hE, hW, hS, hN, hgt - 1)
-      for z = max(z0, 0), hgt - 1 do
-        local top = z + 1 >= hgt
-        local oE, oW, oS, oN = z < hE, z < hW, z < hS, z < hN
-        -- 모든 면이 늘 가려진 블록 (탑 안쪽) 은 넣지 않는다
-        if top or not (oE and oW and oS and oN) then
-          local hk = (top and 16 or 0) + (oE and 8 or 0) + (oW and 4 or 0) + (oS and 2 or 0) + (oN and 1 or 0)
-          local hide = HIDE[hk]
-          if not hide then
-            hide = { T = not top, E = oE, W = oW, S = oS, N = oN,
-              m = (oN and 0 or 1) + (oE and 0 or 2) + (oS and 0 or 4) + (oW and 0 or 8) } -- 안 가린 옆면 비트 (FACEBIT)
-            HIDE[hk] = hide
-          end
-          local tN, tE, tS, tW = not oN or z + 1 < hN, not oE or z + 1 < hE, not oS or z + 1 < hS, not oW or z + 1 < hW
-          local tk = (tN and 8 or 0) + (tE and 4 or 0) + (tS and 2 or 0) + (tW and 1 or 0)
-          local te = TE[tk]
-          if not te then te = { N = tN, E = tE, S = tS, W = tW }; TE[tk] = te end
-          local sw = (z == hgt - 1) and swAt[x * 64 + y] or nil
-          local isExit = exit.x == x and exit.y == y and z == hgt - 1
-          local scratch = (x * 7 + y * 3 + z) % 5 == 0
-          local deco = nil
-          if top and (sw or isExit or scratch) then
-            deco = function()
-              if sw then
-                local sp, q = insetSprite(0.2, sw.on and "m" or "k"), proj(x + 1, y + 1, z + 1)
-                spr(sp.name, q[1] + sp.ox, q[2] + sp.oy)
-              elseif isExit then
-                for _, s in ipairs({ 0.12, 0.26, 0.38 }) do
-                  local p = { proj(x + s, y + s, z + 1), proj(x + 1 - s, y + s, z + 1), proj(x + 1 - s, y + 1 - s, z + 1), proj(x + s, y + 1 - s, z + 1) }
-                  for i = 1, 4 do ln(p[i], p[i % 4 + 1]) end
-                end
-              else
-                local q = proj(x + 0.3, y + 0.6, z + 1)
-                line(q[1], q[2], q[1] + 3, q[2] + 1, 1)
-              end
-            end
-          end
-          local o
-          if deco then o = { top = top and "w" or false, right = "m", left = "l", hide = hide, topEdges = te, deco = deco }
-          else
-            local ok = hk * 16 + tk
-            o = OS[ok]
-            if not o then o = { top = top and "w" or false, right = "m", left = "l", hide = hide, topEdges = te }; OS[ok] = o end
-          end
-          col[#col + 1] = newItem(x, y, z, o, drawStatic, top, hide)
-        end
-      end
-    end
-    w.cols[x] = col
-  end
-  WORLD = w
-end
+local WGEN = 0    -- 방 모양 세대 (load · remap 마다) — iso 격자를 다시 채운다
+resetWorld = function() WGEN = WGEN + 1 end
 
 local CRT = {} -- 상자 윗면 안쪽 사각형 점
 -- 움직이는 것: 출구 빛 · 문 · 무너지는 발판 · 리프트 · 상자 · 배터리 · 먼지 · 불꽃 · 주인공.
@@ -1396,122 +1118,94 @@ end
 local render
 ;(function() -- 배경 · 영역 다시 그리기 (메인 청크의 지역 변수 한도 200 을 넘지 않게 함수 안에)
 local saveOX, saveOY = nil, nil -- 둔 배경 화면의 카메라 (nil = 없음)
-local SLgen = 0
--- 정적 목록: WORLD 의 벽 · 구덩이 · 블록을 그리는 순서 j 로, 항목마다 값은 j 로 찾는 배열에 (블록 표에 칸을 더하지 않는다 —
--- 표마다 해시가 두 배로 자라며 옛 것이 쓰레기가 되어 방을 돌린 뒤 힙이 200 KB 넘게 튀었다). 배열은 다시 쓴다.
--- SIT 항목 · SK 깊이 · SZ z (구덩이 −1) · SY0 · SY1 세계 세로 범위 · SS 통스프라이트 이름 (없으면 false) · SWX · SWY 그 자리
-local SIT, SK, SZ, SY0, SY1, SS, SWX, SWY = {}, {}, {}, {}, {}, {}, {}, {}
-local function buildStaticList(key)
-  if not WORLD then buildWorld() end
-  SLgen = SLgen + 1
-  local gen = SLgen
-  -- buildStatic 과 같은 것 · 같은 넣는 순서 (먼 벽 W · N, 메우지 않은 구덩이, 보이는 면이 있는 블록).
-  -- 깊이 k 는 0.5 의 배수라 2k 칸 · 그 안 z 칸 (구덩이 = −1) 에 넣는 순서대로 담으면 (깊이, z, 넣은 순) 정렬 (byK) 과 같다.
-  local bk, bz, lo, hi = {}, {}, 1e9, -1e9
-  local function add(it, q)
-    local zi = (it.z or -1) + 2
-    local b = bk[q]
-    if not b then b = {}; bk[q] = b; bz[q] = 0; if q < lo then lo = q end; if q > hi then hi = q end end
-    local l = b[zi]
-    if not l then l = {}; b[zi] = l; if zi > bz[q] then bz[q] = zi end end
-    l[#l + 1] = it
-  end
-  -- 서 있는 방에서 블록 (x, y, z) 은 (x+1, y+1, z+1) 블록과 화면 자리 (육각형) 가 똑같고 그 뒤에 있다 → 그 칸이 z + 2 이상 높으면 늘 안 보인다
-  local function behind(it)
-    local fx, fy = it.x + 1, it.y + 1
-    return fx >= 0 and fy >= 0 and fx < N and fy < N and Hm[fx][fy] >= it.z + 2
-  end
-  for _, side in ipairs({ "W", "N" }) do
-    for _, it in ipairs(WORLD.walls[side]) do if not behind(it) then add(it, (it.x + it.y + 1 + it.z) * 2 + 1) end end
-  end
-  for _, it in ipairs(WORLD.pits) do
-    local bridged = false
-    for _, c in ipairs(crates) do if c.x == it.x and c.y == it.y and c.z == 0 then bridged = true end end
-    if not bridged then add(it, (it.x + it.y) * 2) end
+-- 아이소 렌더러 (iso): 벽 · 구덩이 · 블록을 깊이 순으로 그리고 움직이는 것 · 주차한 것은 그 사이에 끼워 부른다.
+-- 격자 (칸마다 모양 번호) 는 방 모양이 바뀔 때 (WGEN) 채우고, 스위치 · 메운 구덩이는 staticKey 가 바뀔 때 맞춘다.
+local ISO, isoGen, isoKey = nil, nil, nil
+local IB, ISW, IEXIT, ISCR, IPIT = 1, 2, 4, 5, 6 -- 블록 · 스위치 (꺼짐 2, 켜짐 3) · 출구 · 긁힘 · 구덩이
+local IWALL = { W = 10, N = 13, E = 16, S = 19 } -- 벽 변마다 +0 아래 · +1 맨 위 (윗면) · +2 창
+local IVIEW = { cs = 1, sn = 0, cx = 0, cy = 0, ox = 0, oy = 0, s = S, skip = {}, kmin = -1e9 }
+local IOBJ = {}
+local function isoBuild()
+  local w = iso.new(-1, -1, -1, N + 2, N + 2, max(WH, MAXH) + 1)
+  w:style(IB, { top = PAT.w, right = PAT.m, left = PAT.l })
+  w:style(ISW, { top = PAT.w, right = PAT.m, left = PAT.l, inset = { 0.2, PAT.k } })
+  w:style(ISW + 1, { top = PAT.w, right = PAT.m, left = PAT.l, inset = { 0.2, PAT.m } })
+  w:style(IEXIT, { top = PAT.w, right = PAT.m, left = PAT.l, rings = { 0.12, 0.26, 0.38 } })
+  w:style(ISCR, { top = PAT.w, right = PAT.m, left = PAT.l, mark = { 0.3, 0.6, 3, 1 } })
+  -- 구덩이 바닥: z = −0.6 의 어두운 판 (깊이는 칸 x + y — 옆 바닥 블록 뒤)
+  w:style(IPIT, { top = PAT.d, right = false, left = false, h = 0.4, edges = "none", solid = false, bias = -0.5 })
+  -- 바깥 벽은 방 블록 면을 가리지 않는다 (solid = false), 테두리는 다
+  for side, id in pairs(IWALL) do
+    w:style(id, { top = false, right = PAT.l, left = PAT.l, edges = "all", solid = false })
+    w:style(id + 1, { top = PAT.w, right = PAT.l, left = PAT.l, edges = "all", solid = false })
+    w:style(id + 2, { top = false, right = PAT.l, left = PAT.l, edges = "all", solid = false, window = { 0.3, 0.7, 0.25, 0.75, PAT.k } })
+    for i = -1, N do
+      local wx = side == "W" and -1 or side == "E" and N or i
+      local wy = side == "N" and -1 or side == "S" and N or i
+      if not ((side == "W" or side == "E") and (i < 0 or i >= N)) then
+        for z = 0, WH - 1 do
+          w:set(wx, wy, z, (z == 1 and (i + 100) % 2 == 0) and id + 2 or z == WH - 1 and id + 1 or id)
+        end
+      end
+    end
   end
   for x = 0, N - 1 do
-    for _, it in ipairs(WORLD.cols[x]) do
-      local hide = it.hide
-      if (it.top or not hide.E or not hide.S) and not behind(it) then add(it, (it.x + it.y + 1 + it.z) * 2 + 1) end
-    end
-  end
-  -- 그리는 순서 · 대각선 (d = x − y) 목록. 항목마다 세계 세로 범위 (y0w ~ y1w) 와, 통스프라이트로 그릴 수 있으면 그 이름 · 자리
-  local n, DG = 0, {}
-  local pitS = faceSprite("T", "d")
-  for q = lo, hi do
-    local b = bk[q]
-    for zi = 1, b and bz[q] or 0 do
-    local l = b[zi]
-    if l then
-      for m = 1, #l do
-        local it = l[m]
-        n = n + 1; SIT[n] = it; SK[n] = q / 2
-        local x, y = it.x, it.y
-        local d, s1 = x - y, (x + y + 1) * S / 2
-        if it.pit then
-          local cq = s1 - -0.6 * S
-          SZ[n], SY0[n], SY1[n] = -1, cq - S / 2 - 2, cq + S / 2 + 2
-          SS[n], SWX[n], SWY[n] = pitS.name, d * S + pitS.ox, (x + y + 2) * S / 2 + 14 + pitS.oy -- drawPit 과 같은 자리
-        else
-          local z, o = it.z, it.o
-          SZ[n], SY0[n], SY1[n] = z, s1 - (z + 1) * S - S / 2 - 2, s1 - z * S + S / 2 + 2
-          local cs = false
-          if not o.deco or o.win then cs = o.cs; if cs == nil then cs = compSprite(o) end end
-          SS[n], SWX[n], SWY[n] = cs, d * S - 24, (x + y + 2) * S / 2 - (z + 1) * S - 24 -- cubeS 와 같은 자리
-        end
-        local g = DG[d]
-        if not g then g = {}; DG[d] = g end
-        g[#g + 1] = n
-      end
-    end
-    end
-  end
-  for _, A in ipairs({ SIT, SK, SZ, SY0, SY1, SS, SWX, SWY }) do for m = #A, n + 1, -1 do A[m] = nil end end
-  staticCache = { key = key, gen = gen, dg = DG }
-  saveOX = nil
-end
--- 화면 사각형 r 에 닿고 깊이 kmin 이상인 정적 항목 순번을 그리는 순서로 out 에 (개수를 돌려준다).
--- 범위 (OX = OY = 0): 가로 (x − y)·S ± (S + 2), 세로 y0w ~ y1w. 사각형에 걸치는 대각선 (d = x − y) 목록만 본다.
-local QOUT, DL = {}, {}
-local function queryStatic(r, kmin, out)
-  local DG = staticCache.dg
-  local x0, y0, x1, y1 = r[1] - OX, r[2] - OY, r[3] - OX, r[4] - OY
-  local n = 0
-  for d = ceil((x0 - S - 2) / S), floor((x1 + S + 2) / S) do
-    local l = DG[d]
-    if l then
-      for m = 1, #l do
-        local j = l[m]
-        if SY0[j] <= y1 and y0 <= SY1[j] and SK[j] >= kmin then n = n + 1; out[n] = j end
+    local HmX = Hm[x]
+    for y = 0, N - 1 do
+      local hgt = HmX[y]
+      for z = 0, hgt - 1 do
+        local id = IB
+        if z == hgt - 1 and exit.x == x and exit.y == y then id = IEXIT
+        elseif z == hgt - 1 and (x * 7 + y * 3 + z) % 5 == 0 then id = ISCR end
+        w:set(x, y, z, id)
       end
     end
   end
-  for m = #out, n + 1, -1 do out[m] = nil end
-  table.sort(out)
-  return n
+  ISO, isoGen, isoKey = w, WGEN, nil
 end
--- 사각형 r 안: 정적 (깊이 kmin 이상) 과 list (움직이는 것 · 주차한 것, 깊이 순 nd 개) 를 합쳐 가며 그린다.
--- 깊이가 같으면 정적 먼저 (먼저 넣은 것). clip 은 부르는 쪽이.
-local function drawMerged(r, kmin, list, nd)
-  local ns = queryStatic(r, kmin, QOUT)
-  local a, b = 1, 1
-  while a <= ns or b <= nd do
-    if heroSnap then heroAfter = true end
-    local j, d = a <= ns and QOUT[a], b <= nd and list[b]
-    local sk = j and SK[j]
-    if j and (not d or sk < d.k or (sk == d.k and SZ[j] < d.kz)) then
-      local sn = SS[j]
-      if sn then spr(sn, SWX[j] + OX, SWY[j] + OY) else local it = SIT[j]; it.f(it) end
-      a = a + 1
-    else d.f(d.a); b = b + 1 end
+-- 격자를 지금 상태로 (key = staticKey(): 방 모양 세대 · 스위치 · 구덩이를 메운 상자)
+local function isoPrep(key)
+  if isoGen ~= WGEN then isoBuild() end
+  if key == isoKey then return end
+  local w = ISO
+  for _, s in ipairs(sws) do w:set(s.x, s.y, Hm[s.x][s.y] - 1, s.on and ISW + 1 or ISW) end
+  for x = 0, N - 1 do for y = 0, N - 1 do if Hm[x][y] == 0 then w:set(x, y, -1, IPIT) end end end
+  for _, c in ipairs(crates) do if c.z == 0 and Hm[c.x] and Hm[c.x][c.y] == 0 then w:set(c.x, c.y, -1, 0) end end
+  isoKey = key
+end
+-- 그리기: objs = { 깊이, z, 함수, 인자, … } n 개, kmin 보다 뒤 칸은 빼기 → 그린 칸 수, 마지막 물체 뒤 칸 수
+local function isoDraw(objs, n, kmin)
+  local v = IVIEW
+  v.cs, v.sn, v.cx, v.cy, v.ox, v.oy, v.kmin = CS, SN, N / 2, N / 2, OX, OY, kmin or -1e9
+  -- 바깥 벽은 지금 화면에서 먼 쪽 두 변만 (가까운 변은 방을 가린다)
+  local sk, ns = v.skip, 0
+  for side, id in pairs(IWALL) do
+    local o = FN[side]
+    if o[1] * CS - o[2] * SN + o[1] * SN + o[2] * CS > -0.02 then
+      sk[ns + 1], sk[ns + 2], sk[ns + 3] = id, id + 1, id + 2; ns = ns + 3
+    end
   end
+  for m = #sk, ns + 1, -1 do sk[m] = nil end
+  return ISO:draw(v, objs, n)
+end
+local DL = {}
+-- 사각형 (clip 은 부르는 쪽이) 안: 정적 (깊이 kmin 이상) 과 list (움직이는 것 · 주차한 것, 깊이 순 nd 개) 를 합쳐 가며 그린다.
+-- 깊이가 같으면 z (칸 z · 물체 kz) 가 작은 것 먼저. 주인공 뒤에 무엇이든 그렸으면 가림 검사 (heroAfter).
+local function callObj(d) if heroSnap then heroAfter = true end; d.f(d.a) end
+local function drawMerged(kmin, list, nd)
+  for m = 1, nd do
+    local d, j = list[m], m * 4
+    IOBJ[j - 3], IOBJ[j - 2], IOBJ[j - 1], IOBJ[j] = d.k, d.kz, callObj, d
+  end
+  local _, after = isoDraw(IOBJ, nd, kmin)
+  if after > 0 and heroSnap then heroAfter = true end
 end
 local PARK, PL = {}, {} -- 이번 프레임 주차한 것 (깊이 순) · 사각형에 닿는 것
 local function drawBg(r) -- 배경 = 정적 전부 + 주차한 것
   local nd = 0
   for _, p in ipairs(PARK) do if bbHit(p.b, r) then nd = nd + 1; PL[nd] = p end end
   for m = #PL, nd + 1, -1 do PL[m] = nil end
-  drawMerged(r, -1e9, PL, nd)
+  drawMerged(-1e9, PL, nd)
 end
 local function bgRect(b) -- 화면 사각형 b 의 배경을 새로 (흰색에서)
   local r = { max(0, floor(b[1])), max(0, floor(b[2])), min(W - 1, ceil(b[3])), min(H - 1, ceil(b[4])) }
@@ -1523,9 +1217,10 @@ end
 local SCREEN = { 0, 0, W - 1, H - 1 }
 local sigPrev = {}  -- 앞 프레임의 주차 열쇠
 local parkPrev = {} -- 둔 배경에 그려 둔 주차한 것: 열쇠 → 세계 범위 (OX = OY = 0)
+local bgKey = nil
 local function staticBackground()
   local key = staticKey()
-  if not staticCache or staticCache.key ~= key then buildStaticList(key) end
+  if key ~= bgKey then isoPrep(key); bgKey = key; saveOX = nil end
   local cur = {}
   for _, p in ipairs(PARK) do local b = p.b; cur[p.sig] = { b[1] - OX, b[2] - OY, b[3] - OX, b[4] - OY } end
   local dx, dy = saveOX and OX - saveOX, saveOY and OY - saveOY
@@ -1561,85 +1256,18 @@ local function staticBackground()
   parkPrev = cur
 end
 
--- 방이 도는 동안은 런타임 아이소 렌더러 (iso) 가 벽 · 구덩이 · 블록을 깊이 순으로 그리고, 움직이는 것은 그 사이에 끼워 부른다.
--- 격자 (칸마다 모양 번호) 는 방 모양이 바뀔 때 (WGEN) 한 번 채운다. 스위치 · 메운 구덩이는 그릴 때마다 맞춘다.
-local ISO, isoGen = nil, nil
-local IB, ISW, IEXIT, ISCR, IPIT = 1, 2, 4, 5, 6 -- 블록 · 스위치 (꺼짐 2, 켜짐 3) · 출구 · 긁힘 · 구덩이
-local IWALL = { W = 10, N = 13, E = 16, S = 19 } -- 벽 변마다 +0 아래 · +1 맨 위 (윗면) · +2 창
-local IVIEW = { cs = 1, sn = 0, cx = 0, cy = 0, ox = 0, oy = 0, s = S, skip = {} }
-local IOBJ = {}
-local function isoBuild()
-  local w = iso.new(-1, -1, -1, N + 2, N + 2, max(WH, MAXH) + 1)
-  local blk = { top = PAT.w, right = PAT.m, left = PAT.l }
-  w:style(IB, blk)
-  w:style(ISW, { top = PAT.w, right = PAT.m, left = PAT.l, inset = { 0.2, PAT.k } })
-  w:style(ISW + 1, { top = PAT.w, right = PAT.m, left = PAT.l, inset = { 0.2, PAT.m } })
-  w:style(IEXIT, { top = PAT.w, right = PAT.m, left = PAT.l, rings = { 0.12, 0.26, 0.38 } })
-  w:style(ISCR, { top = PAT.w, right = PAT.m, left = PAT.l, mark = { 0.3, 0.6, 3, 1 } })
-  w:style(IPIT, { top = PAT.d, right = false, left = false, h = 0.4, edges = "none", solid = false, bias = -0.5 })
-  for side, id in pairs(IWALL) do
-    w:style(id, { top = false, right = PAT.l, left = PAT.l, edges = "all", solid = false })
-    w:style(id + 1, { top = PAT.w, right = PAT.l, left = PAT.l, edges = "all", solid = false })
-    w:style(id + 2, { top = false, right = PAT.l, left = PAT.l, edges = "all", solid = false, window = { 0.3, 0.7, 0.25, 0.75, PAT.k } })
-    for i = -1, N do
-      local wx = side == "W" and -1 or side == "E" and N or i
-      local wy = side == "N" and -1 or side == "S" and N or i
-      if not ((side == "W" or side == "E") and (i < 0 or i >= N)) then
-        for z = 0, WH - 1 do
-          w:set(wx, wy, z, (z == 1 and (i + 100) % 2 == 0) and id + 2 or z == WH - 1 and id + 1 or id)
-        end
-      end
-    end
-  end
-  for x = 0, N - 1 do
-    local HmX = Hm[x]
-    for y = 0, N - 1 do
-      local hgt = HmX[y]
-      if hgt == 0 then w:set(x, y, -1, IPIT) end
-      for z = 0, hgt - 1 do
-        local id = IB
-        if z == hgt - 1 then
-          if exit.x == x and exit.y == y then id = IEXIT
-          elseif (x * 7 + y * 3 + z) % 5 == 0 then id = ISCR end
-        end
-        w:set(x, y, z, id)
-      end
-    end
-  end
-  ISO, isoGen = w, WGEN
-end
-local function isoDraw(objs, n)
-  if isoGen ~= WGEN then isoBuild() end
-  local w = ISO
-  for _, s in ipairs(sws) do w:set(s.x, s.y, Hm[s.x][s.y] - 1, s.on and ISW + 1 or ISW) end
-  for x = 0, N - 1 do for y = 0, N - 1 do if Hm[x][y] == 0 then w:set(x, y, -1, IPIT) end end end
-  for _, c in ipairs(crates) do if c.z == 0 and Hm[c.x] and Hm[c.x][c.y] == 0 then w:set(c.x, c.y, -1, 0) end end
-  local v = IVIEW
-  v.cs, v.sn, v.cx, v.cy, v.ox, v.oy = CS, SN, N / 2, N / 2, OX, OY
-  -- 바깥 벽은 지금 화면에서 먼 쪽 두 변만 (가까운 변은 방을 가린다)
-  local sk, ns = v.skip, 0
-  for side, id in pairs(IWALL) do
-    local o = FN[side]
-    if o[1] * CS - o[2] * SN + o[1] * SN + o[2] * CS > -0.02 then
-      sk[ns + 1], sk[ns + 2], sk[ns + 3] = id, id + 1, id + 2; ns = ns + 3
-    end
-  end
-  for m = #sk, ns + 1, -1 do sk[m] = nil end
-  w:draw(v, objs, n)
-end
 render = function()
-  vbegin(); visBegin()
+  visBegin()
   -- 세상의 회색 무늬 (poly · fog · 그림자) 를 화면이 아니라 세상에 붙인다: 화면을 밀어 되살려도 (screen_load(dx, dy)) 이어진다
   pattern_origin(OX, OY)
   if TH ~= 0 or rotA then
     -- 도는 중: 전부 그린다
     saveOX = nil
     cls(0)
-    -- 깊이 순 (같으면 넣은 순 — 도는 중에는 깊이가 실수라 같은 것이 드물다): 열쇠 = floor(깊이 · 2^20) · 4096 + 순번 을
-    -- 정수 배열로 C 정렬 (비교 함수 · 항목마다 표 없이)
-    -- 정적인 것은 런타임 iso 가, 움직이는 것 (깊이 · 그리기) 은 그 사이에 끼워 부른다
+    -- 정적인 것은 iso 가, 움직이는 것 (깊이 · 그리기) 은 그 사이에 (같은 깊이면 칸 다음 — 도는 중에는 깊이가 실수라 드물다)
+    isoPrep(staticKey()); bgKey = nil
     local n = 0
-    buildDynamic(function(b, k, f) IOBJ[n * 3 + 1], IOBJ[n * 3 + 2], IOBJ[n * 3 + 3] = k, f, false; n = n + 1 end)
+    buildDynamic(function(b, k, f) local j = n * 4; IOBJ[j + 1], IOBJ[j + 2], IOBJ[j + 3], IOBJ[j + 4] = k, false, f, false; n = n + 1 end)
     heroSnap = nil
     isoDraw(IOBJ, n)
     heroAfter = true -- 주인공 뒤에 블록을 그렸는지 모른다 → 가림 검사는 늘
@@ -1690,7 +1318,7 @@ render = function()
       for m = #DL, nd + 1, -1 do DL[m] = nil end
       if nd > 1 then table.sort(DL, byK) end
       clip(r[1], r[2], r[3] - r[1] + 1, r[4] - r[2] + 1)
-      drawMerged(r, kmin, DL, nd)
+      drawMerged(kmin, DL, nd)
     end
     clip()
   end

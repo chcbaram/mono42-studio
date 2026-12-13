@@ -17,7 +17,7 @@ AI 제작은 Claude Code 가 Studio 의 MCP 도구 · `run` 명령으로 한다 
 | AI 도구 | MCP (`sim_run` · `sim_explore` …), `run` 명령 (`--trace` · `--profile` 함수 · 줄 프로파일러), 프로젝트 `CLAUDE.md` | 06, 07, 12 |
 | 예제 (File ▸ Examples) | baram (RPG 킷) · bugtap · tiltball · blocks · bricks · timer · piano · jukebox · **cube** | 10, `games/*/design.md` |
 | 포팅 도구 | `tools/png2sprite.py` (그림 → 스프라이트), `tools/pd2m42.py` (Playdate 게임) | 11 |
-| 기기 | PCB 아트웍 중. 런타임을 Pico 2 에서 실측 (`tools/pico-bench/`): hook 없앰 · 그리기 바이트 단위 · 스프라이트 비트 평면 · C `poly`. 시뮬레이터 30 fps 예산 (보수적): 평균 2.5 만 명령 · 한 프레임 4 만 · 힙 300 KB | 04, 07, 12 |
+| 기기 | PCB 아트웍 중. 런타임을 Pico 2 에서 실측 (`tools/pico-bench/`): hook 없앰 · 그리기 바이트 단위 · 스프라이트 비트 평면 · C `poly` (정수 — double 보다 3.5 배) · `iso` 장면. 시뮬레이터 30 fps 예산 (보수적): 평균 2.5 만 명령 · 한 프레임 4 만 · 힙 300 KB | 04, 07, 12 |
 | 보류 | 길동 (`games/gildong`, 예제 목록에서 뺌), 기기 연결 · RUN/STOP (사용자 보류 — 꺼내기 전에 묻는다) | |
 
 ## 3. 확정된 결정
@@ -46,7 +46,7 @@ RP2350B (M33 ×2, 150 MHz, SRAM 520 KB) · 플래시 16 MB · PSRAM 8 MB · ST73
 
 ## 6. 다음 할 일
 
-1. **CUBE 다듬기** (사용자와): 기기 어림 평균 스테이지 1 ~ 7 에서 14 ~ 22 ms — 화면 밀기 · 블록 통스프라이트 · 주차 · 무늬 원점 · 방 돌리기는 C 아이소 렌더러 (도는 프레임 11 ~ 53 ms). 남은 것: 도는 것 끝난 1 프레임 (61 ~ 183 ms — 서 있는 방 배경도 `iso:draw` 로 바꾸는 것이 다음 후보), 힙 (7 스테이지 최고 약 755 KB), 그리고 게임 요소 (벽면 무늬 · 스테이지 늘리기 · 적 캐릭터) — `games/cube/design.md` 「성능」 · 「개선 할 일」. `--profile` 로 본 `heroXray` 16 %. 런타임 `fog` 는 Rust 테스트 남음. 기기에서 코어 1 이 그리기 명령 목록을 그리는 구조 (Lua 몫 17 → 약 30 ms) 는 3 번과 같이 검토
+1. **CUBE 다듬기** (사용자와): 기기 어림 (기기 실측 계수) 평균 스테이지 1 ~ 7 에서 12 ~ 15 ms — 정적인 것은 모두 C 아이소 렌더러 `iso` (도는 프레임 11 ~ 35 ms), 화면 밀기 · 주차 · 무늬 원점. 남은 것: 도는 것 끝난 1 프레임 (23 ~ 77 ms, `remap` · `isoBuild` Lua), 힙 (7 스테이지 최고 약 609 KB), 그리고 게임 요소 (벽면 무늬 · 스테이지 늘리기 · 적 캐릭터) — `games/cube/design.md` 「성능」 · 「개선 할 일」. `--profile` 로 본 `heroXray` 16 %. 런타임 `fog` 는 Rust 테스트 남음. 기기에서 코어 1 이 그리기 명령 목록을 그리는 구조 (Lua 몫 17 → 약 30 ms) 는 3 번과 같이 검토
 2. `LUA_32BITS` 결정 (5절 2번) — 정하면 예산 다시 재기
 3. 실기기 (PCB 도착 후): 런타임을 펌웨어로, 호스트 함수 연결 (02 문서 「호스트가 할 일」). 뜨거운 코드 SRAM (예제 2 배) · 두 단계 할당기 (SRAM → PSRAM) · 클럭 200 ~ 250 MHz 검토 · 타이머로 `m42_vm_interrupt`. PSRAM 속도 실측
 4. API v1 확정 문서 — 지금 기준은 `crates/app/assets/project/CLAUDE.md`

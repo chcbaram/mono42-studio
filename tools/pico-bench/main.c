@@ -6,13 +6,15 @@
 #include <string.h>
 
 #include "m42.h"
+
+void m42_poly_fx(const int32_t *xy, int n, int c); /* 런타임 안쪽 (m42_internal.h) — 정수 poly */
 #include "pico/bootrom.h"
 #include "pico/stdlib.h"
 #include "hardware/clocks.h"
 #include "hardware/vreg.h"
 
 #define A(n) extern const char a_##n[], a_##n##_end[];
-A(lua) A(int) A(tab) A(flt) A(loop) A(cube) A(cube_st) A(cube_art) A(cube_bat) A(draw) A(blocks) A(bricks) A(bugtap) A(tiltball) A(galmuri11) A(galmuri9)
+A(lua) A(int) A(tab) A(flt) A(loop) A(cube) A(cube_st) A(cube_art) A(cube_bat) A(draw) A(iso) A(isorot) A(blocks) A(bricks) A(bugtap) A(tiltball) A(galmuri11) A(galmuri9)
 
 typedef struct { const char *name; const char *src; const char *end; int frames; } work_t;
 static const work_t works[] = {
@@ -23,6 +25,8 @@ static const work_t works[] = {
   { "loop",     a_loop,     a_loop_end,     1 },
   { "cube",     a_cube,     a_cube_end,     300 },
   { "draw",     a_draw,     a_draw_end,     60 },
+  { "iso",      a_iso,      a_iso_end,      60 },
+  { "isorot",   a_isorot,   a_isorot_end,   60 },
   { "blocks",   a_blocks,   a_blocks_end,   600 },
   { "bricks",   a_bricks,   a_bricks_end,   600 },
   { "bugtap",   a_bugtap,   a_bugtap_end,   600 },
@@ -142,6 +146,7 @@ static void bench_c(void)
 
 /* C 그리기 함수별 시간 (µs, 한 번) */
 static uint32_t d_cls, d_clsg, d_rect, d_rectg, d_hl, d_dl, d_txt, d_txt11, d_spr;
+static uint32_t d_pq36, d_pq150, d_po150, d_pw150, d_fx1, d_fx36, d_ln24; /* poly 채우기 (×10 µs): 4 각 36 줄 · 4 각 150 줄 · 8 각 150 줄 · 4 각 150 줄 넓게 */
 #define TIME(var, n, stmt) do { uint64_t _a = time_us_64(); for (int _k = 0; _k < (n); _k++) { stmt; } var = (uint32_t)((time_us_64() - _a) / (n)); } while (0)
 static void bench_draw_c(void)
 {
@@ -160,6 +165,22 @@ static void bench_draw_c(void)
   TIME(d_txt11, 50, m42_text(0, 0, "MONO42 속도 시험 0123456789", 1));
   m42_font_use("default");
   TIME(d_spr, 200, m42_spr_draw(si, (_k * 13) % 380, (_k * 7) % 280, 0, 1));
+  /* poly: CUBE 옆면 크기 (24 × 36 줄) · 큰 것 · 변 8 개 · 넓은 것 — 회색, 10 번 평균의 10 배 (소수 한 자리) */
+  static const double q36[]  = { 224, 112, 200, 124, 200, 100, 224, 88 };
+  static const double q150[] = { 124, 112, 100, 124, 100, 250, 124, 238 };
+  static const double o150[] = { 112, 100, 120, 110, 124, 140, 124, 238, 112, 250, 104, 240, 100, 200, 100, 112 };
+  static const double w150[] = { 324, 100, 20, 124, 20, 250, 324, 226 };
+  uint64_t a;
+  a = time_us_64(); for (int k = 0; k < 100; k++) m42_poly(q36, 4, M42_GRAY(8), 1); d_pq36 = (uint32_t)((time_us_64() - a) / 10);
+  a = time_us_64(); for (int k = 0; k < 100; k++) m42_poly(q150, 4, M42_GRAY(8), 1); d_pq150 = (uint32_t)((time_us_64() - a) / 10);
+  a = time_us_64(); for (int k = 0; k < 100; k++) m42_poly(o150, 8, M42_GRAY(8), 1); d_po150 = (uint32_t)((time_us_64() - a) / 10);
+  a = time_us_64(); for (int k = 0; k < 100; k++) m42_poly(w150, 4, M42_GRAY(8), 1); d_pw150 = (uint32_t)((time_us_64() - a) / 10);
+  /* 정수 poly (iso · 정수 좌표 Lua poly 가 쓰는 길): 한 줄짜리 (= 한 번 고정 몫) · 36 줄. 선 24 점 (iso 테두리 한 변) */
+  static const int32_t f1[]  = { 200 * 256, 100 * 256, 224 * 256, 100 * 256, 224 * 256, 101 * 256, 200 * 256, 101 * 256 };
+  static const int32_t f36[] = { 224 * 256, 112 * 256, 200 * 256, 124 * 256, 200 * 256, 100 * 256, 224 * 256, 88 * 256 };
+  a = time_us_64(); for (int k = 0; k < 100; k++) m42_poly_fx(f1, 4, M42_GRAY(8)); d_fx1 = (uint32_t)((time_us_64() - a) / 10);
+  a = time_us_64(); for (int k = 0; k < 100; k++) m42_poly_fx(f36, 4, M42_GRAY(8)); d_fx36 = (uint32_t)((time_us_64() - a) / 10);
+  a = time_us_64(); for (int k = 0; k < 100; k++) m42_line(200, 100, 224, 112, 1); d_ln24 = (uint32_t)((time_us_64() - a) / 10);
 }
 
 static void report(void)
@@ -182,6 +203,9 @@ static void report(void)
          "           text 28 chars default %lu, galmuri11 %lu, spr 16x16 %lu\n",
          (unsigned long)d_cls, (unsigned long)d_clsg, (unsigned long)d_rect, (unsigned long)d_rectg, (unsigned long)d_hl,
          (unsigned long)d_dl, (unsigned long)d_txt, (unsigned long)d_txt11, (unsigned long)d_spr);
+  printf("poly fill gray (us x10): quad 36 rows %lu, quad 150 rows %lu, oct 150 rows %lu, wide quad 150 rows %lu\n",
+         (unsigned long)d_pq36, (unsigned long)d_pq150, (unsigned long)d_po150, (unsigned long)d_pw150);
+  printf("poly_fx (us x10): 1 row %lu, 36 rows %lu; line 24 pts %lu\n", (unsigned long)d_fx1, (unsigned long)d_fx36, (unsigned long)d_ln24);
   printf("=== end ===\n");
 }
 

@@ -19,6 +19,9 @@ void    m42_fb_bits(int x, int y, const uint8_t *bits, int w, uint8_t pat);
 extern int m42_clx0, m42_cly0, m42_clx1, m42_cly1;
 /* 회색 무늬 기준점 (pattern_origin) — 화면 그리기 (스프라이트 빼고) 가 m42_fb_pat · ink 에 넘긴다 */
 extern int m42_pat_ox, m42_pat_oy;
+/* poly 채우기: 좌표 1/256 점 (Q8) 정수 길 · double 옛 길 (m42_poly 가 고른다) */
+void m42_poly_fx(const int32_t *xy, int n, int c);
+void m42_poly_dbl(const double *xy, int n, int c);
 /* 바이트 비트 순서 뒤집기 표 */
 extern const uint8_t m42_rev8[256];
 

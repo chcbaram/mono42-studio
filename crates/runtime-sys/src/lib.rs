@@ -34,6 +34,7 @@ pub struct DrawStat {
     pub fog_rows: u32,
     pub fog_px: u32,
     pub iso_cells: u32,
+    pub polys: u32,
 }
 
 pub mod ffi {
@@ -543,6 +544,41 @@ mod tests {
     }
 
     #[test]
+    fn poly_integer_path_matches_double() {
+        // 기기용 정수 poly (Q8 몫 · 나머지) = 옛 double poly, 점 하나까지 — 정수 · 1/256 꼭짓점, 아무 모양 (볼록 아님 포함), 화면 밖 걸침
+        unsafe extern "C" {
+            fn m42_poly(xy: *const f64, n: std::ffi::c_int, c: std::ffi::c_int, fill: std::ffi::c_int);
+            fn m42_poly_dbl(xy: *const f64, n: std::ffi::c_int, c: std::ffi::c_int);
+        }
+        let _vm = Vm::lock();
+        let mut seed = 12345u32;
+        let mut rnd = |m: u32| {
+            seed = seed.wrapping_mul(1103515245).wrapping_add(12345);
+            (seed >> 8) % m
+        };
+        for case in 0..3000 {
+            let n = 3 + rnd(6) as usize;
+            let frac = case % 3 == 0;
+            let xy: Vec<f64> = (0..2 * n)
+                .map(|i| {
+                    let base = rnd(if i % 2 == 0 { 520 } else { 420 }) as f64 - 60.0;
+                    if frac { base + rnd(256) as f64 / 256.0 } else { base }
+                })
+                .collect();
+            let c = if case % 2 == 0 { 1 } else { 0x100 + 8 };
+            unsafe {
+                ffi::m42_cls(0);
+                m42_poly(xy.as_ptr(), n as _, c, 1);
+                let a = std::slice::from_raw_parts(ffi::m42_fb(), FB_BYTES).to_vec();
+                ffi::m42_cls(0);
+                m42_poly_dbl(xy.as_ptr(), n as _, c);
+                let b = std::slice::from_raw_parts(ffi::m42_fb(), FB_BYTES);
+                assert!(a == b, "case {case}: {xy:?}");
+            }
+        }
+    }
+
+    #[test]
     fn iso_draws_like_polys_and_interleaves_objects() {
         let mut vm = Vm::lock();
         let setup = "local w = iso.new(-1, -1, -1, 6, 6, 4) \
@@ -564,7 +600,7 @@ mod tests {
         // 움직이는 것: 블록 (깊이 1.5) 보다 뒤면 가려지고 앞이면 위에
         for (k, want) in [(1.0, 0u8), (2.0, 1u8)] {
             vm.load(
-                &format!("{setup} function draw() cls() w:set(0, 0, 0, 1) w:draw(V, {{ {k}, function(c) rect(190, 80, 20, 16, c, true) end, 1 }}, 1) end"),
+                &format!("{setup} function draw() cls() w:set(0, 0, 0, 1) w:draw(V, {{ {k}, false, function(c) rect(190, 80, 20, 16, c, true) end, 1 }}, 1) end"),
                 "t.lua",
             )
             .unwrap();

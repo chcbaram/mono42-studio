@@ -162,7 +162,7 @@ local w = iso.new(-1, -1, -1, 14, 14, 5)                  -- 칸 x, y -1 .. 12, 
 w:style(1, { top = 0, right = gray(8), left = gray(4) })   -- 모양 1 ~ 63
 w:style(2, { top = 0, right = gray(8), left = gray(4), inset = { 0.2, 1 } })
 w:set(3, 4, 0, 1)
-local objs = { depth_of_hero, drawHero, false }          -- 움직이는 것: 깊이 · 함수 · 인자
+local objs = { depth_of_hero, false, drawHero, nil }     -- 움직이는 것: 깊이 · 같은 깊이 z · 함수 · 인자
 w:draw({ cs = cos(t), sn = sin(t), cx = 6, cy = 6, ox = 200, oy = 40, s = 24 }, objs, 1)
 ```
 
@@ -171,11 +171,12 @@ w:draw({ cs = cos(t), sn = sin(t), cx = 6, cy = 6, ox = 200, oy = 40, s = 24 }, 
 | `iso.new(x0, y0, z0, nx, ny, nz)` | 세상 (칸 (x0, y0, z0) 부터, 축마다 64 칸까지). userdata (칸 수 × 9 바이트 + 모양 표 약 5 KB, Lua 힙) |
 | `w:style(id, opt)` | `top` · `right` · `left` (색, `false` 없음), `solid` (기본 true — 옆 칸 면 · 윗 칸 윗면을 가린다), `edges` (`"auto"` 옆 칸 윗면과 이어지는 윗 테두리를 뺌 · `"all"` · `"none"`), `h` 높이, `bias` 깊이에 더함, 장식 `inset` · `rings` · `mark` · `window` |
 | `w:set(x, y, z, id)` / `w:get` / `w:clear()` | 칸 모양 (0 = 빈 칸) |
-| `w:draw(view, [objs, n])` → 그린 칸 수 | `view = { cs, sn, cx, cy, ox, oy, s, skip }`. 칸을 모아 (보이는 면이 있고 `clip` 에 닿는 것) 깊이 순 정렬 (`qsort`, 같으면 z 순) → 칸마다 보이는 옆면 채우기 → 윗면 → 장식 → 옆면 테두리 → 윗 테두리. `objs` 는 깊이 순 (같으면 넣은 순) 으로 칸 사이에 `함수(인자)` |
+| `w:draw(view, [objs, n])` → 그린 칸 수, 마지막 물체 뒤 칸 수 | `view = { cs, sn, cx, cy, ox, oy, s, skip, kmin }`. 칸을 모아 (보이는 면이 있고 `clip` 에 닿고 깊이 ≥ `kmin`) 깊이 순 정렬 (`qsort`, 같으면 z 순) → 칸마다 보이는 옆면 채우기 → 윗면 → 장식 → 옆면 테두리 → 윗 테두리. `objs` = 4 개씩 (깊이, z, 함수, 인자): 깊이 순 (같으면 z, 넣은 순) 으로 칸 사이에 — 같은 깊이 칸보다 z 가 작으면 먼저 (`false` = 칸 다음). 두 번째 값은 가림 검사용 (주인공을 마지막으로 그린 뒤 칸을 그렸나) |
 
 - 투영은 CUBE 의 Lua `proj` 와 같은 식 · 같은 반올림 (격자점 X 반올림, Y 는 높이를 뺀 뒤 반올림) 이라 같은 그림이 점 하나까지 같다.
 - 보이는 옆면: 돌린 법선 (a, b) 이 a + b > 0.02. a ≥ b 면 화면 오른쪽 (`right` 무늬), 아니면 왼쪽 (`left`).
-- 채우기 · 선은 `m42_poly` · `m42_line` 이라 무늬 원점 (`pattern_origin`) · `clip` 을 그대로 따른다. 기기 시간 어림은 그리기 일 `iso_cells` (칸 하나 6 µs 어림, 12 문서) + poly · 선.
+- 채우기는 정수 `m42_poly_fx` (아래), 선은 `m42_line` 이라 무늬 원점 (`pattern_origin`) · `clip` 을 그대로 따른다. 프레임 안 계산은 float · 정수 (기기 M33 은 double 이 소프트웨어). 면 방향만 double (45° 에서 cos = sin 이 float 으로 같아져 오른쪽 · 왼쪽이 갈림). 기기 시간 어림은 `iso_cells` (칸 하나 11 µs, 12 문서) + poly · 선.
+- `poly` 채우기는 정수 (2026-12-13): 좌표를 1/256 점 (Q8) 으로, 변마다 교점을 몫 · 나머지로 한 줄씩 정확히 따라가 double 길과 규칙 · 결과가 같다 (정수 · 1/256 꼭짓점, 테스트 3000 모양). Lua `poly` 는 좌표가 정수면 double 을 거치지 않는다. |x| 8000 px 넘는 좌표 · 64 점 넘으면 옛 double 길 (`m42_poly_dbl`). Pico 2 에서 한 줄 7 → 2 µs.
 - 정렬 칸 · 격자점 작업 공간은 세상 userdata 안 (프레임마다 할당 없음), 움직이는 것은 256 개까지 (정적 C 배열).
 
 ### 대화창 · 메뉴 (2026-12-06)

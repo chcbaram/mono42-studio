@@ -61,7 +61,7 @@ MCP 가 없으면 같은 일을 명령으로 (그림은 PNG 파일을 열어 본
 | `line(x0, y0, x1, y1, [c])` | 선 |
 | `rect(x, y, w, h, [c], [fill])` | 사각형. `fill` 이 참이면 채움 |
 | `circ(x, y, r, [c], [fill])` | 원 |
-| `poly(pts, [c], [fill])` | 다각형. `pts` = `{x1, y1, x2, y2, …}` 또는 `{ {x, y}, … }` (64 점까지, 소수 가능). `fill` 이면 채움 (볼록 다각형 — 아이소 면 · 별 조각처럼 Lua 로 가로줄을 계산하지 말고 이것으로) |
+| `poly(pts, [c], [fill])` | 다각형. `pts` = `{x1, y1, x2, y2, …}` 또는 `{ {x, y}, … }` (64 점까지, 소수 가능). `fill` 이면 채움 (볼록 다각형 — 아이소 면 · 별 조각처럼 Lua 로 가로줄을 계산하지 말고 이것으로). 좌표가 정수면 기기에서 더 빠르다 |
 | `clip([x, y, w, h])` | 이 사각형 안에만 그린다 (인자 없으면 화면 전체로). `cls` · `pget` 은 따르지 않는다 |
 | `screen_save()` / `screen_load([dx, dy])` | 화면 한 장을 따로 둠 / 되살림 (C 복사 한 번). 움직이지 않는 배경을 한 번만 그려 두고, 매 프레임 `screen_load` 뒤 움직이는 것만 (`clip` 으로 그 자리만) 다시 그린다. `dx, dy` 를 주면 그만큼 밀어서 되살리고 밖에서 들어온 곳은 흰색 — 카메라가 정수 점만큼 움직이면 드러난 띠만 그려 `screen_save` (회색은 무늬 원점에 붙어 있어 밀면 어긋난다 — `pattern_origin` 을 카메라와 같이 옮기거나 배경의 회색은 스프라이트로). `screen_load(dx, dy, x, y, w, h)` = 그 사각형만 되살림 (움직인 물체의 옛 자리 지우기) |
 | `pattern_origin([x, y])` → 이전 x, y | 화면 그리기 (회색 · `fog` · 글자) 의 점 무늬 원점 (기본 0, 0, 인자 없으면 되돌림). 카메라로 움직이는 세상은 `pattern_origin(-camx, -camy)` 로 그리면 회색 무늬가 세상에 붙어서, 화면을 밀어도 (`screen_load(dx, dy)`) 다시 그릴 필요가 없다. HUD 는 `pattern_origin()` 뒤에 |
@@ -96,7 +96,7 @@ MCP 가 없으면 같은 일을 명령으로 (그림은 PNG 파일을 열어 본
 | `iso.new(x0, y0, z0, nx, ny, nz)` → 세상 | 아이소 블록 세상 (칸 (x0, y0, z0) 부터 nx × ny × nz 칸, 축마다 64 까지). 칸마다 모양 번호를 넣어 두면 **어떤 각도에서든** 깊이 순 · 가려진 면 빼기 · 채우기 · 테두리를 C 가 한 번에 — 블록 쌓기 · 방 돌리기 퍼즐을 Lua 로 블록마다 그리지 말고 이것으로 |
 | `w:style(id, opt)` | 모양 1 ~ 63: `opt = { top =, right =, left = (색, false = 없음), solid = true (옆 칸 면을 가림), edges = "auto" \| "all" \| "none" (auto = 옆 칸 윗면과 이어지는 윗 테두리를 뺀다), h = 1 (높이), bias = 0 (깊이에 더함), inset = { s, 색 } (윗면 안쪽 판), rings = { s, … } (윗면 안쪽 테두리), mark = { u, v, dx, dy } (윗면 짧은 선), window = { u0, u1, v0, v1, 색 } (보이는 옆면 안쪽 판) }`. 화면 오른쪽으로 보이는 옆면이 `right`, 왼쪽이 `left` |
 | `w:set(x, y, z, id)` / `w:get(x, y, z)` / `w:clear()` | 칸 모양 넣기 (0 = 빈 칸) / 읽기 (밖이면 0) / 모두 비우기 |
-| `w:draw(view, [objs, n])` → 그린 칸 수 | `view = { cs, sn (돌린 각의 cos · sin), cx, cy (돌리는 가운데), ox, oy, s = 24 (칸 크기 px), skip = { id, … } }`. 화면 X = ox + (a − b)·s, Y = oy + (a + b)·s/2 − z·s ((a, b) = 돌린 x, y). 칸 깊이 = 돌린 칸 가운데 a + b + z + 0.5 (+ bias). `objs = { 깊이, 함수, 인자, … }` (n 개, 256 까지) = 움직이는 것: 깊이 순으로 칸 사이에 끼워 `함수(인자)` 를 부른다 (같으면 칸 먼저). `clip` 밖 칸은 건너뛴다 |
+| `w:draw(view, [objs, n])` → 그린 칸 수, 마지막 물체 뒤 칸 수 | `view = { cs, sn (돌린 각의 cos · sin), cx, cy (돌리는 가운데), ox, oy, s = 24 (칸 크기 px), skip = { id, … }, kmin = 이 깊이보다 뒤 칸은 빼기 }`. 화면 X = ox + (a − b)·s, Y = oy + (a + b)·s/2 − z·s ((a, b) = 돌린 x, y). 칸 깊이 = 돌린 칸 가운데 a + b + z + 0.5 (+ bias). `objs = { 깊이, z, 함수, 인자, … }` (n 개, 256 까지) = 움직이는 것: 깊이 순으로 칸 사이에 끼워 `함수(인자)` 를 부른다 (같은 깊이면 z 가 칸 z 보다 작을 때 먼저, `false` = 칸 다음). `clip` 밖 칸은 건너뛴다 — 배경을 `screen_save` 해 두고 움직인 곳만 `clip` + `kmin` (그 물체 깊이) 으로 다시 그리면 싸다 |
 | `ui.dialog(who, pages, [done 또는 opt])` | 화면 아래 대화창 (글 3줄, `who` 는 이름 꼬리표, `nil` 이면 안내). `pages` = 글 또는 글 목록, A 로 다음 쪽 · 닫기. `opt = { portrait = "스프라이트", done = 함수 }` |
 | `ui.menu(items, [done 또는 opt])` → 번호, 글 | 가운데 메뉴. 위 · 아래 고르기, A 정하기, B 그만 (`nil`). `opt = { index =, cancel = false, x =, y =, done = }` |
 | `ui.ask(who, text, items, [done 또는 opt])` → 번호, 글 | 대화창에 물음 + 위 오른쪽에 고르기 |

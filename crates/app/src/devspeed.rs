@@ -8,29 +8,32 @@ use mono42_runtime_sys::DrawStat;
 
 /// 그리기 일마다 걸리는 시간 (µs, 150 MHz · XIP).
 mod us {
-    /// 점 하나: 대각선 400 점 71 µs.
-    pub const PSET: f32 = 0.17;
+    /// 점 하나: 대각선 400 점 89 µs · 선 24 점 6.2 µs (2026-12-13 다시 잼, 전 71 µs).
+    pub const PSET: f32 = 0.23;
     /// 가로줄 하나 + 바이트마다: 사각형 400×300 채우기 = 줄 300 개 320 µs, 가로 400 한 줄 1 µs.
     pub const SPAN: f32 = 0.9;
     pub const SPAN_BYTE: f32 = 0.004;
     /// 비트 줄 하나 · 글자 하나: 글자 28 자 (galmuri11, 줄 약 11) 300 µs.
     pub const BITS: f32 = 0.8;
     pub const GLYPH: f32 = 2.0;
-    /// 스프라이트 줄 풀기: 16×16 한 장 106 µs (비트 줄 몫을 뺀 나머지).
-    pub const SPR_ROW: f32 = 5.0;
+    /// 스프라이트 줄 풀기: 16×16 한 장 139 µs (비트 줄 몫을 뺀 나머지, 2026-12-13 다시 잼 — 전 106 µs).
+    pub const SPR_ROW: f32 = 7.5;
     /// 화면 지우기 (흰 · 검정 / 회색).
     pub const CLS: f32 = 56.0;
-    pub const CLS_GRAY: f32 = 205.0;
+    pub const CLS_GRAY: f32 = 275.0;
     /// * screen_save · screen_load (15 KB memcpy).
     pub const COPY: f32 = 50.0;
-    /// * poly 채우기: 줄마다 (반올림 · 무늬) + 변마다 (double 비교 · 교점, softfp).
-    pub const POLY_ROW: f32 = 1.5;
-    pub const POLY_EDGE: f32 = 0.5;
+    /// poly 채우기 (정수 길, 2026-12-13 실측): 한 번 (변 준비) 3 + 줄마다 0.54 + 줄 × 변 0.115 (+ 가로줄 SPAN).
+    /// 회색 4 각 36 줄 72 µs · 150 줄 290 µs · 8 각 150 줄 359 µs. 좌표가 소수면 double 바꾸기로 한 번에 약 9 µs 더 (세지 않음).
+    pub const POLY: f32 = 3.0;
+    pub const POLY_ROW: f32 = 0.54;
+    pub const POLY_EDGE: f32 = 0.115;
     /// * fog: 줄 × 덩어리 (sqrtf) · 점마다 (float 몇 번).
     pub const FOG_ROW: f32 = 0.6;
     pub const FOG_PX: f32 = 0.15;
-    /// * iso:draw 칸 하나: 모으기 (double 몇 번, softfp) · 정렬 · 꼭짓점 반올림 · 면 고르기 (채우기 · 선은 따로 셈).
-    pub const ISO_CELL: f32 = 6.0;
+    /// iso:draw 칸 하나: 모으기 · 정렬 · 꼭짓점 · 면 고르기 (채우기 · 선은 따로 셈). 측정 장면 (pico-bench `iso`, 칸 149 개)
+    /// 실측 28.9 ms 에서 poly · 선 · 가로줄 몫을 뺀 나머지 (2026-12-13).
+    pub const ISO_CELL: f32 = 11.0;
     /// 프레임마다 고정: 소리 섞기 (조용할 때 610 µs) · GC · Lua 명령 수의 1000 단위 버림 등 세지 않는 몫.
     /// 예제 4 개 (blocks · bricks · bugtap · tiltball) 실측 평균에 맞춰 잡았다 (docs/12 「기기 속도 흉내」).
     pub const FRAME: f32 = 1500.0;
@@ -97,6 +100,7 @@ pub fn draw_us(d: &DrawStat) -> f32 {
         + f(d.fog_rows, us::FOG_ROW)
         + f(d.fog_px, us::FOG_PX)
         + f(d.iso_cells, us::ISO_CELL)
+        + f(d.polys, us::POLY)
 }
 
 pub fn estimate(ops: u32, d: &DrawStat, p: Profile) -> Cost {
@@ -120,11 +124,16 @@ mod tests {
         // 사각형 400×300 채우기: 줄 300 개 · 줄마다 50 바이트
         assert!(near(draw_us(&DrawStat { span: 300, span_bytes: 300 * 50, ..Default::default() }), 320.0));
         // 대각선 400 점
-        assert!(near(draw_us(&DrawStat { pset: 400, ..Default::default() }), 71.0));
+        assert!(near(draw_us(&DrawStat { pset: 400, ..Default::default() }), 89.0));
         // 글자 28 자, 줄 11
         assert!(near(draw_us(&DrawStat { glyph: 28, bits: 28 * 11, ..Default::default() }), 300.0));
         // 스프라이트 16×16: 줄 16 · 비트 줄 약 24
-        assert!(near(draw_us(&DrawStat { spr_rows: 16, bits: 24, ..Default::default() }), 106.0));
+        assert!(near(draw_us(&DrawStat { spr_rows: 16, bits: 24, ..Default::default() }), 139.0));
+        // poly 회색 4 각 36 줄 (가로 3 바이트) · 150 줄 · 8 각 150 줄
+        let poly = |rows: u32, n: u32| DrawStat { polys: 1, poly_rows: rows, poly_edges: rows * n, span: rows, span_bytes: rows * 3, ..Default::default() };
+        assert!(near(draw_us(&poly(36, 4)), 72.1));
+        assert!(near(draw_us(&poly(150, 4)), 289.5));
+        assert!(near(draw_us(&poly(150, 8)), 358.5));
     }
 
     #[test]

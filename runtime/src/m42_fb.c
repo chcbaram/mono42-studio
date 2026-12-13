@@ -354,18 +354,9 @@ void m42_circ(int cx, int cy, int r, int c, int fill)
   }
 }
 
-void m42_poly(const double *xy, int n, int c, int fill)
+/* poly 채우기 (double, 옛 길) — 좌표가 아주 클 때 (|x| 8000 px 넘음) · 64 점 넘을 때만 (테스트가 정수 길과 맞대어 본다). 아래 정수 길과 같은 규칙. */
+void m42_poly_dbl(const double *xy, int n, int c)
 {
-  if (n < 1) return;
-  if (!fill)
-  {
-    for (int i = 0; i < n; i++)
-    {
-      int j = (i + 1) % n;
-      m42_line((int)xy[2 * i], (int)xy[2 * i + 1], (int)xy[2 * j], (int)xy[2 * j + 1], c);
-    }
-    return;
-  }
   double ymin = xy[1], ymax = xy[1], xmin = xy[0], xmax = xy[0];
   for (int i = 1; i < n; i++)
   {
@@ -375,12 +366,12 @@ void m42_poly(const double *xy, int n, int c, int fill)
     if (p < xmin) xmin = p;
     if (p > xmax) xmax = p;
   }
-  /* 그리기 사각형 밖 줄 · 밖 다각형은 계산하지 않는다 (가로줄이 어차피 잘린다) */
   if (xmax < clx0 || xmin > clx1 + 1) return;
   int y0 = (int)floor(ymin), y1 = (int)ceil(ymax);
   if (y0 < cly0) y0 = cly0;
   if (y1 > cly1) y1 = cly1;
-  if (y0 > y1) return; /* 화면 위 · 아래 밖 */
+  if (y0 > y1) return;
+  M42_DRAW(polys, 1);
   M42_DRAW(poly_rows, y1 - y0 + 1);
   M42_DRAW(poly_edges, (y1 - y0 + 1) * n);
   for (int y = y0; y <= y1; y++)
@@ -405,6 +396,142 @@ void m42_poly(const double *xy, int n, int c, int fill)
       if (fa <= fb) m42_fb_span((int)fa, (int)fb, y, m42_fb_pat(c, y, m42_pat_ox, m42_pat_oy));
     }
   }
+}
+
+/* poly 채우기 (정수): 좌표는 1/256 점 (Q8). 기기 M33 에는 double 장치가 없어 (소프트 double 은 줄마다 변마다 수백 사이클)
+ * 변마다 교점을 몫 · 나머지로 한 줄씩 정확히 따라간다 — 규칙은 double 길과 같다: 줄 y 의 가운데 (y + 0.5) 를 지나는 변
+ * (위 끝 포함 · 아래 끝 뺌) 의 교점 중 가장 왼쪽 xl · 오른쪽 xr, 점 ceil(xl − 0.5) ~ floor(xr − 0.5).
+ * 교점을 유리수 그대로 비교 · 반올림해서 정수 · 1/256 꼭짓점이면 double 길과 점 하나까지 같다. */
+typedef struct
+{
+  int     ylo, yhi; /* 이 변이 지나는 줄 (안쪽 끝 포함) */
+  int32_t q, r, d;  /* 지금 줄 교점 (Q8) = q + r / d, 0 ≤ r < d */
+  int32_t dq, dr;   /* 한 줄마다 */
+} pedge_t;
+
+#define FLOOR256(v) ((v) >> 8) /* 산술 밀기 = 내림 */
+
+static int rat_lt(int32_t qa, int32_t ra, int32_t da, int32_t qb, int32_t rb, int32_t db)
+{
+  if (qa != qb) return qa < qb;
+  return (int64_t)ra * db < (int64_t)rb * da;
+}
+
+void m42_poly_fx(const int32_t *xy, int n, int c)
+{
+  if (n < 1) return;
+  int32_t ymin = xy[1], ymax = xy[1], xmin = xy[0], xmax = xy[0];
+  for (int i = 1; i < n; i++)
+  {
+    int32_t q = xy[2 * i + 1], p = xy[2 * i];
+    if (q < ymin) ymin = q;
+    if (q > ymax) ymax = q;
+    if (p < xmin) xmin = p;
+    if (p > xmax) xmax = p;
+  }
+  /* 그리기 사각형 밖 줄 · 밖 다각형은 계산하지 않는다 (가로줄이 어차피 잘린다) */
+  if (xmax < clx0 * 256 || xmin > (clx1 + 1) * 256) return;
+  int y0 = FLOOR256(ymin), y1 = -FLOOR256(-ymax);
+  if (y0 < cly0) y0 = cly0;
+  if (y1 > cly1) y1 = cly1;
+  if (y0 > y1) return; /* 화면 위 · 아래 밖 */
+  M42_DRAW(polys, 1);
+  M42_DRAW(poly_rows, y1 - y0 + 1);
+  M42_DRAW(poly_edges, (y1 - y0 + 1) * n);
+  pedge_t e[64];
+  int     ne = 0;
+  for (int i = 0; i < n && ne < 64; i++)
+  {
+    int     j  = (i + 1) % n;
+    int32_t ax = xy[2 * i], ay = xy[2 * i + 1], bx = xy[2 * j], by = xy[2 * j + 1];
+    if (ay == by) continue;
+    int32_t lo = ay < by ? ay : by, hi = ay < by ? by : ay;
+    /* lo ≤ y·256 + 128 < hi */
+    int ylo = -FLOOR256(-(lo - 128)), yhi = -FLOOR256(-(hi - 128)) - 1;
+    if (ylo < y0) ylo = y0;
+    if (yhi > y1) yhi = y1;
+    if (ylo > yhi) continue;
+    pedge_t *g = &e[ne++];
+    /* 줄 ylo 의 교점 x = ax + (py − ay)·(bx − ax) / (by − ay) — 분모를 양수로 맞춰 몫 (내림) · 나머지 */
+    int64_t num = ((int64_t)ylo * 256 + 128 - ay) * (int64_t)(bx - ax);
+    int32_t st  = 256 * (bx - ax); /* 한 줄 (py + 256) 마다 분자 증가 (|bx − ax| < 2^22 라 int32) */
+    int32_t den = by - ay;
+    if (den < 0) { den = -den; num = -num; st = -st; }
+    if (num > -(1 << 30) && num < (1 << 30)) /* 보통: 32 비트 나누기 (M33 장치 나누기, 64 비트는 소프트웨어) */
+    {
+      int32_t n32 = (int32_t)num, fq = n32 >= 0 ? n32 / den : -((-n32 + den - 1) / den);
+      g->q = ax + fq;
+      g->r = n32 - fq * den;
+    }
+    else
+    {
+      int64_t fq = num >= 0 ? num / den : -((-num + den - 1) / den);
+      g->q       = ax + (int32_t)fq;
+      g->r       = (int32_t)(num - fq * den);
+    }
+    int32_t sq = st >= 0 ? st / den : -((-st + den - 1) / den);
+    g->d       = den;
+    g->dq      = sq;
+    g->dr      = st - sq * den;
+    if (ylo == yhi) g->dq = g->dr = 0; /* 한 줄뿐 (거의 가로인 변은 한 줄 증가가 int32 를 넘을 수 있다) */
+    g->ylo = ylo;
+    g->yhi = yhi;
+  }
+  for (int y = y0; y <= y1; y++)
+  {
+    int     found = 0;
+    int32_t lq = 0, lr = 0, ld = 1, rq = 0, rr = 0, rd = 1;
+    for (int k = 0; k < ne; k++)
+    {
+      pedge_t *g = &e[k];
+      if (y < g->ylo || y > g->yhi) continue;
+      if (!found || rat_lt(g->q, g->r, g->d, lq, lr, ld)) { lq = g->q; lr = g->r; ld = g->d; }
+      if (!found || rat_lt(rq, rr, rd, g->q, g->r, g->d)) { rq = g->q; rr = g->r; rd = g->d; }
+      found = 1;
+      g->q += g->dq;
+      g->r += g->dr;
+      if (g->r >= g->d) { g->r -= g->d; g->q++; }
+    }
+    if (!found) continue;
+    /* fa = ceil((xl − 128) / 256), fb = floor((xr − 128) / 256) — xl = lq + lr/ld */
+    int32_t t  = lq - 128;
+    int     fa = lr == 0 ? -FLOOR256(-t) : FLOOR256(t) + 1;
+    int     fb = FLOOR256(rq - 128);
+    if (fa < 0) fa = 0;
+    if (fb > M42_SCREEN_W - 1) fb = M42_SCREEN_W - 1;
+    if (fa <= fb) m42_fb_span(fa, fb, y, m42_fb_pat(c, y, m42_pat_ox, m42_pat_oy));
+  }
+}
+
+void m42_poly(const double *xy, int n, int c, int fill)
+{
+  if (n < 1) return;
+  if (!fill)
+  {
+    for (int i = 0; i < n; i++)
+    {
+      int j = (i + 1) % n;
+      m42_line((int)xy[2 * i], (int)xy[2 * i + 1], (int)xy[2 * j], (int)xy[2 * j + 1], c);
+    }
+    return;
+  }
+  int32_t fx[128];
+  if (n > 64)
+  {
+    m42_poly_dbl(xy, n, c);
+    return;
+  }
+  for (int i = 0; i < 2 * n; i++)
+  {
+    double v = xy[i];
+    if (!(v > -8000.0 && v < 8000.0)) /* 아주 큰 좌표 (Q8 이 넘친다) · NaN */
+    {
+      m42_poly_dbl(xy, n, c);
+      return;
+    }
+    fx[i] = (int32_t)floor(v * 256.0 + 0.5);
+  }
+  m42_poly_fx(fx, n, c);
 }
 
 /* ── fog ──────────────────────────────────────────────────── */

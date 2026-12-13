@@ -9,6 +9,10 @@ pico_sdk_init()
 get_filename_component(REPO ${CMAKE_CURRENT_SOURCE_DIR}/../.. ABSOLUTE)
 file(GLOB RT_SRC ${REPO}/runtime/src/*.c)
 file(GLOB LUA_SRC ${REPO}/runtime/lua/src/*.c)
+# iso 측정 돌리는 판 = 앞에 ISO_ROT = true 한 줄
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/bench_iso.lua ISO_SRC)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/bench_isorot.lua "ISO_ROT = true\n${ISO_SRC}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/bench_iso.lua)
 configure_file(assets.S.in ${CMAKE_CURRENT_BINARY_DIR}/assets.S @ONLY)
 
 # Lua 32 비트 변형: luaconf.h 가 LUA_32BITS 를 0 으로 못박아 두어서, 빌드 폴더에 복사해 1 로 고친다 (저장소는 그대로).

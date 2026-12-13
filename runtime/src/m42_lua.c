@@ -283,6 +283,8 @@ static int l_poly(lua_State *l)
 {
   luaL_checktype(l, 1, LUA_TTABLE);
   double     xy[2 * M42_POLY_MAX];
+  int32_t    q8[2 * M42_POLY_MAX]; /* 모두 정수면 1/256 점 정수 (기기에서 double 바꾸기를 건너뛴다) */
+  int        allint = 1;
   lua_Integer len = luaL_len(l, 1);
   int        n    = 0;
   if (len > 0 && lua_rawgeti(l, 1, 1) == LUA_TTABLE)
@@ -294,8 +296,13 @@ static int l_poly(lua_State *l)
       luaL_argcheck(l, lua_rawgeti(l, 1, i) == LUA_TTABLE, 1, "point {x, y}");
       lua_rawgeti(l, -1, 1);
       lua_rawgeti(l, -2, 2);
-      xy[2 * n]     = (double)luaL_checknumber(l, -2);
-      xy[2 * n + 1] = (double)luaL_checknumber(l, -1);
+      for (int k = 0; k < 2; k++)
+      {
+        int         isint;
+        lua_Integer v = lua_tointegerx(l, k - 2, &isint);
+        if (isint && v > -8000 && v < 8000) { q8[2 * n + k] = (int32_t)v * 256; xy[2 * n + k] = (double)v; }
+        else { allint = 0; xy[2 * n + k] = (double)luaL_checknumber(l, k - 2); }
+      }
       lua_pop(l, 3);
     }
   }
@@ -307,12 +314,17 @@ static int l_poly(lua_State *l)
     for (lua_Integer i = 1; i <= len; i++)
     {
       lua_rawgeti(l, 1, i);
-      xy[i - 1] = (double)luaL_checknumber(l, -1);
+      int         isint;
+      lua_Integer v = lua_tointegerx(l, -1, &isint);
+      if (isint && v > -8000 && v < 8000) { q8[i - 1] = (int32_t)v * 256; xy[i - 1] = (double)v; }
+      else { allint = 0; xy[i - 1] = (double)luaL_checknumber(l, -1); }
       lua_pop(l, 1);
     }
     n = (int)(len / 2);
   }
-  m42_poly(xy, n, opt_color(l, 2, 1), lua_toboolean(l, 3));
+  int c = opt_color(l, 2, 1), fill = lua_toboolean(l, 3);
+  if (fill && allint) m42_poly_fx(q8, n, c);
+  else m42_poly(xy, n, c, fill);
   return 0;
 }
 
