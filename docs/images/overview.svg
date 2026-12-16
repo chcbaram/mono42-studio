@@ -22,7 +22,7 @@
 <text x="325.0" y="218.5" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="12" fill="#555" text-anchor="middle">save.m42</text>
 <rect x="440" y="80" width="160" height="90" rx="8" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1.6"/>
 <text x="520.0" y="113.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">시뮬레이터</text>
-<text x="520.0" y="131.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">sim.rs · 30 fps</text>
+<text x="520.0" y="131.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">sim.rs · 27 fps</text>
 <text x="520.0" y="148.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">화면 · 버튼 · STATS</text>
 <rect x="440" y="210" width="160" height="80" rx="8" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
 <text x="520.0" y="238.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">runtime-sys</text>

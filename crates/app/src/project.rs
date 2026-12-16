@@ -49,8 +49,9 @@ fn default_version() -> String {
 fn default_api() -> u32 {
     1
 }
-fn default_fps() -> u32 {
-    30
+/// 기기 LCD 갱신 (26.7 Hz) 에 맞춘 값 (docs/04-device.md).
+pub fn default_fps() -> u32 {
+    27
 }
 fn default_entry() -> String {
     "main.lua".into()

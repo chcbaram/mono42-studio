@@ -41,6 +41,8 @@ uint32_t m42_api_version(void);
  * 1비트 프레임버퍼: 한 줄 = M42_FB_STRIDE 바이트, MSB 가 왼쪽 픽셀, 비트 1 = 검정.
  * 색 c: 0 = 흰색, 1 = 검정, 또는 M42_GRAY(n) = 회색 (n: 0 흰색 .. 16 검정, Bayer 4x4 디더 17단계).
  * 회색 무늬는 화면 좌표 (무늬 원점 m42_pattern_origin, 기본 0,0) 에 고정된다 (붙은 도형끼리 이어짐). 화면 밖 좌표는 잘라낸다. */
+/* 기본 프레임 빠르기: 기기 LCD (ST7305) 갱신 26.7 Hz 에 맞춘 값 (갱신마다 한 프레임) */
+#define M42_FPS_DEFAULT 27
 #define M42_GRAY_BASE   0x100
 #define M42_GRAY_LEVELS 16
 #define M42_GRAY(n)     (M42_GRAY_BASE + (n))
@@ -342,7 +344,7 @@ typedef struct
 /* 마지막 프레임의 그리기 일 (M42_COUNT_DRAW 0 이면 늘 0). */
 const m42_draw_stat_t *m42_draw_stat(void);
 /* 초당 프레임 (time() 계산용, 기본 30). */
-void        m42_vm_set_fps(int fps);
+void        m42_vm_set_fps(int fps); /* cart.json 의 fps. 게임은 fps() 로 읽는다. 0 이하 = M42_FPS_DEFAULT */
 
 #ifdef __cplusplus
 }

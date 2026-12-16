@@ -32,7 +32,7 @@ static uint8_t  level;
 static int16_t  tilt_x, tilt_y, tilt_z = 1000;
 static int64_t  clk_base;  /* m42_clock_set 의 초 */
 static uint32_t clk_frames;
-static int      clk_fps = 30, clk_ok;
+static int      clk_fps = M42_FPS_DEFAULT, clk_ok;
 
 void m42_vibrate(const uint16_t *ms, int n, uint8_t strength)
 {

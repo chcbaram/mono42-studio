@@ -1,4 +1,4 @@
-//! 시뮬레이터: 게임 런타임(C + Lua)을 30 fps 로 돌리고, 기록 · 오류 · 통계를 모은다.
+//! 시뮬레이터: 게임 런타임(C + Lua)를 cart.json 의 fps (기본 27) 로 돌리고, 기록 · 오류 · 통계를 모은다.
 //!
 //! 화면 갱신(egui)과 게임 프레임은 따로 간다: 지난 시간만큼 게임 프레임을 돌린다 (한 번에 최대 3 프레임,
 //! 창이 멈췄다 돌아와도 몰아서 돌지 않게).
@@ -64,7 +64,7 @@ impl Sim {
         vm.set_clock(TEST_CLOCK); // Studio 는 프레임마다 PC 시각으로 (set_clock)
         Self {
             vm,
-            fps: 30,
+            fps: crate::project::default_fps(),
             paused: false,
             last: None,
             acc: Duration::ZERO,
@@ -76,7 +76,7 @@ impl Sim {
             pace: false,
             dev: VecDeque::new(),
             ran_at: VecDeque::new(),
-            step: Duration::from_secs(1) / 30,
+            step: Duration::from_secs(1) / crate::project::default_fps(),
             audio: VecDeque::new(),
             audio_made: 0,
             audio_frames: 0,
@@ -223,7 +223,7 @@ impl Sim {
             }
         }
         self.pull_log();
-        // 이 프레임 몫의 소리 (16 kHz · 30 fps 면 533 · 534 샘플을 번갈아)
+        // 이 프레임 몫의 소리 (16 kHz · 27 fps 면 592 · 593 샘플을 번갈아)
         self.audio_frames += 1;
         let want = self.audio_frames * SND_RATE as u64 / self.fps.max(1) as u64;
         let n = (want - self.audio_made) as usize;
@@ -431,8 +431,8 @@ mod tests {
         };
         let (fast, _) = count(false);
         let (slow, c) = count(true);
-        // 명령 수십만 × 0.7 µs → 프레임마다 수십 ms 넘게: 1 초에 30 프레임보다 훨씬 적게
-        assert!(fast >= 30, "{fast}");
+        // 명령 수십만 × 0.7 µs → 프레임마다 수십 ms 넘게: 1 초에 27 프레임보다 훨씬 적게
+        assert!(fast >= crate::project::default_fps(), "{fast}");
         assert!(c.total() > 100.0, "{c:?}");
         assert!((2..12).contains(&slow), "{slow} frames, est {c:?}");
         assert!(c.draw > 1.5, "rect fill counted: {c:?}");

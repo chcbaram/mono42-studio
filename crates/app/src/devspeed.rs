@@ -108,7 +108,7 @@ pub fn estimate(ops: u32, d: &DrawStat, p: Profile) -> Cost {
     Cost { lua: ops as f32 * p.op_us / 1000.0, draw: (draw_us(d) + us::FRAME) * p.draw / 1000.0 }
 }
 
-/// 어림 시간으로 도는 기기 fps (30 fps 위로는 안 간다).
+/// 어림 시간으로 도는 기기 fps (게임 fps `target` 위로는 안 간다).
 pub fn fps(ms: f32, target: u32) -> f32 {
     let frame = 1000.0 / target.max(1) as f32;
     1000.0 / ms.max(frame)

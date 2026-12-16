@@ -3,9 +3,10 @@
 --   ↑ ↓ 멈춰 있을 때 시간 바꾸기 · 아래 단추를 톡해도 된다
 -- 포모도로 · 타이머 · 스톱워치는 다른 탭을 보는 동안에도 흐른다. 끝나면 진동 · 소리로 알린다 (아무 키나 톡 = 끄기).
 -- 시계는 date() (현지 시각: 기기는 RTC, Studio 는 PC 시각, 창 없이 시험하면 2026-01-01 09:00 고정).
--- 흐르는 시간은 프레임으로 센다 (30 fps → 30 프레임 = 1초). time() 은 실제 시각이 아니라 연 뒤 지난 시간이다.
+-- 흐르는 시간은 프레임으로 세되 (FPS 프레임 = 1초) date() 의 초와 견줘 맞춘다: 기기 화면은 초당 26.7 장이라 프레임만 세면 1 시간에
+-- 약 40 초 늦는다. time() 은 실제 시각이 아니라 연 뒤 지난 시간이다.
 
-local FPS = 30
+local FPS = fps()
 local TABS = { "시계", "포모도로", "타이머", "스톱워치" }
 local CLOCK, POMO, TIMER, SW = 1, 2, 3, 4
 local NT = #TABS
@@ -71,19 +72,40 @@ end
 
 -- 흐르기: 탭과 상관없이 셋 다 ---------------------------------------------
 
+-- 이번 프레임에 흐른 프레임 수 (보통 1, 늦었으면 2, 빠르면 0)
+local lag, last_s = 0, nil           -- 실제 시각보다 늦은 프레임 수 · 앞에서 본 초 (하루 안)
+local synced = false                 -- 초가 바뀌는 순간을 한 번 봤나 (거기서부터 잰다)
+local function elapsed()
+  local d = date()
+  if not d then return 1 end
+  local s = d.hour * 3600 + d.min * 60 + d.sec
+  local ds = last_s and (s - last_s) % 86400 or 0
+  last_s = s
+  if ds > 5 then                     -- 멈췄다 왔거나 시계를 고쳤다: 여기서부터 다시
+    lag, synced = 0, false
+  elseif ds > 0 then
+    if synced then lag = lag + ds * FPS else lag, synced = 0, true end
+  end
+  -- 초가 바뀔 때 FPS 를 더하고 프레임마다 빼므로 제대로 가면 -FPS ~ 0 사이를 오간다
+  local n = lag >= 3 and 2 or lag <= -2 - FPS and 0 or 1
+  lag = lag - n
+  return n
+end
+
 local function tick()
+  local n = elapsed()
   if pomo.running then
-    pomo.left = pomo.left - 1
+    pomo.left = pomo.left - n
     if pomo.left <= 0 then pomo_done() end
   end
   if tm.running then
-    tm.left = tm.left - 1
+    tm.left = tm.left - n
     if tm.left <= 0 then
       tm.left, tm.running = 0, false
       alarm("타이머 끝!")
     end
   end
-  if sw.running then sw.t = sw.t + 1 end
+  if sw.running then sw.t = sw.t + n end
 end
 
 -- 입력 ------------------------------------------------------------------

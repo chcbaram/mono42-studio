@@ -24,7 +24,7 @@
 <text x="115.0" y="214.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">창이 다시 그릴 때마다</text>
 <rect x="250" y="168" width="200" height="64" rx="8" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1.6"/>
 <text x="350.0" y="188.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">Sim::tick</text>
-<text x="350.0" y="206.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">지난 시간만큼 30 fps 프레임</text>
+<text x="350.0" y="206.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">지난 시간만큼 27 fps 프레임</text>
 <text x="350.0" y="223.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">(한 번에 최대 3)</text>
 <path d="M200,200 L250,200" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
 <rect x="500" y="168" width="370" height="64" rx="8" fill="#FFFFFF" stroke="#4A78B0" stroke-width="1.6"/>

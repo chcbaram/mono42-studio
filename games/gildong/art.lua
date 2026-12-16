@@ -9,6 +9,7 @@
 --   art/gd_sneak.lua  살금살금               art/gd_fall.lua   꽈당
 --   art/pj.lua        포졸: 서기 · 걷기 2 · 준비 · 치기 · 어질 · 졸기 2
 local M = {}
+local FPS = fps()           -- 게임 fps (아래 cycle 의 fps 는 동작 빠르기)
 
 local SHEETS = { "gd_idle", "gd_walk", "gd_run", "gd_jump", "gd_hang", "gd_sword", "gd_sneak", "gd_fall", "pj" }
 local sheet = {}            -- 이름 → { n, w = {}, h = {}, foot = {} }
@@ -64,7 +65,7 @@ end
 function M.cycle(name, t, fps)
   local s = sheet[name]
   if not s then return 1 end
-  return (t * fps // 30) % s.n + 1
+  return (t * fps // FPS) % s.n + 1
 end
 
 return M

@@ -54,7 +54,7 @@ impl Handler for Tools {
                     "type": "object",
                     "properties": {
                         "project": project_prop(),
-                        "frames": { "type": "integer", "description": "돌릴 프레임 수 (30 fps, 기본 120, 최대 3600)" },
+                        "frames": { "type": "integer", "description": "돌릴 프레임 수 (27 fps, 기본 120, 최대 3600)" },
                         "press": { "type": "string", "description": "버튼 입력. '프레임:버튼' 또는 '시작-끝:버튼'(끝 포함), 쉼표로 여럿, '+' 로 동시에. 프레임은 0부터. 예: '0-40:right,60:a,90-100:left+b'. 버튼: up down left right a b start select. 터치는 '@XxY' (화면 픽셀): '30-32:@120x80'. 기울기는 '^XxY' (g, -1 ~ 1, x + 오른쪽 · y + 아래가 내려감): '40-90:^0.5x0'. 진동이 났으면 '-- vibrate: N frames'" },
                         "shots": { "type": "array", "items": { "type": "integer" }, "description": "화면을 찍을 프레임 번호들 (최대 4). 생략하면 마지막 프레임만" },
                         "scale": { "type": "integer", "description": "그림 배율 1~3 (기본 2)" },
@@ -71,7 +71,7 @@ impl Handler for Tools {
                     "properties": {
                         "project": project_prop(),
                         "runs": { "type": "integer", "description": "몇 번 (기본 8, 최대 32)" },
-                        "frames": { "type": "integer", "description": "한 번에 몇 프레임 (기본 900 = 30초, 최대 3600)" },
+                        "frames": { "type": "integer", "description": "한 번에 몇 프레임 (기본 900 = 약 33초, 최대 3600)" },
                         "seed": { "type": "integer", "description": "난수 씨앗 (기본 1). 같은 씨앗이면 같은 입력" }
                     }
                 }),
@@ -382,6 +382,7 @@ fn sim_explore(args: &Value) -> Result<ToolResult, String> {
     let fake = RunReport {
         log: Vec::new(),
         error: None,
+        fps: crate::project::default_fps(),
         frames: 0,
         heap_peak: heap,
         heap_limit: limit,

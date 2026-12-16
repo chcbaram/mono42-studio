@@ -4,6 +4,10 @@
 --   기울기: 기기를 기울여도 판이 움직인다
 -- 판의 가장자리에 맞을수록 공이 비스듬히 튄다. 공을 놓치면 목숨 하나. 다 깨면 다음 단계 (공이 빨라짐).
 
+local FPS = fps()                    -- 초당 프레임 (cart.json)
+local K = 30 / FPS                   -- 프레임마다 움직이는 양의 배율: 값은 30 fps 기준으로 적고 실제 빠르기를 맞춘다
+local function fr(n) return math.max(1, math.floor(n / K + 0.5)) end -- 30 fps 기준 프레임 수 → 지금 fps 의 프레임 수
+
 local TOP = 26                       -- 위 상태 줄 아래부터 경기장
 local PW, PH, PY = 60, 7, 278        -- 판 폭 · 두께 · 높이
 local R = 3                          -- 공 반지름
@@ -28,7 +32,7 @@ function init()
 end
 
 local function speed()
-  return math.min(6, 3.5 + (stage - 1) * 0.5)
+  return math.min(6, 3.5 + (stage - 1) * 0.5) * K
 end
 
 local function build()
@@ -95,7 +99,7 @@ local function game_over()
   end
   snd.play("E4 C4 A3:300", { wave = "saw", vol = 0.4 })
   ui.run(function()
-    ui.wait(30)
+    ui.wait(fr(30))
     if ui.menu({ "다시 하기", "처음으로" }, { cancel = false }) == 1 then start() else mode = "title" end
   end)
 end
@@ -142,7 +146,7 @@ local function move_ball()
       return
     end
     if left == 0 then
-      mode, wait = "clear", 60
+      mode, wait = "clear", fr(60)
       vibrate({ 60, 40, 60, 40, 200 })
       snd.play("C5 E5 G5 C6:300", { len = 80 })
       return
@@ -176,9 +180,9 @@ function update()
   end
 
   -- 판 옮기기: 방향키 · 터치 (손가락을 따라감) · 기울기
-  local dx = ((btn("right") and 1 or 0) - (btn("left") and 1 or 0)) * 7
+  local dx = ((btn("right") and 1 or 0) - (btn("left") and 1 or 0)) * 7 * K
   local gx = tilt()
-  if math.abs(gx) > 0.05 then dx = dx + gx * 14 end
+  if math.abs(gx) > 0.05 then dx = dx + gx * 14 * K end
   px = px + dx
   local tx = touch()
   if tx then px = tx - PW / 2 end

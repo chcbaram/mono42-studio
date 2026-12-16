@@ -2,7 +2,7 @@
 -- 브라우저 프로토타입 「CUBE — MONO42 블록 액션」(game.js) 과 전달 문서의 공식 · 상수를 그대로 옮겼다.
 -- 조작: 십자키 이동 (화면 대각선: ↑ 오른쪽 위, → 오른쪽 아래), B 점프 (짧게 = 낮게) · 공중에서 누르고 있으면 활공,
 --       A + ◀ / ▶ 방 돌리기, START 멈춤 메뉴 (계속 · 다시 하기 · 스테이지 선택).
--- 논리 60 틱/초 (화면 30 fps 한 번에 두 틱), 그림은 매 프레임 전부 다시 그린다 (화가 알고리즘).
+-- 논리는 한 프레임에 두 틱 (27 fps → 54 틱/초). 상수는 모두 60 틱/초 기준으로 적고 K 로 실제 빠르기를 맞춘다.
 
 local ART = require("art")
 local STAGES = require("stages")
@@ -11,6 +11,10 @@ local W, H = 400, 300
 local floor, ceil, abs, sqrt, min, max = math.floor, math.ceil, math.abs, math.sqrt, math.min, math.max
 local sin, cos, pi = math.sin, math.cos, math.pi
 local FONT = { font = "galmuri11" }
+
+-- 논리 한 틱 = 60 틱/초 기준 K 틱. 속도 × K, 가속 × K², 줄어드는 비율 ^ K, 시간 세기 + K (30 fps 면 K = 1)
+local K = 30 / fps()
+local Q = { cam = 1 - 0.88 ^ K, crate = 0.72 ^ K, ground = 1 - 0.72 ^ K, air = 1 - 0.88 ^ K, cut = 0.6 ^ K, sq = 0.78 ^ K, g = 0.0145 * K * K }
 
 local function round(v) return floor(v + 0.5) end
 local function sign(v) return v > 0 and 1 or (v < 0 and -1 or 0) end
@@ -395,7 +399,7 @@ camUpdate = function(snap)
   local half = W / 2
   if maxX - minX <= W then tx = (minX + maxX) / 2 else tx = max(minX + half, min(maxX - half, tx)) end
   if maxY - minY <= H then ty = (minY + maxY) / 2 - H / 2 else ty = max(minY, min(maxY - H, ty)) end
-  if snap then camX, camY = tx, ty else camX = camX + (tx - camX) * 0.12; camY = camY + (ty - camY) * 0.12 end
+  if snap then camX, camY = tx, ty else camX = camX + (tx - camX) * Q.cam; camY = camY + (ty - camY) * Q.cam end
   OX = round(BOX - camX); OY = round(BOY - camY)
 end
 local function rotate(d) if phase == "play" and not rotA then rotA = { d = d, t = 0 }; sfx("rot") end end
@@ -460,7 +464,7 @@ local function smooth(k) return k * k * (3 - 2 * k) end
 local function stepWorld()
   for _, l in ipairs(lifts) do
     local oz = l.z
-    l.t = l.t + 1
+    l.t = l.t + K
     local p = (l.t % 320) / 320
     local f = p < 0.2 and 0 or p < 0.5 and smooth((p - 0.2) / 0.3) or p < 0.7 and 1 or 1 - smooth((p - 0.7) / 0.3)
     l.z = l.base + (l.top - l.base) * f
@@ -475,10 +479,10 @@ local function stepWorld()
     end
   end
   for _, c in ipairs(crates) do
-    c.ox = c.ox * 0.72; c.oy = c.oy * 0.72
+    c.ox = c.ox * Q.crate; c.oy = c.oy * Q.crate
     if abs(c.ox) < 0.01 then c.ox = 0 end
     if abs(c.oy) < 0.01 then c.oy = 0 end
-    if c.oz > 0 then c.oz = max(0, c.oz - 0.14); if c.oz == 0 then puff(c.x + 0.5, c.y + 0.5, c.z, 0.9, 0, 0, 12) end end
+    if c.oz > 0 then c.oz = max(0, c.oz - 0.14 * K); if c.oz == 0 then puff(c.x + 0.5, c.y + 0.5, c.z, 0.9, 0, 0, 12) end end
   end
   for _, s in ipairs(sws) do
     local top = Hm[s.x][s.y]
@@ -491,23 +495,23 @@ local function stepWorld()
     local open = false
     for _, s in ipairs(sws) do if s.g == gi and s.on then open = true end end
     local target = open and 0 or g.h
-    if g.cur > target then g.cur = max(target, g.cur - 0.08)
+    if g.cur > target then g.cur = max(target, g.cur - 0.08 * K)
     elseif g.cur < target then
       local blocked = floor(hero.x) == g.x and floor(hero.y) == g.y
-      if not blocked then g.cur = min(target, g.cur + 0.08) end
+      if not blocked then g.cur = min(target, g.cur + 0.08 * K) end
     end
   end
   for _, c in ipairs(crumbles) do
     local on = hero.ground and abs(hero.z - c.z) < 0.06 and floor(hero.x) == c.x and floor(hero.y) == c.y
     if c.state == "ok" and on then c.state = "shake"; c.t = 0
     elseif c.state == "shake" then
-      c.t = c.t + 1
+      c.t = c.t + K
       if c.t > 28 then c.state = "fall"; c.t = 0; puff(c.x + 0.5, c.y + 0.5, c.z - 1, 0.9, 0, 0, 14) end
     elseif c.state == "fall" then
-      c.t = c.t + 1
+      c.t = c.t + K
       if c.t > 24 then c.state = "gone"; c.t = 0 end
     elseif c.state == "gone" then
-      c.t = c.t + 1
+      c.t = c.t + K
       local inside = hero.x + R0 > c.x and hero.x - R0 < c.x + 1 and hero.y + R0 > c.y and hero.y - R0 < c.y + 1
         and hero.z < c.z + 0.1 and hero.z + HH > c.z - 1
       if c.t > 200 and not inside then c.state = "ok"; c.t = 0 end
@@ -522,7 +526,7 @@ local function tryPush(dx, dy)
     if k.x == fx and k.y == fy and abs(k.z - hero.z) < 0.06 and k.ox == 0 and k.oy == 0 and k.oz == 0 then c = k; break end
   end
   if not c then return false end
-  c.push = c.push + 1
+  c.push = c.push + K
   if c.push < 9 then return true end
   c.push = 0
   local tx, ty = c.x + dx, c.y + dy
@@ -547,7 +551,7 @@ local function emitScreenDust()
   if prevFoot then mx, my = fx - prevFoot[1], fy - prevFoot[2] end
   prevFoot = { fx, fy }
   local sp = hypot(mx, my)
-  if hero.ground and sp > 0.4 then
+  if hero.ground and sp > 0.4 * K then
     idleT = 0
     if tick % 3 == 0 then
       local bx, by = -mx / sp, -my / sp
@@ -579,11 +583,11 @@ end
 
 local function stepParts()
   local keep = {}
-  for _, d in ipairs(sdust) do d.age = d.age + 0.2; if d.age < d.life then keep[#keep + 1] = d end end
+  for _, d in ipairs(sdust) do d.age = d.age + 0.2 * K; if d.age < d.life then keep[#keep + 1] = d end end
   sdust = keep
   keep = {}
   for _, p in ipairs(parts) do
-    p.age = p.age + 1; p.x = p.x + p.vx; p.y = p.y + p.vy; p.z = p.z + (p.vz or 0)
+    p.age = p.age + K; p.x = p.x + p.vx * K; p.y = p.y + p.vy * K; p.z = p.z + (p.vz or 0) * K
     if p.kind == "jet" and p.z < p.floor then
       p.z = p.floor; p.vz = 0; p.vx = (rnd() - 0.5) * 0.03; p.vy = (rnd() - 0.5) * 0.03
     end
@@ -604,9 +608,9 @@ local function stepHero(jPress, jumpNow)
     if abs(mx) >= abs(my) then hero.fx = sign(mx); hero.fy = 0 else hero.fx = 0; hero.fy = sign(my) end
     hero.idle = 0
   else
-    hero.idle = hero.idle + 1
+    hero.idle = hero.idle + K
   end
-  local MAX, acc = 0.062, hero.ground and 0.28 or 0.12
+  local MAX, acc = 0.062 * K, hero.ground and Q.ground or Q.air
   hero.vx = hero.vx + (mx * MAX - hero.vx) * acc
   hero.vy = hero.vy + (my * MAX - hero.vy) * acc
   if abs(hero.vx) < 0.001 then hero.vx = 0 end
@@ -630,23 +634,23 @@ local function stepHero(jPress, jumpNow)
       end
     end
   end
-  if not pushing then for _, c in ipairs(crates) do c.push = max(0, c.push - 1) end end
+  if not pushing then for _, c in ipairs(crates) do c.push = max(0, c.push - K) end end
   -- 점프: 코요테 타임 + 입력 버퍼 + 가변 높이
-  if hero.ground then hero.coy = 6 elseif hero.coy > 0 then hero.coy = hero.coy - 1 end
-  if jPress then hero.jbuf = 6 elseif hero.jbuf > 0 then hero.jbuf = hero.jbuf - 1 end
+  if hero.ground then hero.coy = 6 elseif hero.coy > 0 then hero.coy = hero.coy - K end
+  if jPress then hero.jbuf = 6 elseif hero.jbuf > 0 then hero.jbuf = hero.jbuf - K end
   if hero.jbuf > 0 and hero.coy > 0 then
-    hero.vz = 0.205; hero.ground = false; hero.coy = 0; hero.jbuf = 0; hero.sq = 0.22
+    hero.vz = 0.205 * K; hero.ground = false; hero.coy = 0; hero.jbuf = 0; hero.sq = 0.22
     for i = 0, 3 do
       local a = i / 4 * 6.28 + 0.4
       puff(hero.x + cos(a) * 0.3, hero.y + sin(a) * 0.3, hero.z, 0.55, cos(a) * 0.012, sin(a) * 0.012, 9)
     end
     sfx("jump")
   end
-  if not jumpNow and hero.vz > 0.07 then hero.vz = hero.vz * 0.6 end
-  hero.vz = hero.vz - 0.0145
+  if not jumpNow and hero.vz > 0.07 * K then hero.vz = hero.vz * Q.cut end
+  hero.vz = hero.vz - Q.g
   hero.hover = false
   if st.hover and jumpNow and hero.vz < 0 and not hero.ground and hero.batt > 0 then
-    hero.vz = max(hero.vz, -0.02); hero.batt = max(0, hero.batt - 0.5); hero.hover = true
+    hero.vz = max(hero.vz, -0.02 * K); hero.batt = max(0, hero.batt - 0.5 * K); hero.hover = true
     if tick % 3 == 0 then
       local sz = supportTop(hero.x, hero.y, hero.z)
       parts[#parts + 1] = { x = hero.x + (rnd() - 0.5) * 0.3, y = hero.y + (rnd() - 0.5) * 0.3, z = hero.z - 0.05,
@@ -662,7 +666,7 @@ local function stepHero(jPress, jumpNow)
       local st2 = supportTop(hero.x, hero.y, hero.z + 0.01)
       if st2 > -9 and st2 <= hero.z + 0.01 then top = max(min(top, hero.z), st2) end
       top = min(top, hero.z)
-      if not hero.ground and hero.vz < -0.1 then
+      if not hero.ground and hero.vz < -0.1 * K then
         hero.sq = -0.28
         for i = 0, 5 do
           local a = i / 6 * 6.28
@@ -676,7 +680,7 @@ local function stepHero(jPress, jumpNow)
     hero.z = nz; hero.ground = false
   end
   if hero.ground then
-    if not hero.moving and st.hover and hero.batt < 100 then hero.batt = min(100, hero.batt + 0.12) end
+    if not hero.moving and st.hover and hero.batt < 100 then hero.batt = min(100, hero.batt + 0.12 * K) end
     local ix, iy = floor(hero.x), floor(hero.y)
     if Hm[ix] and Hm[ix][iy] and abs(Hm[ix][iy] - hero.z) < 0.06 and Hm[ix][iy] > 0 then
       local special = false
@@ -685,10 +689,10 @@ local function stepHero(jPress, jumpNow)
       if not special then lastSafe = { x = ix + 0.5, y = iy + 0.5, z = hero.z } end
     end
   end
-  hero.sq = hero.sq * 0.78
+  hero.sq = hero.sq * Q.sq
   if abs(hero.sq) < 0.01 then hero.sq = 0 end
   emitScreenDust()
-  if hero.blink > 0 then hero.blink = hero.blink - 1 elseif hero.idle > 60 and rnd() < 0.006 then hero.blink = 10 end
+  if hero.blink > 0 then hero.blink = hero.blink - K elseif hero.idle > 60 and rnd() < 0.006 * K then hero.blink = 10 end
   -- 셀, 출구, 추락
   for _, c in ipairs(cells) do
     if not c.got and hypot(c.x - hero.x, c.y - hero.y) < 0.6 and abs(c.z + 0.3 - (hero.z + 0.35)) < 0.75 then
@@ -706,7 +710,7 @@ local function stepHero(jPress, jumpNow)
   if hero.z < -2.5 then phase = "fall"; phaseT = 0; msg = "떨어졌다! 다시 해 보자"; msgT = 80; sfx("fall") end
 end
 
--- 논리 한 틱 (1/60 초)
+-- 논리 한 틱
 local function step()
   tick = tick + 1
   camUpdate(false)
@@ -714,20 +718,20 @@ local function step()
   local jPress = jumpNow and not jumpPrev
   jumpPrev = jumpNow
   if phase == "intro" then
-    phaseT = phaseT + 1
+    phaseT = phaseT + K
     if phaseT > 70 or (phaseT > 20 and jPress) then phase = "play"; msgT = 240 end
     stepWorld(); return
   end
   if phase == "clear" then
-    phaseT = phaseT + 1
-    hero.z = hero.z + min(0.06, phaseT * 0.002)
+    phaseT = phaseT + K
+    hero.z = hero.z + min(0.06, phaseT * 0.002) * K
     if tick % 2 == 0 then spark(hero.x + (rnd() - 0.5) * 0.6, hero.y + (rnd() - 0.5) * 0.6, hero.z, 0, 0, 0.03, 20) end
     stepParts()
     if phaseT > 70 then phase = "card"; phaseT = 0 end
     return
   end
   if phase == "card" then
-    phaseT = phaseT + 1
+    phaseT = phaseT + K
     if phaseT > 30 and jPress then
       totalCells = totalCells + cellsGot
       if stageIdx < #STAGES then load(stageIdx + 1) else phase = "end"; phaseT = 0 end
@@ -735,14 +739,14 @@ local function step()
     return
   end
   if phase == "end" then
-    phaseT = phaseT + 1
+    phaseT = phaseT + K
     if phaseT > 60 and jPress then totalCells = 0; load(1) end
     return
   end
   if phase == "fall" then
-    phaseT = phaseT + 1
+    phaseT = phaseT + K
     stepParts()
-    if phaseT == 30 then
+    if phaseT >= 30 and phaseT - K < 30 then
       hero.x, hero.y, hero.z = lastSafe.x, lastSafe.y, lastSafe.z + 0.01
       hero.vx, hero.vy, hero.vz = 0, 0, 0
       hero.ground = true
@@ -752,9 +756,9 @@ local function step()
     return
   end
   if rotA then
-    rotA.t = rotA.t + 1
+    rotA.t = rotA.t + K
     local n = ROT_TICKS
-    local k = rotA.t / n
+    local k = min(1, rotA.t / n)
     local e = k < 0.5 and 2 * k * k or 1 - ((-2 * k + 2) ^ 2) / 2
     setTH(rotA.d * pi / 2 * e)
     if rotA.t >= n then setTH(0); remap(rotA.d); rotA = nil end
@@ -763,7 +767,7 @@ local function step()
   stepWorld()
   stepHero(jPress, jumpNow)
   stepParts()
-  if msgT > 0 then msgT = msgT - 1 end
+  if msgT > 0 then msgT = msgT - K end
 end
 
 -- ── 그리기 ───────────────────────────────────────────────────
@@ -1394,7 +1398,7 @@ function update()
   keys.left = not rotHeld and btn("left")
   keys.right = not rotHeld and btn("right")
   keys.jump = btn("b")
-  step(); step()     -- 논리 60 틱 = 화면 30 fps 한 번에 두 틱
+  step(); step()     -- 한 프레임에 두 틱 (빠르기는 K 로 맞춘다)
 end
 
 function draw()

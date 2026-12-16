@@ -2,7 +2,7 @@
 //!
 //! 게임 화면(프레임버퍼)에 그리지 않고 egui 로 위에 겹친다 — 게임 화면 · 캡처 · `run` 결과는 그대로.
 //! 색은 눈에 띄는 녹색 (게임 화면이 흑백이라 겹쳐도 구별된다), 예산을 넘은 값 · 막대는 빨강.
-//! CPU = 기기 시간 어림 (`devspeed`, STATS 의 DEVICE 와 같은 가정) ÷ 한 프레임 (33 ms). 100 % 를 넘으면 그 프레임은 30 fps 를 놓친다.
+//! CPU = 기기 시간 어림 (`devspeed`, STATS 의 DEVICE 와 같은 가정) ÷ 한 프레임 (27 fps 면 37 ms). 100 % 를 넘으면 그 프레임은 cart.json 의 fps 를 놓친다.
 
 use eframe::egui::{self, Color32, FontFamily, FontId, Pos2, Rect, Stroke, Vec2};
 

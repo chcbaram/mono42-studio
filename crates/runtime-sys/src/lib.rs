@@ -1436,10 +1436,11 @@ mod tests {
         vm.set_clock(978_264_000); // 2000-12-31 (일) 12:00 — 윤년 마지막 날
         vm.load(show, "t.lua").unwrap();
         assert_eq!(vm.drain_log(), vec!["2000-12-31 12:00:00 w1 y366"]);
-        // 프레임마다 1/30 초씩 이어 센다: 30 프레임 = 1 초 (프레임 n 의 update 는 n-1 프레임 뒤)
+        // 프레임마다 1/fps 초씩 이어 센다: 27 프레임 = 1 초 (프레임 n 의 update 는 n-1 프레임 뒤)
+        vm.set_fps(27);
         vm.set_clock(1_767_258_059); // 2026-01-01 (목) 09:00:59
-        vm.load(&format!("function update() if frame() == 31 then {show} end end"), "t.lua").unwrap();
-        for _ in 0..31 {
+        vm.load(&format!("function update() if frame() == 28 then {show} end end"), "t.lua").unwrap();
+        for _ in 0..28 {
             vm.frame(0).unwrap();
         }
         assert_eq!(vm.drain_log(), vec!["2026-01-01 09:01:00 w5 y1"]);
@@ -1448,13 +1449,16 @@ mod tests {
     #[test]
     fn vibrate_and_tilt() {
         let mut vm = Vm::lock();
+        vm.set_fps(27);
+        vm.load("log('%d %.1f', fps(), time())", "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), vec!["27 0.0"]);
         vm.set_save(None);
         vm.set_tilt(0.0, 0.0);
         vm.load(
             r#"
             function update()
               local f = frame()
-              if f == 1 then vibrate(100) end           -- 30 fps: 3 프레임
+              if f == 1 then vibrate(100) end           -- 27 fps: 37 ms 씩
               if f == 10 then vibrate({100, 100, 100}, 0.5) end
               if f == 20 then vibrate(2000) end
               if f == 22 then vibrate(0) end
@@ -1470,8 +1474,8 @@ mod tests {
             on.push(vm.vibe());
         }
         let ix = |v: &[u8]| v.iter().enumerate().filter(|(_, b)| **b > 0).map(|(i, _)| i + 1).collect::<Vec<_>>();
-        // 프레임 1 ~ 3 (100 ms), 무늬 100 켬 · 100 끔 · 100 켬 (반 세기) = 10 ~ 12 · 16 ~ 18, 2000 → 20 · 21 (22 에서 멈춤)
-        assert_eq!(ix(&on), vec![1, 2, 3, 10, 11, 12, 16, 17, 18, 20, 21]);
+        // 프레임이 끝난 뒤 (37 ms 씩 줄인 뒤) 읽으므로 100 ms = 두 프레임: 1 · 2, 무늬 100 켬 · 100 끔 · 100 켬 (반 세기) = 10 · 11 · 15 ~ 17, 2000 → 20 · 21 (22 에서 멈춤)
+        assert_eq!(ix(&on), vec![1, 2, 10, 11, 15, 16, 17, 20, 21]);
         assert_eq!((on[0], on[9]), (255, 128));
         assert!(vm.drain_log().contains(&"2 true".to_string()));
         assert!(vm.load("vibrate({1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17})", "t.lua").is_err());

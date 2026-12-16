@@ -4,7 +4,7 @@
   "author": "",
   "version": "0.1.0",
   "api": 1,
-  "fps": 30,
+  "fps": 27,
   "entry": "main.lua",
   "template": "rpg"
 }

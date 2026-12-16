@@ -5,9 +5,14 @@
 -- 기기를 기울여 공을 굴려 별 다섯 개를 모은다. 구멍에 빠지면 처음 자리로. 방향키로도 기울일 수 있다.
 -- Studio 에서는 STATS 의 TILT 패드를 끌어 기울인다.
 
+local FPS = fps()                    -- 초당 프레임 (cart.json)
+local K = 30 / FPS                   -- 프레임마다 움직이는 양의 배율: 값은 30 fps 기준으로 적고 실제 빠르기를 맞춘다
+local function fr(n) return math.max(1, math.floor(n / K + 0.5)) end -- 30 fps 기준 프레임 수 → 지금 fps 의 프레임 수
+
 local TOP = 30                       -- 위 상태 줄 아래부터 판
 local R = 7                          -- 공 반지름
 local START = { x = 40, y = 60 }
+local ACC, DRAG, VMAX = 0.4 * K * K, 0.97 ^ K, 7 * K -- 기울기 1 g 의 가속 · 미끄럼 · 가장 빠르게
 
 local WALLS = {                      -- x, y, w, h
   { 90, TOP, 16, 170 },
@@ -21,7 +26,9 @@ local mode = "title"                 -- title · play · clear
 local ball, got, falls, t, best = nil, {}, 0, 0, nil
 
 function init()
-  best = save.get("best")
+  best = save.get("best_s")          -- 초
+  local old = save.get("best")       -- 옛 기록은 30 fps 프레임 수
+  if not best and old then best = old / 30 end
 end
 
 local function reset_ball()
@@ -44,7 +51,8 @@ local function blocked(x, y)
 end
 
 -- 세게 부딪힐수록 길고 세게 떤다
-local function bump(speed)
+local function bump(v)
+  local speed = v / K                -- 30 fps 기준 빠르기
   if speed > 1.2 then
     vibrate(20 + math.floor(speed * 10), math.min(1, speed / 6))
     snd.tone(90 + speed * 20, 30, { wave = "tri", vol = 0.3 })
@@ -53,14 +61,14 @@ end
 
 local function clear()
   mode = "clear"
-  if not best or t < best then
-    best = t
-    save.set("best", best)
+  if not best or t / FPS < best then
+    best = t / FPS
+    save.set("best_s", best)
   end
   vibrate({ 60, 40, 60, 40, 200 })
   snd.play("C5 E5 G5 C6:300")
   ui.run(function()
-    ui.wait(20)
+    ui.wait(fr(20))
     if ui.menu({ "다시 하기", "처음으로" }, { cancel = false }) == 1 then start() else mode = "title" end
   end)
 end
@@ -79,11 +87,11 @@ function update()
   local ky = (btn("down") and 1 or 0) - (btn("up") and 1 or 0)
   if kx ~= 0 or ky ~= 0 then gx, gy = kx * 0.6, ky * 0.6 end
 
-  ball.vx = (ball.vx + gx * 0.4) * 0.97
-  ball.vy = (ball.vy + gy * 0.4) * 0.97
+  ball.vx = (ball.vx + gx * ACC) * DRAG
+  ball.vy = (ball.vy + gy * ACC) * DRAG
   local s = math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy)
-  if s > 7 then
-    ball.vx, ball.vy = ball.vx * 7 / s, ball.vy * 7 / s
+  if s > VMAX then
+    ball.vx, ball.vy = ball.vx * VMAX / s, ball.vy * VMAX / s
   end
 
   -- 가로 · 세로 따로 움직여 벽에서 튕긴다
@@ -127,15 +135,15 @@ local function center(y, s, opt)
   text((400 - text_width(s, opt)) // 2, y, s, opt)
 end
 
-local function secs(f)
-  return string.format("%.1f", f / 30)
+local function secs(s)
+  return string.format("%.1f", s)
 end
 
 local function draw_board()
   local n = 0
   for i = 1, #STARS do if got[i] then n = n + 1 end end
   text(10, 8, "별 " .. n .. "/" .. #STARS)
-  center(8, "시간 " .. secs(t))
+  center(8, "시간 " .. secs(t / FPS))
   local f = "빠짐 " .. falls
   text(390 - text_width(f), 8, f)
   line(0, TOP - 1, 399, TOP - 1, 1)
@@ -168,7 +176,7 @@ function draw()
   if mode == "clear" then
     rect(110, 80, 180, 56, 0, true)
     rect(110, 80, 180, 56, 1)
-    center(90, "다 모았다!  " .. secs(t) .. " 초")
+    center(90, "다 모았다!  " .. secs(t / FPS) .. " 초")
     center(112, "최고 " .. secs(best) .. " 초", { font = "galmuri11" })
   end
 end

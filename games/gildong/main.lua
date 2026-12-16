@@ -11,7 +11,8 @@ local ART = require("art")          -- 프레임 그림 (art/*.lua 가 있으면
 local TW, RH, FEET = 40, 100, 88      -- 칸 폭 · 층 높이 · 층 위에서 바닥 판까지 (길동 키 64)
 local CW, CH = 10, 3                  -- 한 방 = 10 칸 × 3 층 = 400 × 300
 local HANG = 76                       -- 매달리면 발이 턱보다 이만큼 아래 (키 64 + 뻗은 팔)
-local DAWN = 8 * 60 * 30              -- 새벽까지 8 분 (프레임)
+local FPS = fps()
+local DAWN = 8 * 60 * FPS              -- 새벽까지 8 분 (프레임)
 
 local LEVEL_GAME = {
   -- 위층 방 셋: A (시작) · B (함정) · C (포졸 · 옥문 · 복실이)
@@ -840,7 +841,7 @@ local function update_play()
       sfx("poof")
     end
   end
-  if not practice and T == DAWN - 60 * 30 then bubble("P", "저 멀리서 닭이 목을 가다듬는다…", 90) end
+  if not practice and T == DAWN - 60 * FPS then bubble("P", "저 멀리서 닭이 목을 가다듬는다…", 90) end
   if not practice and T >= DAWN then -- 연습장은 새벽이 오지 않는다
     snd.stop(4)
     sfx("rooster")
@@ -900,7 +901,7 @@ local function update_motion()
   end
   if mv.play then
     mv.t = mv.t + 1
-    if mv.t * mv.fps >= 30 then
+    if mv.t * mv.fps >= FPS then
       mv.t = 0
       mv.f = mv.f % n + 1
     end
@@ -1453,7 +1454,7 @@ local function draw_bubble(b, ox, oy)
 end
 
 local function clock_text()
-  local s = math.max(0, (DAWN - T) // 30)
+  local s = math.max(0, (DAWN - T) // FPS)
   return string.format("%d:%02d", s // 60, s % 60)
 end
 
@@ -1560,7 +1561,7 @@ end
 
 local function draw_end()
   cls(0)
-  local used = T // 30
+  local used = T // FPS
   center(22, "1장 끝", BIG)
   center(58, "— 복실이를 구했다! —", F11)
   local f = F11

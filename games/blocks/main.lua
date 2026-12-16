@@ -4,6 +4,8 @@
 --   터치: 판 왼쪽 = 왼쪽으로, 판 오른쪽 = 오른쪽으로, 판 위 = 돌리기
 -- 줄을 많이 지울수록 단계가 오르고 빨리 떨어진다. 위까지 쌓이면 끝.
 
+local FPS = fps()                    -- 초당 프레임 (cart.json)
+local function fr(n) return math.max(1, math.floor(n * FPS / 30 + 0.5)) end -- 30 fps 기준 프레임 수 → 지금 fps 의 프레임 수
 local W, H, C = 10, 20, 14           -- 판 칸 수, 칸 크기 (px)
 local BX, BY = 130, 10               -- 판 왼쪽 위 (화면 px)
 
@@ -75,7 +77,7 @@ local function spawn()
     vibrate(400)
     snd.play("G4 E4 C4:300", { wave = "saw", vol = 0.4 })
     ui.run(function()
-      ui.wait(30)
+      ui.wait(fr(30))
       if ui.menu({ "다시 하기", "처음으로" }, { cancel = false }) == 1 then start() else mode = "title" end
     end)
   end
@@ -132,7 +134,7 @@ local function lock()
     spawn()
     return
   end
-  clearing, clear_t = full, 12
+  clearing, clear_t = full, fr(12)
   score = score + ({ 100, 300, 500, 800 })[#full] * level
   lines = lines + #full
   level = 1 + lines // 10
@@ -219,7 +221,7 @@ function update()
 
   fall_t = fall_t + 1
   local soft = btn("down")
-  local every = soft and 2 or math.max(3, 30 - (level - 1) * 3)
+  local every = soft and 2 or fr(math.max(3, 30 - (level - 1) * 3))
   if fall_t >= every then
     fall_t = 0
     if try_move(0, 1) then

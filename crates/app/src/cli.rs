@@ -156,6 +156,8 @@ pub fn load_project(sim: &mut Sim, p: &Project, override_file: Option<(&str, &st
 pub struct RunReport {
     pub log: Vec<String>,
     pub error: Option<String>,
+    /// 게임 fps (cart.json).
+    pub fps: u32,
     /// 실제로 돈 프레임 수 (오류가 나면 거기서 멈춤).
     pub frames: u32,
     pub heap_peak: usize,
@@ -210,9 +212,9 @@ impl RunReport {
             avg.total(),
             avg.lua,
             avg.draw,
-            crate::devspeed::fps(avg.total(), 30),
+            crate::devspeed::fps(avg.total(), self.fps),
             max,
-            crate::devspeed::fps(max, 30)
+            crate::devspeed::fps(max, self.fps)
         ))
     }
 
@@ -277,8 +279,9 @@ impl RunReport {
         }
         if self.ops_avg > OPS_BUDGET {
             v.push(format!(
-                "주의: 프레임당 Lua 명령 평균 {} — 기기 30 fps 예산 {} 를 넘음 (보수적 추정: Lua 만 약 {:.0} ms, 그리기 · 소리 몫을 빼면 Lua 는 {} ms 까지). 줄이는 법: CLAUDE.md 「속도 예산」",
+                "주의: 프레임당 Lua 명령 평균 {} — 기기 {} fps 예산 {} 를 넘음 (보수적 추정: Lua 만 약 {:.0} ms, 그리기 · 소리 몫을 빼면 Lua 는 {} ms 까지). 줄이는 법: CLAUDE.md 「속도 예산」",
                 self.ops_avg,
+                self.fps,
                 OPS_BUDGET,
                 lua_ms(self.ops_avg),
                 LUA_MS
@@ -286,9 +289,11 @@ impl RunReport {
         }
         if self.ops_max > OPS_PEAK {
             v.push(format!(
-                "주의: 가장 무거운 프레임 Lua 명령 {} (보수적 추정 약 {:.0} ms) — 기기에서 그 프레임이 30 fps (33 ms) 를 놓칠 수 있음 (한도 {})",
+                "주의: 가장 무거운 프레임 Lua 명령 {} (보수적 추정 약 {:.0} ms) — 기기에서 그 프레임이 {} fps ({} ms) 를 놓칠 수 있음 (한도 {})",
                 self.ops_max,
                 lua_ms(self.ops_max),
+                self.fps,
+                1000 / self.fps.max(1),
                 OPS_PEAK
             ));
         }
@@ -299,14 +304,14 @@ impl RunReport {
 /// 기기 Lua 힙 중 내장 SRAM 에 드는 양 (추정, docs/12 「메모리 배치」). 넘으면 PSRAM 을 같이 써서 느려질 수 있다.
 pub const HEAP_FAST: usize = 300 * 1024;
 
-/// 기기 30 fps 속도 예산 — 보수적으로 (docs/12-device-speed.md 「예산」). 기준:
-/// Lua 명령 하나 0.7 µs (Pico 2 실측 중 가장 느린 값: Lua 64 비트 · 코드 플래시), 한 프레임 33 ms 중 Lua 는 절반 (나머지는 그리기 · 소리 · 화면 전송).
+/// 기기 27 fps 속도 예산 — 보수적으로 (docs/12-device-speed.md 「예산」). 기준:
+/// Lua 명령 하나 0.7 µs (Pico 2 실측 중 가장 느린 값: Lua 64 비트 · 코드 플래시), 한 프레임 37 ms 중 Lua 는 절반 아래 (나머지는 그리기 · 소리 · 화면 전송).
 pub const LUA_US_PER_OP: f32 = 0.7;
 /// 한 프레임에서 Lua 가 쓸 수 있는 시간 (ms).
 pub const LUA_MS: u32 = 17;
 /// 프레임당 Lua 명령 평균 한도 (≈ 17 ms / 0.7 µs, 여유를 두고 내림).
 pub const OPS_BUDGET: u32 = 25_000;
-/// 한 프레임 최대 (가끔 무거운 프레임 — 장면 전환 · 폭발 등도 33 ms 안에: 그리기 몫을 조금 빌린다).
+/// 한 프레임 최대 (가끔 무거운 프레임 — 장면 전환 · 폭발 등도 37 ms 안에: 그리기 몫을 조금 빌린다).
 pub const OPS_PEAK: u32 = 40_000;
 
 /// 명령 수 → 기기 Lua 시간 (ms, 보수적).
@@ -371,6 +376,7 @@ pub fn run_project(
     RunReport {
         log: sim.log.iter().map(|l| l.text.clone()).collect(),
         error: sim.error.clone(),
+        fps: sim.fps,
         frames: vm.frames(),
         heap_peak: vm.heap_peak(),
         heap_limit: vm.heap_limit(),

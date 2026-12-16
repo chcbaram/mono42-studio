@@ -1,6 +1,6 @@
 # Playdate 게임 옮기기
 
-Playdate 와 MONO42 는 닮았다: 둘 다 **Lua 5.4**, **1 비트 흑백**, 폭 **400 px**, **30 fps**, 방향키 + A · B.
+Playdate 와 MONO42 는 닮았다: 둘 다 **Lua 5.4**, **1 비트 흑백**, 폭 **400 px**, 30 fps 안팎 (MONO42 는 27), 방향키 + A · B.
 그래서 Playdate 의 Lua 게임은 코드를 거의 그대로 두고, Playdate API 를 흉내 내는 **호환 층** 을 깔아 돌릴 수 있다.
 2026-12-11 에 1-Bit Fantasy 로 시험해 끝까지 돌아가는 것을 확인했고, 게임은 저장소에서 다시 뺐다 (아래 "시험 결과"). 변환 도구 `tools/pd2m42.py` 는 남겼다.
 
@@ -51,7 +51,7 @@ Playdate 와 MONO42 는 닮았다: 둘 다 **Lua 5.4**, **1 비트 흑백**, 폭
 | `font.new` | 24 px 는 `default` 2 배, 나머지 `galmuri11` |
 | `imagetable` · `image:draw` · `drawScaled` · `tilemap` | `pd_art.lua` 칸을 처음 그릴 때 `sprite()`, 보이는 칸만 `spr` |
 | `buttonJustPressed` · `buttonJustReleased` | `btn` · `btnp` + 앞 프레임 상태 |
-| `timer.keyRepeatTimerWithDelay` · `performAfterDelay`, `getElapsedTime` | 프레임 시계 (33.3 ms) |
+| `timer.keyRepeatTimerWithDelay` · `performAfterDelay`, `getElapsedTime` | 프레임 시계 (`1000 / fps()` ms) |
 | `datastore` | `save.get` · `save.set` |
 | `getSystemMenu` 체크 항목 | START 로 여는 작은 메뉴 (열린 동안 게임 멈춤) |
 | `sampleplayer` · `sequence` (MIDI) | `snd.voice` · `snd.midi` |

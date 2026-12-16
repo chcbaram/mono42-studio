@@ -8,7 +8,10 @@
 local COLS, ROWS = 5, 3
 local CW, CH = 72, 72          -- 구멍 칸 크기
 local X0, Y0 = 20, 36          -- 첫 칸 자리
-local PLAY = 30 * 30           -- 30 초 (30 fps)
+local FPS = fps()                    -- 초당 프레임 (cart.json)
+local K = 30 / FPS                   -- 프레임마다 움직이는 양의 배율: 값은 30 fps 기준으로 적고 실제 빠르기를 맞춘다
+local function fr(n) return math.max(1, math.floor(n / K + 0.5)) end -- 30 fps 기준 프레임 수 → 지금 fps 의 프레임 수
+local PLAY = 30 * FPS          -- 30 초
 
 sprite("bug", [[
   ...#......#...
@@ -53,7 +56,7 @@ function init()
 end
 
 local function start()
-  mode, score, left, bugs, fx, cur, spawn = "play", 0, PLAY, {}, {}, 8, 15
+  mode, score, left, bugs, fx, cur, spawn = "play", 0, PLAY, {}, {}, 8, fr(15)
   snd.play("C5 E5 G5", { len = 60 })
 end
 
@@ -62,10 +65,10 @@ local function whack(i, x, y)
   if i and bugs[i] then
     bugs[i] = nil
     score = score + 1
-    fx[#fx + 1] = { x = x, y = y, t = 12, s = "탁!" }
+    fx[#fx + 1] = { x = x, y = y, t = fr(12), s = "탁!" }
     snd.play("A5:30 E6:60")
   else
-    fx[#fx + 1] = { x = x, y = y, t = 6, s = "·" }
+    fx[#fx + 1] = { x = x, y = y, t = fr(6), s = "·" }
     snd.tone(120, 40, { wave = "noise", vol = 0.25 })
   end
 end
@@ -78,7 +81,7 @@ local function finish()
   end
   snd.play("G5 E5 C5:240")
   ui.run(function()
-    ui.wait(20)
+    ui.wait(fr(20))
     if ui.menu({ "다시 하기", "처음으로" }, { cancel = false }) == 1 then start() else mode = "title" end
   end)
 end
@@ -95,8 +98,8 @@ function update()
   spawn = spawn - 1
   if spawn <= 0 then
     local i = rnd(COLS * ROWS) + 1
-    if not bugs[i] then bugs[i] = { t = 18 + rnd(15) + 24 * left // PLAY } end
-    spawn = 6 + rnd(8) + 14 * left // PLAY
+    if not bugs[i] then bugs[i] = { t = fr(18 + rnd(15) + 24 * left // PLAY) } end
+    spawn = fr(6 + rnd(8) + 14 * left // PLAY)
   end
   for i, b in pairs(bugs) do
     b.t = b.t - 1
@@ -141,7 +144,7 @@ end
 
 local function draw_play()
   text(10, 8, "잡은 버그 " .. score)
-  local t = "남은 시간 " .. (left + 29) // 30
+  local t = "남은 시간 " .. (left + FPS - 1) // FPS
   text(390 - text_width(t), 8, t)
   line(0, 30, 399, 30, 1)
   for i = 1, COLS * ROWS do

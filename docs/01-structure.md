@@ -22,7 +22,7 @@ mono42-studio/
 │  │  │  ├─ term.rs        Studio 안 터미널 (portable-pty + vt100 + egui 그리기, 키 · IME · 복사, 08 문서)
 │  │  │  ├─ terminal.rs    바깥 터미널 창에서 Claude Code 켜기 (macOS .command · Windows wt · Linux)
 │  │  │  ├─ cli.rs         창 없이: new (틀에서 만들기) · run (돌려서 기록 · 오류 · PNG)
-│  │  │  ├─ sim.rs         시뮬레이터: 런타임을 30 fps 로 돌리고 기록 · 오류 · 통계를 모음
+│  │  │  ├─ sim.rs         시뮬레이터: 런타임을 27 fps (cart.json 의 fps) 로 돌리고 기록 · 오류 · 통계를 모음
 │  │  │  ├─ shell.rs       시뮬레이터 본체 모양 (노란 MONO42) · 화면 버튼 입력 · 키보드 배치
 │  │  │  ├─ icon.rs        앱 아이콘을 코드로 그림 (PNG · .icns · .ico)
 │  │  │  ├─ theme.rs       레트로 테마 (baram-can-studio 에서 복사)

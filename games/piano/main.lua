@@ -22,7 +22,7 @@ E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 E4:3 D4:1 D4:4
 E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 D4:3 C4:1 C4:4
 ]]
 local BASS = { "C3", "G2", "C3", "G2", "C3", "G2", "G2", "C3" } -- 마디마다 (2분음표 둘)
-local STEP = 8                        -- 8분음표 하나 = 8 프레임 (약 112 bpm)
+local STEP = math.floor(fps() * 8 / 30 + 0.5) -- 8분음표 하나 (프레임): 27 fps 면 7 (약 116 bpm). 박자가 고르게 정수로
 
 local song                            -- { events, step, t, playing }
 

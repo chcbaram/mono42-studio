@@ -18,7 +18,7 @@ local VIEW_W, VIEW_H = 400, 300 - TOP
 -- 걷기 (story.move): "grid" = 칸 이동 (톡 = step 칸, 누르고 있으면 이어 걷기, 떼면 가던 칸 끝에서 멈춤)
 --                    "free" = px 이동 (처음 느리게 → 빨라짐, 떼면 그 자리에서 멈춤)
 local GRID = true
-local WALK = 4                  -- (공통) 한 칸 (T px) 거리를 가는 프레임 (story.walk. 30 fps 라 4 = 0.13초)
+local WALK = 4                  -- (공통) 한 칸 (T px) 거리를 가는 프레임 (story.walk. 27 fps 라 4 = 0.15초)
 local STEPC = 1                 -- (grid) 한 번에 가는 칸 (story.step. 1 = 한 칸, 0.5 = 반 칸)
 local HOLD = 6                  -- (grid) 이만큼 (프레임) 누르고 있어야 이어 걷는다 (story.hold). 톡 누르면 한 번만
 local SLOW = 16                 -- (free) 처음 누를 때 속도: 한 칸 거리 프레임 (story.slow)

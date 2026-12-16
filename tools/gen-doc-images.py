@@ -97,7 +97,7 @@ def overview():
     s.box(40, 240, 170, 56, PC, "MCP 서버", ["sim_run · sim_explore"])
     s.box(250, 80, 150, 180, GRAY, "프로젝트 폴더",
           ["cart.json", "design.md", "main.lua", "story.lua", "save.m42"], mono_lines=True)
-    s.box(440, 80, 160, 90, PC, "시뮬레이터", ["sim.rs · 30 fps", "화면 · 버튼 · STATS"])
+    s.box(440, 80, 160, 90, PC, "시뮬레이터", ["sim.rs · 27 fps", "화면 · 버튼 · STATS"])
     s.box(440, 210, 160, 80, RT, "runtime-sys", ["C 런타임 + Lua", "정적 링크 (cc)"])
     s.arrow([(210, 108), (250, 108)])
     s.arrow([(210, 188), (250, 188)])
@@ -198,7 +198,7 @@ API_GROUPS = [
     ("타일 맵", MAP, "map.new  m:draw  m:hit", ["글자 한 칸 = 타일 한 칸", "그리기 · 충돌 · 찾기"]),
     ("대화창 · 메뉴", MAP, "ui.dialog  ui.menu  ui.ask  ui.run", ["초상화 대화 · 고르기", "차례대로 쓰는 이벤트 (코루틴)"]),
     ("저장", SAVE, "save.set  save.get", ["기기를 꺼도 남는다 (16 KB)", "수 · 글 · 표"]),
-    ("시간 · 난수", GRAY, "time  date  rnd", ["30 fps 프레임 · 현지 시각", "같은 입력 → 같은 결과"]),
+    ("시간 · 난수", GRAY, "time  fps  date  rnd", ["27 fps 프레임 · 현지 시각", "같은 입력 → 같은 결과"]),
     ("모듈 · 기록", GRAY, "require  log  print", ["파일 나누기 (story.lua …)", "Studio 콘솔 · 시험 출력"]),
 ]
 
@@ -208,7 +208,7 @@ def api_overview():
     s.text(24, 38, "MONO42 Lua API", 22, INK, True)
     s.text(206, 38, "— 게임은 Lua 로, 아래 함수만 부르면 기기와 시뮬레이터에서 똑같이 돈다", 13, SUB)
     # 생명주기 줄
-    flow = [("init()", "불러올 때 한 번"), ("update()", "30 fps · 입력 · 움직임"), ("draw()", "화면 그리기")]
+    flow = [("init()", "불러올 때 한 번"), ("update()", "27 fps · 입력 · 움직임"), ("draw()", "화면 그리기")]
     for i, (f, d) in enumerate(flow):
         x = 24 + i * 210
         s.box(x, 56, 180, 46, GRAY, f, [d], title_size=13.5, r=6)
@@ -322,7 +322,7 @@ def studio_layout():
     badge(902, 302, 6)
     # ⑦ 상태 줄
     rect(0, 508, 920, 32, PANEL)
-    t(14, 529, "○ DEVICE none │ SD -- │ SIM 30 fps │ LUA 177 KB │ ● MCP .mcp.json", FG, 11.5)
+    t(14, 529, "○ DEVICE none │ SD -- │ SIM 27 fps │ LUA 177 KB │ ● MCP .mcp.json", FG, 11.5)
     t(906, 529, "F5 run  F8 pause  F10 step  ⌘S save", DIM, 11.5, anchor="end")
     badge(560, 524, 7)
     s.save("studio-layout.svg")
@@ -340,7 +340,7 @@ def sim_flow():
     s.frame(10, 124, 880, 336, ("#FAFAFA", "#9A9A9A"), "화면 갱신마다 (되풀이)")
     s.arrow([(680, 96), (680, 168)], "init 뒤 첫 프레임", at=(690, 140), anchor="start", dash=True)
     s.box(30, 168, 170, 64, PC, "egui 화면 갱신", ["창이 다시 그릴 때마다"])
-    s.box(250, 168, 200, 64, PC, "Sim::tick", ["지난 시간만큼 30 fps 프레임", "(한 번에 최대 3)"])
+    s.box(250, 168, 200, 64, PC, "Sim::tick", ["지난 시간만큼 27 fps 프레임", "(한 번에 최대 3)"])
     s.arrow([(200, 200), (250, 200)])
     s.box(500, 168, 370, 64, ("#FFFFFF", PC[1]), "입력 넣기", [
         "버튼 = 키보드 · 본체 마우스 / 터치 = 화면 마우스", "기울기 = STATS 의 TILT 패드"])
@@ -480,7 +480,7 @@ def run_flow():
     s.arrow([(x + w / 2, 76), (x + w / 2, 104)])
     s.arrow([(x + w / 2, 178), (x + w / 2, 206)])
     # 프레임 반복
-    s.frame(x, 452, w, 270, DEV, "④ 프레임 반복  (cart.json fps, 기본 30)")
+    s.frame(x, 452, w, 270, DEV, "④ 프레임 반복  (cart.json fps, 기본 27)")
     loop = [
         ("버튼 넣기", "m42_btn_set(8개 비트)", DEV),
         ("update()", "대화창 · 메뉴 · ui.run 중이면 UI 가 입력", MAP),

@@ -104,7 +104,7 @@
 <circle cx="902" cy="302" r="11" fill="#E8A33D"/>
 <text x="902" y="306.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#1E1E1E" font-weight="bold" text-anchor="middle">6</text>
 <rect x="0" y="508" width="920" height="32" rx="0" fill="#181818"/>
-<text x="14" y="529" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11.5" fill="#CCCCCC" text-anchor="start">○ DEVICE none │ SD -- │ SIM 30 fps │ LUA 177 KB │ ● MCP .mcp.json</text>
+<text x="14" y="529" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11.5" fill="#CCCCCC" text-anchor="start">○ DEVICE none │ SD -- │ SIM 27 fps │ LUA 177 KB │ ● MCP .mcp.json</text>
 <text x="906" y="529" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="11.5" fill="#808080" text-anchor="end">F5 run  F8 pause  F10 step  ⌘S save</text>
 <circle cx="560" cy="524" r="11" fill="#E8A33D"/>
 <text x="560" y="528.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#1E1E1E" font-weight="bold" text-anchor="middle">7</text>

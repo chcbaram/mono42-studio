@@ -1,4 +1,4 @@
--- main.lua — init() 은 불러올 때 한 번, 그 뒤 30 fps 로 update() → draw().
+-- main.lua — init() 은 불러올 때 한 번, 그 뒤 27 fps 로 update() → draw().
 
 function init()
   x, y = 200, 150

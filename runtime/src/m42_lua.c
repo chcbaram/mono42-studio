@@ -56,7 +56,7 @@ static char       err_msg[512];
 static size_t     heap_used, heap_peak, heap_limit = M42_HEAP_LIMIT_DEFAULT;
 static uint32_t   instr_frame, instr_last;
 static uint32_t   frames;
-static int        fps = 30;
+static int        fps = M42_FPS_DEFAULT;
 
 /* ── 힙 ── */
 
@@ -537,6 +537,7 @@ static int l_touch(lua_State *l)  { return push_touch(l, m42_touch); }
 static int l_touchp(lua_State *l) { return push_touch(l, m42_touchp); }
 static int l_touchr(lua_State *l) { return push_touch(l, m42_touchr); }
 static int l_time(lua_State *l) { lua_pushnumber(l, (lua_Number)frames / (lua_Number)fps); return 1; }
+static int l_fps(lua_State *l) { lua_pushinteger(l, fps); return 1; }
 static int l_frame(lua_State *l) { lua_pushinteger(l, frames); return 1; }
 
 static int l_rnd(lua_State *l)
@@ -659,7 +660,7 @@ static const luaL_Reg api[] = {
   { "rect", l_rect },     { "circ", l_circ },   { "poly", l_poly },   { "fog", l_fog },   { "clip", l_clip },   { "screen_save", l_screen_save },   { "screen_load", l_screen_load },   { "text", l_text },   { "text_width", l_text_width },
   { "sprite", l_sprite }, { "sprite_capture", l_sprite_capture }, { "pattern_origin", l_pattern_origin }, { "spr", l_spr },     { "btn", l_btn },     { "btnp", l_btnp },
   { "touch", l_touch }, { "touchp", l_touchp }, { "touchr", l_touchr },
-  { "time", l_time },     { "frame", l_frame }, { "rnd", l_rnd },     { "log", l_logf },
+  { "time", l_time },     { "frame", l_frame }, { "fps", l_fps }, { "rnd", l_rnd },     { "log", l_logf },
   { "print", l_print },   { "gray", l_gray },   { "font", l_font },   { "font_height", l_font_height },
   { "require", l_require },
   { NULL, NULL },
@@ -880,4 +881,4 @@ const m42_prof_t *m42_vm_profile(int kind, int i)
 #endif
   return NULL;
 }
-void        m42_vm_set_fps(int f)               { fps = f > 0 ? f : 30; }
+void        m42_vm_set_fps(int f)               { fps = f > 0 ? f : M42_FPS_DEFAULT; }
