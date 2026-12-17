@@ -10,6 +10,7 @@ local STAGES = require("stages")
 local W, H = 400, 300
 local floor, ceil, abs, sqrt, min, max = math.floor, math.ceil, math.abs, math.sqrt, math.min, math.max
 local sin, cos, pi = math.sin, math.cos, math.pi
+local byte = string.byte
 local FONT = { font = "galmuri11" }
 
 -- 논리 한 틱 = 60 틱/초 기준 K 틱. 속도 × K, 가속 × K², 줄어드는 비율 ^ K, 시간 세기 + K (30 fps 면 K = 1)
@@ -195,6 +196,7 @@ end
 
 -- ── 그림 (주인공 8 장 · 배터리): art.lua 의 잉크 · 마스크 → 1 px 흰 테두리 붙은 스프라이트 ─
 local HS = {}
+local SAMP -- 가림 검사 표본 자리 (아래 「가려졌을 때 윤곽」)
 local HMASK = nil -- 주인공 마스크 점: k * 2 + 가장자리 (k = y * HMW + x)
 local HMW = 34
 do
@@ -268,18 +270,20 @@ do
     local rows = {}
     for y = 0, hh - 1 do rows[#rows + 1] = table.concat(g[y], "", 0, HMW - 1) end
     sprite("xray", rows)
-    -- 가림 검사 표본: 마스크 점 9 개에 하나. 장마다 { dx, dy, 그 점 색, … } (mx · my = 가장 큰 dx · dy) 로 미리 — 잉크 글은 버린다
-    local byte = string.byte
+    -- 가림 검사 표본: 마스크 점 9 개에 하나. 자리는 8 장이 같아 한 벌 (SAMP = { dx, dy, … }, mx · my = 가장 큰 dx · dy),
+    -- 장마다 그 점 색은 글 하나 ("0" · "1") — 장마다 표 (dx, dy, 색) 로 두면 40 KB, 이렇게 7 KB. 잉크 글은 버린다
+    SAMP = { mx = 0, my = 0 }
+    for i = 1, #HMASK, 9 do
+      local k = HMASK[i] >> 1
+      local dx, dy = k % HMW, k // HMW
+      SAMP[#SAMP + 1] = dx; SAMP[#SAMP + 1] = dy
+      SAMP.mx, SAMP.my = max(SAMP.mx, dx), max(SAMP.my, dy)
+    end
     for _, sp in pairs(HS) do
       if sp.w == HMW then
-        local t = { mx = 0, my = 0 }
-        for i = 1, #HMASK, 9 do
-          local k = HMASK[i] >> 1
-          local dx, dy = k % HMW, k // HMW
-          t[#t + 1] = dx; t[#t + 1] = dy; t[#t + 1] = byte(sp.ink, k + 1) - 48
-          t.mx, t.my = max(t.mx, dx), max(t.my, dy)
-        end
-        sp.samp = t
+        local c = {}
+        for i = 1, #HMASK, 9 do local k = HMASK[i] >> 1; c[#c + 1] = sp.ink:sub(k + 1, k + 1) end
+        sp.samp = table.concat(c)
       end
       sp.ink = nil
     end
@@ -824,18 +828,18 @@ local function heroXray() -- 블록에 가려지면 체크 무늬 윤곽으로 �
   if not heroSnap then return end
   if not heroAfter then heroSnap = nil; return end
   local sp, x0, y0 = heroSnap.sp, heroSnap.x0, heroSnap.y0
-  -- 바뀐 점 비율은 마스크 점 아홉 개에 하나만 보고 어림한다 (Lua 명령 절약). 표본 (dx, dy, 그 점 색) 은 불러올 때 장마다 (sp.samp)
-  local t = sp.samp
+  -- 바뀐 점 비율은 마스크 점 아홉 개에 하나만 보고 어림한다 (Lua 명령 절약). 표본 자리는 SAMP, 그 점 색은 장마다 글 (sp.samp, "0" · "1")
+  local t, c = SAMP, sp.samp
   local hid, tot = 0, 0
   if x0 >= 0 and y0 >= 0 and x0 + t.mx < W and y0 + t.my < H then -- 표본이 다 화면 안
-    tot = #t // 3
-    for i = 1, #t, 3 do if pget(x0 + t[i], y0 + t[i + 1]) ~= t[i + 2] then hid = hid + 1 end end
+    tot = #t // 2
+    for i = 1, #t, 2 do if pget(x0 + t[i], y0 + t[i + 1]) + 48 ~= byte(c, (i + 1) >> 1) then hid = hid + 1 end end
   else
-    for i = 1, #t, 3 do
+    for i = 1, #t, 2 do
       local X, Y = x0 + t[i], y0 + t[i + 1]
       if X >= 0 and Y >= 0 and X < W and Y < H then
         tot = tot + 1
-        if pget(X, Y) ~= t[i + 2] then hid = hid + 1 end
+        if pget(X, Y) + 48 ~= byte(c, (i + 1) >> 1) then hid = hid + 1 end
       end
     end
   end

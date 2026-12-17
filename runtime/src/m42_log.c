@@ -5,7 +5,7 @@
 
 #include "m42.h"
 
-static char lines[M42_LOG_LINES][M42_LOG_LINE_MAX];
+static char lines[M42_LOG_LINES][M42_LOG_LINE_MAX] M42_LOG_ATTR;
 static int  head, count;
 
 void m42_log(const char *fmt, ...)

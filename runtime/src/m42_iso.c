@@ -63,6 +63,15 @@ typedef struct
   ent_t  *ent;  /* 그릴 칸 (ncell 개까지) */
   int    *gx;   /* 격자점 화면 X (nx+1)(ny+1) */
   float  *gy;   /* 격자점 z = 0 의 Y (반올림 전) */
+  /* 캐시 (2026-12-18): w:draw 는 한 프레임에 여러 번 (clip 한 띠 · 바뀐 자리마다) 불린다. 칸마다 보이는 면이 있는지
+   * (옆 칸 solid 검사 다섯 번) 를 비트로, 격자점 투영을 view 로 기억해 같은 것을 다시 계산하지 않는다.
+   * 칸 · 모양이 바뀌면 (set · clear · rotate · style) 버린다. 결과 (그리는 것 · 순서) 는 캐시 없을 때와 같다. */
+  uint8_t *vis;          /* 칸마다 1 비트: 보이는 면이 있음 (vis_ok 일 때) */
+  uint8_t  vis_ok;       /* vis 가 아래 fvis · skip 에 맞음 */
+  uint8_t  grid_ok;      /* gx · gy 가 grid_v 에 맞음 */
+  int8_t   vis_fvis[4];
+  uint8_t  vis_skip[STYLE_MAX];
+  float    grid_v[7];    /* cs sn cx cy ox oy s */
   uint8_t c[];  /* 칸: (z · ny + y) · nx + x */
 } iso_t;
 
@@ -94,7 +103,7 @@ static int l_new(lua_State *l)
   int    ng    = (nx + 1) * (ny + 1);
   size_t head  = sizeof(iso_t) + (size_t)ncell;
   head         = (head + 7) & ~(size_t)7;
-  size_t bytes = head + sizeof(float) * ng + sizeof(ent_t) * ncell + sizeof(int) * ng;
+  size_t bytes = head + sizeof(float) * ng + sizeof(ent_t) * ncell + sizeof(int) * ng + (size_t)(ncell + 7) / 8;
   iso_t *w     = (iso_t *)lua_newuserdatauv(l, bytes, 0);
   memset(w, 0, bytes);
   w->x0 = x0; w->y0 = y0; w->z0 = z0; w->nx = nx; w->ny = ny; w->nz = nz; w->ncell = ncell;
@@ -102,6 +111,7 @@ static int l_new(lua_State *l)
   w->gy      = (float *)p;
   w->ent     = (ent_t *)(p + sizeof(float) * ng);
   w->gx      = (int *)(p + sizeof(float) * ng + sizeof(ent_t) * ncell);
+  w->vis     = p + sizeof(float) * ng + sizeof(ent_t) * ncell + sizeof(int) * ng;
   luaL_setmetatable(l, ISO_MT);
   return 1;
 }
@@ -173,7 +183,8 @@ static int l_style(lua_State *l)
     memcpy(s.win, v, sizeof(float) * 4);
     s.win_c = (int16_t)v[4];
   }
-  w->st[id] = s;
+  w->st[id]  = s;
+  w->vis_ok  = 0;
   return 0;
 }
 
@@ -194,6 +205,7 @@ static int l_set(lua_State *l)
   luaL_argcheck(l, id >= 0 && id < STYLE_MAX, 5, "0 .. 63");
   luaL_argcheck(l, id == 0 || w->st[id].used, 5, "style not defined");
   if (i < 0) return luaL_error(l, "iso:set: cell out of range");
+  if (w->c[i] != id) w->vis_ok = 0;
   w->c[i] = (uint8_t)id;
   return 0;
 }
@@ -226,6 +238,7 @@ static int l_rotate(lua_State *l)
         c[b * M + a] = tmp[y * M + x];
       }
   }
+  w->vis_ok = 0;
   return 0;
 }
 
@@ -233,6 +246,7 @@ static int l_clear(lua_State *l)
 {
   iso_t *w = check(l);
   memset(w->c, 0, (size_t)w->ncell);
+  w->vis_ok = 0;
   return 0;
 }
 
@@ -465,55 +479,85 @@ static int l_draw(lua_State *l)
     double a = FN[f][0] * dcs - FN[f][1] * dsn, b = FN[f][0] * dsn + FN[f][1] * dcs;
     fr.fvis[f] = a + b > 0.02 ? (a >= b ? 1 : 2) : 0;
   }
-  /* 격자점 */
-  int gw = w->nx + 1;
-  for (int gy = 0; gy <= w->ny; gy++)
+  /* 격자점 (view 가 앞 부름과 같으면 그대로) */
+  int   gw = w->nx + 1;
+  float gv[7] = { v->cs, v->sn, v->cx, v->cy, v->ox, v->oy, v->s };
+  if (!w->grid_ok || memcmp(gv, w->grid_v, sizeof(gv)) != 0)
   {
-    float dy = w->y0 + gy - v->cy;
-    for (int gx = 0; gx <= w->nx; gx++)
+    for (int gy = 0; gy <= w->ny; gy++)
     {
-      float dx = w->x0 + gx - v->cx;
-      float a = v->cx + dx * v->cs - dy * v->sn, b = v->cy + dx * v->sn + dy * v->cs;
-      w->gx[gy * gw + gx] = (int)floorf(v->ox + (a - b) * v->s + 0.5f);
-      w->gy[gy * gw + gx] = v->oy + (a + b) * v->s / 2;
+      float dy = w->y0 + gy - v->cy;
+      for (int gx = 0; gx <= w->nx; gx++)
+      {
+        float dx = w->x0 + gx - v->cx;
+        float a = v->cx + dx * v->cs - dy * v->sn, b = v->cy + dx * v->sn + dy * v->cs;
+        w->gx[gy * gw + gx] = (int)floorf(v->ox + (a - b) * v->s + 0.5f);
+        w->gy[gy * gw + gx] = v->oy + (a + b) * v->s / 2;
+      }
     }
+    memcpy(w->grid_v, gv, sizeof(gv));
+    w->grid_ok = 1;
   }
-  /* 그릴 칸 모으기: 보이는 면이 있고 그리기 사각형에 닿는 것 */
+  /* 보이는 면이 있는 칸 (칸 · 모양 · 면 방향 · skip 이 앞과 같으면 그대로) */
+  int8_t fv[4] = { (int8_t)fr.fvis[0], (int8_t)fr.fvis[1], (int8_t)fr.fvis[2], (int8_t)fr.fvis[3] };
+  if (!w->vis_ok || memcmp(fv, w->vis_fvis, 4) != 0 || memcmp(skip, w->vis_skip, STYLE_MAX) != 0)
+  {
+    memset(w->vis, 0, (size_t)(w->ncell + 7) / 8);
+    for (int i = 0; i < w->ncell; i++)
+    {
+      int id = w->c[i];
+      if (!id || skip[id]) continue;
+      const style_t *s = &w->st[id];
+      int            nxy0 = w->nx * w->ny;
+      int            X = i % w->nx + w->x0, Y = (i / w->nx) % w->ny + w->y0, Z = i / nxy0 + w->z0;
+      int            vis = s->top >= 0 && !solid_at(w, X, Y, Z + 1);
+      for (int f = 0; f < 4 && !vis; f++)
+      {
+        int side = fr.fvis[f];
+        if (side && (side == 1 ? s->right : s->left) >= 0 && !solid_at(w, X + FN[f][0], Y + FN[f][1], Z)) vis = 1;
+      }
+      if (vis) w->vis[i >> 3] |= (uint8_t)(1u << (i & 7));
+    }
+    memcpy(w->vis_fvis, fv, 4);
+    memcpy(w->vis_skip, skip, STYLE_MAX);
+    w->vis_ok = 1;
+  }
+  /* 그릴 칸 모으기: 보이는 칸 중 그리기 사각형에 닿는 것 */
   int    n = 0, nxy = w->nx * w->ny;
   float kx = v->cs + v->sn, ky = v->cs - v->sn; /* 칸 가운데 a + b = cx + cy + dx·kx + dy·ky */
-  for (int i = 0; i < w->ncell; i++)
+  int    nb = (w->ncell + 7) / 8;
+  for (int bi = 0; bi < nb; bi++)
   {
-    int id = w->c[i];
-    if (!id || skip[id]) continue;
-    const style_t *s = &w->st[id];
-    int            x = i % w->nx, y = (i / w->nx) % w->ny, z = i / nxy;
-    int            X = x + w->x0, Y = y + w->y0, Z = z + w->z0;
-    int            vis = s->top >= 0 && !solid_at(w, X, Y, Z + 1);
-    for (int f = 0; f < 4 && !vis; f++)
+    unsigned bits = w->vis[bi];
+    while (bits)
     {
-      int side = fr.fvis[f];
-      if (side && (side == 1 ? s->right : s->left) >= 0 && !solid_at(w, X + FN[f][0], Y + FN[f][1], Z)) vis = 1;
+      int bit = 0;
+      while (!(bits & (1u << bit))) bit++;
+      bits &= ~(1u << bit);
+      int            i = bi * 8 + bit;
+      const style_t *s = &w->st[w->c[i]];
+      int            x = i % w->nx, y = (i / w->nx) % w->ny, z = i / nxy;
+      int            X = x + w->x0, Y = y + w->y0, Z = z + w->z0;
+      int    g[4] = { y * gw + x, y * gw + x + 1, (y + 1) * gw + x + 1, (y + 1) * gw + x };
+      int    x0 = w->gx[g[0]], x1 = x0;
+      float  y0 = w->gy[g[0]], y1 = y0;
+      for (int k = 1; k < 4; k++)
+      {
+        if (w->gx[g[k]] < x0) x0 = w->gx[g[k]];
+        if (w->gx[g[k]] > x1) x1 = w->gx[g[k]];
+        if (w->gy[g[k]] < y0) y0 = w->gy[g[k]];
+        if (w->gy[g[k]] > y1) y1 = w->gy[g[k]];
+      }
+      y0 -= (Z + s->h) * v->s;
+      y1 -= Z * v->s;
+      if (x1 < m42_clx0 - 1 || x0 > m42_clx1 + 1 || y1 < m42_cly0 - 1 || y0 > m42_cly1 + 1) continue;
+      float ab = v->cx + v->cy + (X + 0.5f - v->cx) * kx + (Y + 0.5f - v->cy) * ky;
+      float k  = ab + Z + 0.5f + s->bias;
+      if (k < kmin) continue;
+      w->ent[n].k = k;
+      w->ent[n].i = i; /* z 가 큰 자리 → 같은 깊이는 z 순 */
+      n++;
     }
-    if (!vis) continue;
-    int    g[4] = { y * gw + x, y * gw + x + 1, (y + 1) * gw + x + 1, (y + 1) * gw + x };
-    int    x0 = w->gx[g[0]], x1 = x0;
-    float  y0 = w->gy[g[0]], y1 = y0;
-    for (int k = 1; k < 4; k++)
-    {
-      if (w->gx[g[k]] < x0) x0 = w->gx[g[k]];
-      if (w->gx[g[k]] > x1) x1 = w->gx[g[k]];
-      if (w->gy[g[k]] < y0) y0 = w->gy[g[k]];
-      if (w->gy[g[k]] > y1) y1 = w->gy[g[k]];
-    }
-    y0 -= (Z + s->h) * v->s;
-    y1 -= Z * v->s;
-    if (x1 < m42_clx0 - 1 || x0 > m42_clx1 + 1 || y1 < m42_cly0 - 1 || y0 > m42_cly1 + 1) continue;
-    float ab = v->cx + v->cy + (X + 0.5f - v->cx) * kx + (Y + 0.5f - v->cy) * ky;
-    float k  = ab + Z + 0.5f + s->bias;
-    if (k < kmin) continue;
-    w->ent[n].k = k;
-    w->ent[n].i      = i; /* z 가 큰 자리 → 같은 깊이는 z 순 */
-    n++;
   }
   M42_DRAW(iso_cells, n);
   qsort(w->ent, (size_t)n, sizeof(ent_t), ent_cmp);

@@ -7,7 +7,7 @@
 #include "m42_internal.h"
 
 static uint8_t fb[M42_FB_BYTES];
-static uint8_t saved[M42_FB_BYTES]; /* screen_save · screen_load */
+static uint8_t saved[M42_FB_BYTES] M42_SCREEN_SAVE_ATTR; /* screen_save · screen_load */
 int            m42_pat_ox, m42_pat_oy; /* 회색 무늬 기준점 (pattern_origin) */
 
 void m42_pattern_origin(int ox, int oy) { m42_pat_ox = ox, m42_pat_oy = oy; }
@@ -554,28 +554,50 @@ static const uint8_t bayer8[8][8] = {
   {  3, 35, 11, 43,  1, 33,  9, 41 }, { 51, 19, 59, 27, 49, 17, 57, 25 },
   { 15, 47,  7, 39, 13, 45,  5, 37 }, { 63, 31, 55, 23, 61, 29, 53, 21 },
 };
-static int8_t fog_noise[64 * 64]; /* 결 잡음 × 32 */
-static float  fog_pow[257];       /* t^1.2, t = i / 256 */
+static int8_t fog_noise[64 * 64] M42_FOG_ATTR; /* 결 잡음 × 32 */
+static float  fog_pow[257] M42_FOG_ATTR;       /* t^1.2, t = i / 256 */
 static int    fog_ready;
+
+/* 결 잡음: LCG 64×64 를 5×5 상자 평균. 줄 순서로 만들며 처음 네 줄 (아래쪽이 감싸 쓴다) 과 최근 다섯 줄만 둔다
+ * (64×64 float 버퍼 16 KB 를 쓰지 않게 — 2026-12-18, 값 · 더하는 순서는 그대로라 결과가 같다). */
+static float fog_rows[9][64]; /* 0 ~ 3 = 줄 0 ~ 3, 4 ~ 8 = 줄 r (r % 5) */
+
+static const float *fog_row(int r)
+{
+  r &= 63;
+  return r < 4 ? fog_rows[r] : fog_rows[4 + r % 5];
+}
+
+static void fog_blur_row(int y)
+{
+  for (int x = 0; x < 64; x++)
+  {
+    float a = 0;
+    for (int j = -2; j <= 2; j++)
+    {
+      const float *row = fog_row(y + j);
+      for (int i = -2; i <= 2; i++) a += row[(x + i) & 63];
+    }
+    float v = (a / 25.0f - 0.5f) * 17.3f * 32.0f;
+    fog_noise[y * 64 + x] = (int8_t)(v > 127 ? 127 : v < -127 ? -127 : lrintf(v));
+  }
+}
 
 static void fog_init(void)
 {
-  static float raw[64 * 64];
-  uint32_t     s = 12345;
-  for (int i = 0; i < 64 * 64; i++)
+  uint32_t s = 12345;
+  for (int r = 0; r < 64; r++)
   {
-    s      = (s * 1103515245u + 12345u) & 0x7fffffffu;
-    raw[i] = (float)s / (float)0x7fffffff;
-  }
-  for (int y = 0; y < 64; y++)
+    float *row = r < 4 ? fog_rows[r] : fog_rows[4 + r % 5];
     for (int x = 0; x < 64; x++)
     {
-      float a = 0;
-      for (int j = -2; j <= 2; j++)
-        for (int i = -2; i <= 2; i++) a += raw[((y + j) & 63) * 64 + ((x + i) & 63)];
-      float v = (a / 25.0f - 0.5f) * 17.3f * 32.0f;
-      fog_noise[y * 64 + x] = (int8_t)(v > 127 ? 127 : v < -127 ? -127 : lrintf(v));
+      s      = (s * 1103515245u + 12345u) & 0x7fffffffu;
+      row[x] = (float)s / (float)0x7fffffff;
     }
+    if (r >= 4) fog_blur_row(r - 2); /* 줄 r − 4 ~ r 가 있다 */
+  }
+  /* 감싸는 줄: 62 · 63 (줄 60 ~ 63 · 0 ~ 1), 0 · 1 (줄 62 ~ 63 · 0 ~ 3) */
+  for (int y = 62; y < 66; y++) fog_blur_row(y & 63);
   for (int i = 0; i <= 256; i++) fog_pow[i] = powf((float)i / 256.0f, 1.2f);
   fog_ready = 1;
 }

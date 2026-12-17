@@ -131,6 +131,26 @@ int  m42_text_width(const char *s);
 #ifndef M42_SPR_POOL_ATTR
 #define M42_SPR_POOL_ATTR
 #endif
+/* 스프라이트 표 (이름 · 크기 · 자리, 256 × 44 B = 11 KB): 그릴 때 번호로 읽고 이름 찾기 (spr(name)) 에 훑는다. */
+#ifndef M42_SPR_TABLE_ATTR
+#define M42_SPR_TABLE_ATTR
+#endif
+
+/* ── 런타임 고정 버퍼를 둘 곳 (2026-12-18) ─────────────────
+ * M42_SPR_POOL_ATTR 처럼 펌웨어 m42_config.h 에서 구역 속성으로 (예 PSRAM). 비우면 보통 RAM.
+ *   M42_LOG_ATTR          기록 고리 버퍼 (M42_LOG_LINES × M42_LOG_LINE_MAX, 기본 12 KB) — log() 때만, 차갑다
+ *   M42_SCREEN_SAVE_ATTR  screen_save · screen_load 화면 한 장 (15 KB) — 둔 배경을 쓰는 게임은 프레임마다 memcpy 한두 번
+ *   M42_FOG_ATTR          fog 결 잡음 4 KB + 표 1 KB — fog 점마다 읽는다 (뜨거움)
+ * fog 잡음을 만드는 임시 버퍼 (예전 m42_fb.c raw 16 KB) 는 없앴다 (2.3 KB 줄 버퍼). */
+#ifndef M42_LOG_ATTR
+#define M42_LOG_ATTR
+#endif
+#ifndef M42_SCREEN_SAVE_ATTR
+#define M42_SCREEN_SAVE_ATTR
+#endif
+#ifndef M42_FOG_ATTR
+#define M42_FOG_ATTR
+#endif
 #define M42_SPR_NAME_MAX  31
 /* 최대 크기 = 화면 한 장 (타이틀 · 컷신 · 먼 배경도 스프라이트로, 400×300 = 45 KB). 2026-12-09 에 128×128 에서. */
 #define M42_SPR_W_MAX     400

@@ -14,7 +14,7 @@ typedef struct
   uint32_t size;  /* 차지한 바이트 */
 } spr_t;
 
-static spr_t    sprs[M42_SPR_MAX];
+static spr_t    sprs[M42_SPR_MAX] M42_SPR_TABLE_ATTR;
 static int      spr_count;
 static uint8_t  pool[M42_SPR_POOL_BYTES] M42_SPR_POOL_ATTR;
 static uint32_t pool_used;
