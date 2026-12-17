@@ -22,12 +22,15 @@ robo-star/
 |---|---|---|
 | `id` | — | 영문 이름 (폴더 이름에서) |
 | `title` | — | 제목 (한글 가능) |
-| `author` | `""` | 만든 사람 |
+| `author` | `"BARAM"` (새 프로젝트, `DEFAULT_AUTHOR`) | 만든 사람 (기기 런처에 보일 이름). 왼쪽 PROJECT 칸에 보인다 |
 | `version` | `0.1.0` | 판 |
 | `api` | 1 | 런타임 API 판 |
 | `fps` | 27 | 초당 프레임 (1~60). 기기 LCD 갱신 26.7 Hz 에 맞춘 값 — 게임은 `fps()` 로 읽는다 (04 문서 「화면 갱신과 게임 빠르기」) |
 | `entry` | `main.lua` | 처음 불러올 파일 |
 | `template` | `""` | 만들 때 쓴 틀 |
+| `cover` | 없음 | 기기 런처 표지 `cover.pbm` (13 문서) |
+
+**Project ▸ Game info…** (2026-12-18): title · author · version · fps 를 고치는 창 (cover 는 상태만 보임). 저장하면 cart.json 의 그 칸만 바꾸고 (모르는 칸은 그대로), 편집기에 cart.json 이 열려 있으면 다시 읽고 다시 실행한다. 편집기에서 cart.json 을 직접 고쳐도 된다.
 
 ## 틀 (템플릿) — 비슷한 흐름에 나만의 캐릭터 · 스토리
 

@@ -65,6 +65,16 @@ struct FindBar {
     msg: Option<String>,
 }
 
+/// Project > Game info 창 (cart.json 의 제목 · 제작자 · 판 · fps).
+struct InfoDlg {
+    title: String,
+    author: String,
+    version: String,
+    fps: u32,
+    err: Option<String>,
+    place: bool,
+}
+
 /// File > Save as template 창.
 struct TplDlg {
     info: TemplateInfo,
@@ -118,6 +128,7 @@ pub struct App {
     projects_root: PathBuf,
     new_dlg: Option<NewDlg>,
     tpl_dlg: Option<TplDlg>,
+    info_dlg: Option<InfoDlg>,
     sim: Sim,
     sim_tex: Option<TextureHandle>,
     about: bool,
@@ -190,6 +201,7 @@ impl App {
             projects_root,
             new_dlg: None,
             tpl_dlg: None,
+            info_dlg: None,
             sim: Sim::new(),
             sim_tex: None,
             about: false,
@@ -218,6 +230,10 @@ impl App {
         // 개발 · 캡처용: MONO42_TERM_START=1 이면 터미널을 바로 켠다
         if std::env::var_os("MONO42_TERM_START").is_some() {
             app.start_term(&cc.egui_ctx, None);
+        }
+        // 개발 · 캡처용: MONO42_DIALOG=info 면 Game info 창을 바로 연다
+        if std::env::var("MONO42_DIALOG").as_deref() == Ok("info") {
+            app.info_dialog();
         }
         if let Some(e) = open_err {
             app.sim.note(format!("지난 프로젝트를 열지 못함: {e}"), true);
@@ -1112,6 +1128,83 @@ impl App {
         }
     }
 
+    fn info_dialog(&mut self) {
+        let c = &self.project.cart;
+        self.info_dlg = Some(InfoDlg {
+            title: c.title.clone(),
+            author: c.author.clone(),
+            version: c.version.clone(),
+            fps: c.fps,
+            err: None,
+            place: true,
+        });
+    }
+
+    fn info_dialog_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.info_dlg.take() else { return };
+        let mut open = true;
+        let mut save = false;
+        let mut cancel = false;
+        let cover = match (self.project.cart.cover.as_str(), self.project.cover_problem()) {
+            ("", _) => ("none — the device captures the game screen".to_string(), Tone::Dim),
+            (c, None) => (format!("{c} (200×150)"), Tone::Dim),
+            (_, Some(e)) => (e, Tone::Err),
+        };
+        theme::window_centered(ctx, "Game info", &mut open, [460.0, 260.0], d.place, [true, false], |ui| {
+            ui.label(theme::text(ui, "cart.json — 기기 런처에 보이는 정보", Tone::Dim));
+            ui.add_space(6.0);
+            egui::Grid::new("game_info").num_columns(2).show(ui, |ui| {
+                theme::field(ui, "title");
+                ui.text_edit_singleline(&mut d.title);
+                ui.end_row();
+                theme::field(ui, "author");
+                ui.text_edit_singleline(&mut d.author);
+                ui.end_row();
+                theme::field(ui, "version");
+                ui.text_edit_singleline(&mut d.version);
+                ui.end_row();
+                theme::field(ui, "fps");
+                ui.add(egui::DragValue::new(&mut d.fps).range(1..=60));
+                ui.end_row();
+                theme::field(ui, "cover");
+                ui.label(theme::text(ui, &cover.0, cover.1)).on_hover_text("cover.pbm — tools/png2cover.py (docs/13-cover.md)");
+                ui.end_row();
+            });
+            if let Some(e) = &d.err {
+                ui.label(theme::text(ui, e, Tone::Err));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Save").clicked() {
+                    save = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        d.place = false;
+        open &= !cancel;
+        if save {
+            self.save_current();
+            match self.project.update_cart(&d.title, &d.author, &d.version, d.fps) {
+                Ok(()) => {
+                    self.watch = self.project.snapshot();
+                    if self.open_file == project::CART {
+                        self.load_editor(project::CART);
+                    }
+                    self.sim.note(format!("게임 정보 저장: {} · {}", self.project.cart.title, self.project.cart.author), false);
+                    self.run(ctx);
+                    return;
+                }
+                Err(e) => d.err = Some(e),
+            }
+        }
+        if open {
+            self.info_dlg = Some(d);
+        }
+    }
+
     fn template_dialog(&mut self) {
         let c = &self.project.cart;
         self.tpl_dlg = Some(TplDlg {
@@ -1254,6 +1347,9 @@ impl App {
                 }
             });
             theme::menu_top(ui, "Project", false, false, |ui, m| {
+                if ui.button(m.item("Game info…")).on_hover_text("제목 · 제작자 · 판 · fps (cart.json)").clicked() {
+                    self.info_dialog();
+                }
                 if ui.button(m.item("Open design.md")).clicked() {
                     self.open_in_editor(project::DESIGN_MD);
                 }
@@ -1470,6 +1566,12 @@ impl App {
             theme::field(ui, "name");
             ui.add(egui::Label::new(theme::text(ui, &self.project.cart.title, Tone::Head)).truncate());
             ui.end_row();
+            if !self.project.cart.author.is_empty() {
+                theme::field(ui, "author");
+                ui.add(egui::Label::new(self.project.cart.author.as_str()).truncate())
+                    .on_hover_text("Project > Game info… 에서 고친다");
+                ui.end_row();
+            }
             theme::field(ui, "folder");
             match &self.project.dir {
                 // 한 줄로: 홈은 ~, 넘치면 앞 폴더를 …/ 로 접는다 (프로젝트 폴더 이름은 늘 보이게). 전체는 마우스를 올리면
@@ -2094,6 +2196,7 @@ impl eframe::App for App {
         self.ask_dialog_ui(&ctx);
         self.new_dialog_ui(&ctx);
         self.template_dialog_ui(&ctx);
+        self.info_dialog_ui(&ctx);
         self.pads.window_ui(&ctx);
     }
 }

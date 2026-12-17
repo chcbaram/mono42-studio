@@ -405,7 +405,8 @@ camUpdate = function(snap)
   if maxX - minX <= W then tx = (minX + maxX) / 2 else tx = max(minX + half, min(maxX - half, tx)) end
   if maxY - minY <= H then ty = (minY + maxY) / 2 - H / 2 else ty = max(minY, min(maxY - H, ty)) end
   if snap then camX, camY = tx, ty else camX = camX + (tx - camX) * Q.cam; camY = camY + (ty - camY) * Q.cam end
-  OX = round(BOX - camX); OY = round(BOY - camY)
+  -- 2 px 단위로 맞춘다: 회색 무늬 (50 % 체커 · 25 / 75 % Bayer) 는 2 px 주기라 홀수 px 로 밀리면 점이 모두 뒤집혀 떨려 보인다
+  OX = 2 * round((BOX - camX) / 2); OY = 2 * round((BOY - camY) / 2)
 end
 local function rotate(d) if phase == "play" and not rotA then rotA = { d = d, t = 0 }; sfx("rot") end end
 

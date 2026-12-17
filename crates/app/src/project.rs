@@ -60,6 +60,9 @@ fn default_entry() -> String {
     "main.lua".into()
 }
 
+/// 새 프로젝트의 제작자 (`cart.json` 의 `author` 가 비어 있으면). 고치려면 cart.json 을 직접.
+pub const DEFAULT_AUTHOR: &str = "BARAM";
+
 /// 표지 크기 (기기 런처, docs/13-cover.md).
 pub const COVER_W: usize = 200;
 pub const COVER_H: usize = 150;
@@ -297,6 +300,9 @@ fn instantiate(t: &Template, id: &str, title: &str) -> Result<BTreeMap<String, V
     cart.id = id.into();
     cart.title = title.into();
     cart.template = t.info.name.clone();
+    if cart.author.is_empty() {
+        cart.author = DEFAULT_AUTHOR.into();
+    }
     out.insert(CART.into(), cart_json(&cart));
     out.insert(CLAUDE_MD.into(), claude_md(&cart).into_bytes());
     out.insert(MCP_JSON.into(), mcp_json());
@@ -457,6 +463,31 @@ impl Project {
             Some((w, h)) => Some(format!("cover {c}: {w}×{h} — {COVER_W}×{COVER_H} 이어야 함 (tools/png2cover.py)")),
             None => Some(format!("cover {c}: PBM P4 (바이너리) 가 아님 (tools/png2cover.py)")),
         }
+    }
+
+    /// 게임 정보 (Project > Game info) 를 cart.json 에 쓴다. 그 칸만 바꾸고 나머지 (모르는 칸 포함) 는 그대로.
+    pub fn update_cart(&mut self, title: &str, author: &str, version: &str, fps: u32) -> Result<(), String> {
+        let (title, author, version) = (title.trim(), author.trim(), version.trim());
+        if title.is_empty() {
+            return Err("title 이 비어 있음".into());
+        }
+        if version.is_empty() {
+            return Err("version 이 비어 있음".into());
+        }
+        if !(1..=60).contains(&fps) {
+            return Err("fps 는 1 ~ 60".into());
+        }
+        let data = self.read(CART).ok_or("no cart.json")?;
+        let mut v: serde_json::Value = serde_json::from_slice(&data).map_err(|e| format!("{CART}: {e}"))?;
+        let o = v.as_object_mut().ok_or_else(|| format!("{CART}: 객체가 아님"))?;
+        o.insert("title".into(), title.into());
+        o.insert("author".into(), author.into());
+        o.insert("version".into(), version.into());
+        o.insert("fps".into(), fps.into());
+        let mut out = serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?;
+        out.push(b'\n');
+        self.write(CART, &out).map_err(|e| format!("{CART}: {e}"))?;
+        self.reload_cart()
     }
 
     /// cart.json 을 다시 읽는다 (바깥에서 고쳤을 때). 실패하면 그대로 두고 오류.
@@ -632,6 +663,13 @@ mod tests {
         let p = Project::create(&d, &t, "별 줍는 로봇").unwrap();
         assert_eq!(p.cart.title, "별 줍는 로봇");
         assert_eq!(p.cart.template, "collect");
+        assert_eq!(p.cart.author, DEFAULT_AUTHOR);
+        let mut p = p;
+        p.update_cart(" 별 로봇 ", "누군가", "0.2.0", 30).unwrap();
+        assert_eq!((p.cart.title.as_str(), p.cart.author.as_str(), p.cart.version.as_str(), p.cart.fps), ("별 로봇", "누군가", "0.2.0", 30));
+        assert_eq!(Project::open(&d).unwrap().cart.author, "누군가", "파일에 썼다");
+        assert!(p.update_cart("", "a", "1", 27).is_err());
+        assert!(p.update_cart("t", "a", "1", 0).is_err());
         assert_eq!(p.cart.id, d.file_name().map(|n| slug(&n.to_string_lossy())).unwrap());
         assert_eq!(p.list(), vec!["CLAUDE.md", "cart.json", "design.md", "main.lua", "story.lua"]);
         assert!(p.read_string("story.lua").unwrap().contains("title = \"별 줍는 로봇\""));

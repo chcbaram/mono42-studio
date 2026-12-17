@@ -272,7 +272,7 @@ impl RunReport {
             ));
         } else if self.heap_peak > HEAP_FAST {
             v.push(format!(
-                "참고: Lua 메모리 최고 {:.0} KB — 기기 내장 SRAM 힙 (약 {} KB) 을 넘어 PSRAM 을 같이 씀: 느려질 수 있음 (docs/12-device-speed.md 「메모리 배치」)",
+                "참고: Lua 메모리 최고 {:.0} KB — 기기 내장 SRAM 힙 ({} KB) 을 넘으면 PSRAM 을 같이 써서 Lua 가 3 ~ 5 배 느려짐 (device est 는 프레임마다 힙으로 반영, docs/12-device-speed.md 「PSRAM 힙」)",
                 self.heap_peak as f32 / 1024.0,
                 HEAP_FAST / 1024
             ));
@@ -301,8 +301,8 @@ impl RunReport {
     }
 }
 
-/// 기기 Lua 힙 중 내장 SRAM 에 드는 양 (추정, docs/12 「메모리 배치」). 넘으면 PSRAM 을 같이 써서 느려질 수 있다.
-pub const HEAP_FAST: usize = 300 * 1024;
+/// 기기 Lua 힙 중 내장 SRAM 에 드는 양 (docs/12 「메모리 배치」). 넘으면 PSRAM 을 같이 써서 Lua 가 느려진다 (device est 에 반영).
+pub const HEAP_FAST: usize = crate::devspeed::HEAP_SRAM;
 
 /// 기기 27 fps 속도 예산 — 보수적으로 (docs/12-device-speed.md 「예산」). 기준:
 /// Lua 명령 하나 0.7 µs (Pico 2 실측 중 가장 느린 값: Lua 64 비트 · 코드 플래시), 한 프레임 37 ms 중 Lua 는 절반 아래 (나머지는 그리기 · 소리 · 화면 전송).
