@@ -52,7 +52,7 @@ firm-sdk/upstream/mono42-studio/   ← 고정 커밋으로 받은 runtime/ · ga
 ### 11_game 의 경계 (`app_api.h`)
 
 - 런처가 앱에 `app_api_t` 구조체(함수 포인터 표)를 넘기고, 앱은 펌웨어 함수를 직접 부르지 않는다. 경계가 이것뿐이라 나중에 앱을 별도 바이너리로 떼기 쉽다.
-- 들어 있는 것: 화면 크기 · `fb`(1bpp, **비트 1 = 흰색**) · `scratch` RAM, 키 읽기, 화면 갱신(e-paper 모드), 사각형 · 글자 출력, beep · 음성 WAV, millis · delay · log.
+- 들어 있는 것 (11_game 판): 화면 크기 · `fb`(1bpp, 비트 1 = 흰색 — MONO42 판은 1 = 검정, 아래 「맞출 것」) · `scratch` RAM, 키 읽기, 화면 갱신(e-paper 모드), 사각형 · 글자 출력, beep · 음성 WAV, millis · delay · log.
 - 앱 정의: `app_def_t { name, main(api) }` — `main` 이 끝나면 런처로 돌아온다. 런처는 `app_list[]` 에서 골라 `runApp()`.
 
 ### Lua 카트 실행기 `m42_app.c` (만들 것)
@@ -80,8 +80,8 @@ main(api):
 
 | 항목 | 지금 | 할 일 |
 |---|---|---|
-| **fb 비트 뜻** | runtime 1 = 검정, app_api 1 = 흰색 | 하나로 (추천: runtime 을 app_api 쪽으로. Lua 색 값 0 흰 / 1 검정은 그대로) |
-| **app_api_t MONO42 판** | 키 OK / BACK 두 개, e-paper 갱신 모드 | 버튼 8개 (up down left right a b start select), RLCD 일반 갱신 · TE 동기, 진동 · IMU · 소리 믹서 |
+| **fb 비트 뜻** | **정함 (2026-12-18)**: 런타임 형식 그대로 (1 = 검정, 바이트 MSB 가 왼쪽) | 기기 LCD 드라이버 (펌웨어 31 단계) 가 이 형식을 바로 받고, app_api MONO42 판 (52) 도 1 = 검정. 런타임은 바꾸지 않음 |
+| **app_api_t MONO42 판** | 키 OK / BACK 두 개, e-paper 갱신 모드. 버튼은 펌웨어 51 단계에서 맞춤: `buttonGetData()` 비트 = `m42_btn_set` 마스크 | 버튼 8개 (up down left right a b start select), RLCD 일반 갱신 · TE 동기, 진동 · IMU · 소리 믹서 |
 | **PAUSE** | 11_game: Xbox 버튼 / BTN4 길게 | MONO42 는 메뉴 버튼이 없음 → Select+Start 길게 등 조합키, 런처가 맡음 |
 | **Lua 숫자** | 64비트 정수 · double | `LUA_32BITS` 검토 (M33 FPU 는 single 만). 바꾸면 시뮬레이터도 같이 |
 | **메모리** | 런타임 고정 RAM 약 64 KB + 스프라이트 공간 128 KB, Lua 힙 1 MB | 화면 버퍼는 SRAM, Lua 힙 · 스프라이트 공간 (`M42_SPR_POOL_ATTR`) · 큰 에셋은 PSRAM (00-handoff 8절) |

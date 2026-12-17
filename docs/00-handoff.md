@@ -13,7 +13,7 @@ AI 제작은 Claude Code 가 Studio 의 MCP 도구 · `run` 명령으로 한다 
 | 부분 | 상태 | 문서 |
 |---|---|---|
 | Studio 앱 (Rust + egui) | 3단 배치 · 편집기 · 시뮬레이터 · 터미널 · 파일 감시 · 게임패드 (Run ▸ Gamepad…) · 기기 속도 흉내 (Run ▸ Device speed, Lua + 그리기 어림) · 성능 오버레이 | 03, 06, 08, 12 |
-| 런타임 (C + Lua 5.4, 기기 · PC 같은 소스) | 그리기 · 글꼴 · 스프라이트 (400×300, 128 KB) · 맵 · 대화창 · 저장 · 소리 · MIDI · 터치 · 진동 · 기울기 · 시각, Lua 힙 1 MB. `clip` 밖은 계산 안 함, `screen_load(dx, dy, [x, y, w, h])` 밀어서 · 사각형만 되살리기, `pattern_origin` · `sprite_capture` · 아이소 세상 `iso` (C 가 블록 세상을 어떤 각도로든 깊이 순으로) | 02, 05, 09 |
+| 런타임 (C + Lua 5.4, 기기 · PC 같은 소스) | 그리기 · 글꼴 (default · galmuri9 · 11 · 11b · neodgm, 05) · 스프라이트 (400×300, 128 KB) · 맵 · 대화창 · 저장 · 소리 · MIDI · 터치 · 진동 · 기울기 · 시각, Lua 힙 1 MB. `clip` 밖은 계산 안 함, `screen_load(dx, dy, [x, y, w, h])` 밀어서 · 사각형만 되살리기, `pattern_origin` · `sprite_capture` · 아이소 세상 `iso` (C 가 블록 세상을 어떤 각도로든 깊이 순으로) | 02, 05, 09 |
 | AI 도구 | MCP (`sim_run` · `sim_explore` …), `run` 명령 (`--trace` · `--profile` 함수 · 줄 프로파일러), 프로젝트 `CLAUDE.md` | 06, 07, 12 |
 | 예제 (File ▸ Examples) | baram (RPG 킷) · bugtap · tiltball · blocks · bricks · timer · piano · jukebox · **cube** | 10, `games/*/design.md` |
 | 포팅 도구 | `tools/png2sprite.py` (그림 → 스프라이트), `tools/pd2m42.py` (Playdate 게임) | 11 |
@@ -37,7 +37,7 @@ RP2350B (M33 ×2, 150 MHz, SRAM 520 KB) · 플래시 16 MB · PSRAM 8 MB · ST73
 
 ## 5. 미결정
 
-1. fb 비트 뜻: runtime 을 펌웨어 app_api 쪽 (1 = 흰색) 으로 맞출지 (추천: 맞춘다, Lua 색 값은 그대로)
+1. ~~fb 비트 뜻~~ — 정함 (2026-12-18): 런타임 형식 (1 = 검정) 그대로, 기기 LCD 드라이버 · app_api MONO42 판이 따름 (04 문서)
 2. Lua 숫자 형식: `LUA_32BITS` (정수 32 · float) 로 시뮬레이터 · 기기 같이 바꿀지 — 실측: Lua 1.1 ~ 1.6 배 빠름 (12 문서)
 3. 런타임 함수 이름을 펌웨어 규칙 (모듈 접두 camelCase) 으로 바꿀지
 4. 공통 UI 크레이트 (`baram-ui`) 로 분리할지

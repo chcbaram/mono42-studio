@@ -110,7 +110,7 @@
 <text x="380" y="796.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">소리 합성 · 저장 · 기록</text>
 <rect x="84" y="809" width="816" height="24" rx="5" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1" stroke-opacity="0.45"/>
 <text x="92" y="826.0" font-family="Menlo,Consolas,'D2Coding',monospace" font-size="13" fill="#222" font-weight="bold" text-anchor="start">fonts/</text>
-<text x="380" y="826.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">galmuri9 · galmuri11 (.m42f, 펌웨어가 플래시에 넣는다)</text>
+<text x="380" y="826.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="start">galmuri9 · 11 · 11b · neodgm (.m42f, 펌웨어가 플래시에 넣는다)</text>
 <path d="M910,120 L918,120 L918,202 L910,202" fill="none" stroke="#C9A227" stroke-width="2"/>
 <text x="926" y="166.0" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12.5" fill="#C9A227" font-weight="bold" text-anchor="start">하드웨어</text>
 <path d="M910,330 L918,330 L918,442 L910,442" fill="none" stroke="#6A5AA8" stroke-width="2"/>

@@ -538,7 +538,7 @@ def device_tree():
         (2, "src/m42_btn.c · io", "버튼 · 터치 · 진동 시간 · 기울기 값 · 시각 (date)", ENG),
         (2, "src/m42_map.c · ui · iso", "타일 맵 · 대화창 · 메뉴 · 아이소 세상", ENG),
         (2, "src/m42_snd.c · save · log", "소리 합성 · 저장 · 기록", ENG),
-        (2, "fonts/", "galmuri9 · galmuri11 (.m42f, 펌웨어가 플래시에 넣는다)", ENG),
+        (2, "fonts/", "galmuri9 · 11 · 11b · neodgm (.m42f, 펌웨어가 플래시에 넣는다)", ENG),
     ]
     RH, TOP, IND, X0, DX, RIGHT = 30, 56, 22, 24, 380, 900
     n = len(rows)

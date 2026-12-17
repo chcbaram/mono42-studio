@@ -198,6 +198,8 @@ unsafe extern "C" fn write_save(_ctx: *mut c_void, path: *const c_char, data: *c
 pub const BUILTIN_FONTS: &[(&str, &[u8])] = &[
     ("galmuri9", include_bytes!("../../../runtime/fonts/galmuri9.m42f")),
     ("galmuri11", include_bytes!("../../../runtime/fonts/galmuri11.m42f")),
+    ("galmuri11b", include_bytes!("../../../runtime/fonts/galmuri11b.m42f")),
+    ("neodgm", include_bytes!("../../../runtime/fonts/neodgm.m42f")),
 ];
 
 /// 내장 글꼴 이름 ("default" 포함).

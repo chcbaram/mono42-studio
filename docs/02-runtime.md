@@ -93,7 +93,7 @@
 | `fog(blobs, [opt])` | 타원 덩어리 `{cx, cy, rx, ry, a, …}` (256 개까지) 의 밀도 Σ a·(1 − r²)^1.2 를 8×8 Bayer · 64×64 결 잡음으로 찍는다 (`c` 색만). `opt = { c = 1, jitter = 0, max = 1 }`. 줄 버퍼 하나로 C 에서 |
 | `text(x, y, s, [c 또는 opt])` → 폭 | 글자 (바탕 투명). `opt` = `{c=, font=, scale=, outline=, wrap=}`. 가장 긴 줄의 폭(px)을 돌려줌 |
 | `text_width(s, [opt])` → 폭, 높이 | 그리지 않고 크기만 |
-| `font([name])` → 이전 이름 | 글꼴 바꾸기: `"default"` (16px) · `"galmuri9"` (12px) · `"galmuri11"` (16px). `"default"` 에 없는 기호 (· × → …) 는 galmuri11 에서 빌린다. 자세한 것은 [05-fonts.md](05-fonts.md) |
+| `font([name])` → 이전 이름 | 글꼴 바꾸기: `"default"` (16px) · `"galmuri9"` (12px) · `"galmuri11"` (16px) · `"galmuri11b"` (16px, 굵음) · `"neodgm"` (16px, 둥근모꼴). `"default"` 에 없는 기호 (· × → …) 는 galmuri11 에서 빌린다. 자세한 것은 [05-fonts.md](05-fonts.md) |
 | `font_height()` → px | 지금 글꼴의 줄 높이 |
 | `map.new(rows, legend, [opt])` → 맵 | 글자 줄로 그린 타일 맵. `m:draw` · `m:hit` · `m:get` · `m:set` … (아래 "타일 맵") |
 | `ui.dialog` · `ui.menu` · `ui.ask` · `ui.run` · `ui.wait` · `ui.busy` · `ui.close` | 대화창 · 메뉴 (아래 "대화창 · 메뉴") |
@@ -410,6 +410,6 @@ LCD 터치 한 점 (기기: I2C1 터치 칩). 버튼처럼 호스트가 프레�
 
 ## 정할 것 (00-handoff 6절)
 
-- **fb 비트 뜻**: 지금 1 = 검정. 런처 `app_api_t` 는 1 = 흰색 → 하나로 맞춘다 (04 문서)
+- **fb 비트 뜻**: 1 = 검정, 바이트 MSB 가 왼쪽. 기기 LCD 드라이버 · `app_api_t` MONO42 판이 이 형식을 그대로 쓴다 (2026-12-18, 04 문서)
 - **`LUA_32BITS`**: 지금 Lua 기본(64비트 정수 · double). RP2350 FPU 는 single 만이라 기기에서 double 은 느리다. 바꾸면 시뮬레이터와 기기를 **같이** 바꾼다
 - **함수 이름**: 지금 `m42_text` (snake_case). 펌웨어 규칙(`m42Text`)으로 바꿀지

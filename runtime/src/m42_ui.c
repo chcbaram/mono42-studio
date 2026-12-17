@@ -574,7 +574,7 @@ static int l_close(lua_State *l)
   return 0;
 }
 
-/* ui.font([name]) → 이전 이름 — 대화창 · 메뉴 글꼴 ("default" · "galmuri11" · "galmuri9") */
+/* ui.font([name]) → 이전 이름 — 대화창 · 메뉴 글꼴 ("default" · "galmuri11" · "galmuri11b" · "galmuri9" · "neodgm") */
 static int l_ui_font(lua_State *l)
 {
   lua_pushstring(l, ui_font);

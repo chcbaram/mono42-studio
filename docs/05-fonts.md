@@ -14,12 +14,16 @@ Galmuri9.bdf ──(mono42-studio font)──► galmuri9.m42f ──(m42_font_a
 | `default` | nu40dk-kit `hangul` 조합형 (코드에 내장) | 영문 8×16 · 한글 음절 16×16 | 16 | 14 KB | 굵고 큼, 고정폭 |
 | `galmuri9` | Galmuri9 v2.40.4 | 12,204 (한국어 세트) | 12 | 335 KB | 작음, 비례폭. 안내 · 상태 줄 |
 | `galmuri11` | Galmuri11 v2.40.4 | 12,257 (한국어 세트) | 16 | 408 KB | 보통, 비례폭. 대사 · 제목 |
+| `galmuri11b` | Galmuri11-Bold v2.40.4 | 11,975 (한국어 세트) | 16 | 401 KB | 굵음, 비례폭. 메뉴 · 목록 (펌웨어 런처) |
+| `neodgm` | 네오둥근모 v1.530 (TTF 를 16 px 로 찍음) | 11,994 (한국어 세트) | 16 | 450 KB | 둥근모꼴, 고정폭. 게임 제목 · 큰 글자 (펌웨어 런처) |
 
 - `default` 는 늘 있고, 게임을 불러올 때마다 `default` 로 돌아간다.
-- `default` 한글은 둥근모꼴 모양이다 (Neo둥근모 v1.601 을 16px 로 그려 보니 음절 비트맵이 같았다). 그래서 Neo둥근모를 따로 넣지 않았다 — 같은 글자에 플래시만 약 440 KB 더 든다.
+- `default` 한글은 둥근모꼴 모양이다 (Neo둥근모 v1.601 을 16px 로 그려 보니 음절 비트맵이 같았다). 처음에는 그래서 Neo둥근모를 넣지 않았다가, 2026-12-18 펌웨어 런처용으로 사용자가 골라 `neodgm` 으로 넣었다 (영문 · 숫자 · 문장 부호 모양이 다르고, 한글 자모 · 전각까지 한 벌).
+- `neodgm` 에는 ★ ♥ 같은 기호가 없다 — `?` 로 나온다 (기호 빌리기는 `default` 만 한다). 기호는 `galmuri11` 로 따로 그린다.
 - `default` 에 없는 글자 (· × → 「」 ★ …) 는 등록된 `galmuri11` (없으면 다른 글꼴) 에서 빌려 그린다. 그래서 `default` 로도 기호가 `?` 로 깨지지 않는다.
 - 대화창 · 메뉴 (`ui.*`) 글꼴은 따로 `ui.font(name)` 으로 정한다 (기본 `galmuri11`). RPG 킷은 `story.font` (기본 `default`) 로 둘을 맞춘다.
 - Galmuri: SIL OFL 1.1, 예약된 글꼴 이름(RFN) 없음. `runtime/fonts/OFL-Galmuri.txt` 를 같이 배포한다.
+- 네오둥근모: SIL OFL 1.1, 예약된 글꼴 이름 있음 ("Neo둥근모" · "NeoDunggeunmo" 등) — 골라 담은 수정본이라 그 이름을 쓰지 않고 `neodgm` 으로 부른다. `runtime/fonts/OFL-neodgm.txt` 를 같이 배포한다.
 - 파일 · 출처 · 체크섬: [`runtime/fonts/README.md`](../runtime/fonts/README.md). 다시 만들기: `tools/gen-fonts.sh`.
 
 ## Lua 에서 쓰기
