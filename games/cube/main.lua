@@ -315,7 +315,8 @@ do
 end
 
 -- ── 소리 · 진동 (문서의 「남은 결정」: 짧은 효과음만 — 바꾸기 쉽게 한곳에) ─
--- 진동은 최소로 (2026-12-18): 셀 · 클리어 · 떨어짐만, 짧고 약하게. 멈춤 메뉴에서 끌 수 있다 (저장 vibe).
+-- 진동은 최소로 (2026-12-18): 셀 · 클리어 · 떨어짐만. 셀 · 클리어는 짧고 약하게, 떨어짐은 처음 그대로 (300 ms 0.7).
+-- 멈춤 메뉴에서 끌 수 있다 (저장 vibe).
 -- 프레임 단위 (27 fps 면 37 ms 로 올림)
 local vibeOn = true
 local function buzz(p, a) if vibeOn then vibrate(p, a) end end
@@ -323,7 +324,7 @@ local function sfx(kind)
   if kind == "jump" then snd.tone(520, 60, { wave = "square", vol = 0.25, to = 780 })
   elseif kind == "cell" then snd.play("E6:50 B6:90", { wave = "square", vol = 0.3 }); buzz(40, 0.5)
   elseif kind == "clear" then snd.play("C5:90 E5:90 G5:90 C6:220", { wave = "square", vol = 0.3 }); buzz({ 60, 60, 120 }, 0.6)
-  elseif kind == "fall" then snd.tone(400, 300, { wave = "tri", vol = 0.3, to = 120 }); buzz(150, 0.5)
+  elseif kind == "fall" then snd.tone(400, 300, { wave = "tri", vol = 0.3, to = 120 }); buzz(300, 0.7)
   elseif kind == "rot" then snd.tone(220, 80, { wave = "tri", vol = 0.2, to = 330 })
   elseif kind == "push" then snd.tone(110, 70, { wave = "noise", vol = 0.2 })
   end
@@ -471,7 +472,9 @@ end
 -- ── 입자 ─────────────────────────────────────────────────────
 -- 입자 하나 = 배열 표 (필드 이름 표면 하나 약 0.5 KB, 배열이면 0.2 KB — 기기 힙 SRAM 몫을 아끼게, 2026-12-18).
 -- parts (세상 입자): { x, y, z, vx, vy, vz, age, life, kind, a, floor } — kind "dust" · "spark" · "jet", floor 는 jet 만
--- sdust (화면 먼지): { wx, wy, wz, x, y, vx, vy, a, age, life, idle } — 깊이는 세상 자리 (wx, wy, wz), 그리기는 화면 자리
+-- sdust (화면 먼지): { wx, wy, wz, x, y, vx, vy, a, age, life, idle, ox, oy } — 깊이는 세상 자리 (wx, wy, wz), 그리기는
+-- 생길 때의 화면 자리 (x, y) 를 그때 카메라 (ox, oy = OX, OY) 에 붙여서: 지금 화면 자리 = x + (OX − ox). 카메라가 따라가는
+-- 큰 방에서도 먼지가 바닥에 남는다 (2026-12-18 — 전에는 화면에 붙어 주인공과 같이 움직이며 몸을 덮었다)
 local function puff(x, y, z, a, vx, vy, life)
   parts[#parts + 1] = { x, y, z, vx, vy, 0, 0, life, "dust", a }
 end
@@ -583,7 +586,7 @@ local function emitScreenDust()
       local px, py = ex + (rnd() * 2 - 1), ey - 1 + (rnd() - 0.5) -- rnd 순서는 예전 (필드 표) 과 같게
       local pvx = bx * (0.6 + rnd() * 0.5) + (-by) * side * 0.35
       local pvy = by * (0.6 + rnd() * 0.5) + bx * side * 0.2 - 0.15
-      sdust[#sdust + 1] = { wx, wy, hero.z, px, py, pvx, pvy, 0.75 + rnd() * 0.2, 0, 12, false }
+      sdust[#sdust + 1] = { wx, wy, hero.z, px, py, pvx, pvy, 0.75 + rnd() * 0.2, 0, 12, false, OX, OY }
     end
   elseif hero.ground then
     idleT = idleT + 1
@@ -594,7 +597,7 @@ local function emitScreenDust()
         local cx0, cy0 = projf(hero.x, hero.y, hero.z)
         local px, py = cx0 + c * (10 + rnd() * 5), cy0 - 1 + sn * (4 + rnd() * 3)
         sdust[#sdust + 1] = { hero.x + (c - sn) * 0.3, hero.y + (c + sn) * 0.3, hero.z, px, py, c * 0.6, sn * 0.3 - 0.04,
-          0.5 + rnd() * 0.18, 0, 10, true }
+          0.5 + rnd() * 0.18, 0, 10, true, OX, OY }
       end
     end
   else
@@ -814,7 +817,7 @@ end
 local function addSDust(p)
   local age = p[9]
   local f = age / p[10]
-  local cx, cy = p[4] + p[6] * age, p[5] + p[7] * age - 0.036 * age * age
+  local cx, cy = p[4] + (OX - p[12]) + p[6] * age, p[5] + (OY - p[13]) + p[7] * age - 0.036 * age * age
   local rx = p[11] and 2 + 4 * f ^ 0.7 or 3 + 7 * f ^ 0.7
   local pulse = p[11] and (((tick // 40) % 2 == 0) and 1.25 or 0.8) or 1
   densAdd(cx, cy, rx, rx * 0.55, p[8] * (1 - f) ^ 1.4 * pulse)
@@ -1109,7 +1112,7 @@ local function buildDynamic(push)
     for _, p in ipairs(sdust) do
       local d = depth(p[1], p[2], p[3])
       local age = p[9]
-      local cx, cy = p[4] + p[6] * age, p[5] + p[7] * age - 0.036 * age * age
+      local cx, cy = p[4] + (OX - p[12]) + p[6] * age, p[5] + (OY - p[13]) + p[7] * age - 0.036 * age * age
       add(d < hd and 1 or 2, d, p, true, cx - 14, cy - 9, cx + 15, cy + 10)
     end
     for gi, g in ipairs(groups) do

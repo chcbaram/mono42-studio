@@ -162,6 +162,8 @@ pub struct RunReport {
     pub frames: u32,
     pub heap_peak: usize,
     pub heap_limit: usize,
+    /// 프레임 끝 기기 Lua 힙 (지역 변수 이름을 뺀 값, 쓰레기 포함) 의 최고 — 불러올 때 (init 까지) 는 빼고. 기기 SRAM 몫과 견준다.
+    pub heap_play_max: usize,
     /// 프레임당 Lua 명령 수 (최근 1초 평균, 전체 최대).
     pub ops_avg: u32,
     pub ops_max: u32,
@@ -270,10 +272,10 @@ impl RunReport {
                 self.heap_peak as f32 / 1024.0,
                 self.heap_limit / 1024
             ));
-        } else if self.heap_peak > HEAP_FAST {
+        } else if self.heap_play_max > HEAP_FAST {
             v.push(format!(
-                "참고: Lua 메모리 최고 {:.0} KB — 기기 내장 SRAM 힙 ({} KB) 을 넘으면 PSRAM 을 같이 써서 Lua 가 3 ~ 5 배 느려짐 (device est 는 프레임마다 힙으로 반영, docs/12-device-speed.md 「PSRAM 힙」)",
-                self.heap_peak as f32 / 1024.0,
+                "참고: 플레이 중 Lua 메모리 최고 {:.0} KB (기기 기준, 쓰레기 포함) — 기기 내장 SRAM 힙 ({} KB) 을 넘으면 PSRAM 을 같이 써서 Lua 가 3 ~ 5 배 느려짐 (device est 는 프레임마다 힙으로 반영, docs/12-device-speed.md 「PSRAM 힙」)",
+                self.heap_play_max as f32 / 1024.0,
                 HEAP_FAST / 1024
             ));
         }
@@ -341,6 +343,7 @@ pub fn run_project(
     let mut vibe_frames = 0;
     let (mut dev_sum, mut dev_max, mut dev_n) = (crate::devspeed::Cost::default(), 0.0f32, 0u32);
     let mut trace = Vec::new();
+    let mut heap_play_max = 0usize;
     while ran < frames && sim.error.is_none() {
         let collect = profile.is_some_and(|(a, b)| (a..=b).contains(&ran));
         if profile.is_some() {
@@ -357,6 +360,7 @@ pub fn run_project(
         }
         audio.extend(sim.take_audio(usize::MAX));
         vibe_frames += u32::from(sim.vm().vibe() > 0);
+        heap_play_max = heap_play_max.max(crate::devspeed::device_heap(sim.vm().heap_used(), sim.vm().strip_bytes()));
         ops_max = ops_max.max(sim.vm().instr());
         if shots.contains(&ran) && sim.error.is_none() {
             shot_v.push((ran, sim.vm().framebuffer().to_vec()));
@@ -380,6 +384,7 @@ pub fn run_project(
         frames: vm.frames(),
         heap_peak: vm.heap_peak(),
         heap_limit: vm.heap_limit(),
+        heap_play_max,
         ops_avg: sim.ops_stats().map_or(0, |s| s.0),
         ops_max,
         shots: shot_v,

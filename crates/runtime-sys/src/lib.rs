@@ -71,6 +71,7 @@ pub mod ffi {
         pub fn m42_vm_heap_peak() -> usize;
         pub fn m42_vm_heap_limit() -> usize;
         pub fn m42_vm_set_strip_locals(on: c_int);
+        pub fn m42_vm_strip_bytes() -> usize;
         pub fn m42_vm_instr() -> u32;
         pub fn m42_draw_stat() -> *const super::DrawStat;
         pub fn m42_vm_frames() -> u32;
@@ -343,6 +344,10 @@ impl Vm {
     pub fn set_strip_locals(&mut self, on: bool) {
         unsafe { ffi::m42_vm_set_strip_locals(c_int::from(on)) }
     }
+    /// 이름을 버리지 않을 때: 기기 (`M42_STRIP_LOCALS` 1) 라면 줄었을 힙 바이트 (어림, 조금 많게).
+    pub fn strip_bytes(&self) -> usize {
+        unsafe { ffi::m42_vm_strip_bytes() }
+    }
     pub fn heap_used(&self) -> usize {
         unsafe { ffi::m42_vm_heap_used() }
     }
@@ -494,6 +499,11 @@ mod tests {
         assert!(e_full.contains("t.lua:3:") && e_full.contains("local 'hero'"), "{e_full}");
         assert!(e_strip.contains("t.lua:3:") && !e_strip.contains("'hero'"), "{e_strip}");
         assert!(stripped + 8 * 1024 < full, "heap {full} → {stripped}");
+        // 버리지 않을 때 센 「줄었을 양」 은 실제 차이와 비슷하다 (이름이 다른 데 쓰이면 조금 많게)
+        vm.load(&src, "t.lua").unwrap();
+        let est = vm.strip_bytes();
+        let real = full - stripped;
+        assert!(est >= real && est < real + real / 4, "strip est {est} real {real}");
     }
 
     #[test]

@@ -104,22 +104,34 @@ pub fn draw_us(d: &DrawStat) -> f32 {
         + f(d.polys, us::POLY)
 }
 
-/// 기기 Lua 힙 중 내장 SRAM 에 드는 양: 펌웨어가 줄 수 있는 최대 (50 단계, docs/12 「메모리 배치」). 넘으면 PSRAM 을 같이 쓴다.
-pub const HEAP_SRAM: usize = 160 * 1024;
+/// 기기 Lua 힙 중 내장 SRAM 에 드는 양 (펌웨어 55 단계: FreeRTOS 힙 줄임 · 측정 버퍼 · 기록 · 스프라이트 표를 PSRAM 으로,
+/// 2026-12-18 — 50 단계는 160 KB, docs/12 「PSRAM 힙」). 넘으면 PSRAM 을 같이 쓴다.
+pub const HEAP_SRAM: usize = 240 * 1024;
 
-/// 힙이 SRAM 몫을 넘어 PSRAM 을 같이 쓸 때 Lua 명령 하나가 느려지는 배율 (1 = 넘지 않음).
-/// 실기기 실측 (RP2350B 300 MHz, CUBE 플레이 힙 약 280 KB, docs/12 「PSRAM 힙」): 작은 게임 0.49 µs 에 견줘
-/// SRAM 몫 160 / 96 / 48 KB 에서 1.74 / 2.08 / 2.37 µs (3.6 · 4.2 · 4.8 배). PSRAM 에 든 비율 f 에 맞추면
-/// 1 + 1.2 + 3.2 f — 조금만 넘쳐도 뜨거운 표가 PSRAM 에 갈 수 있어 처음 16 KB 동안 1.2 를 다 더한다.
+/// 힙이 SRAM 몫에 찰수록 Lua 명령 하나가 느려지는 배율 (1 = 작은 게임). 실기기 실측 (RP2350B 300 MHz, 작은 게임 0.49 µs 기준):
+///
+/// | SRAM 몫 | 프레임 힙 (쓰레기 포함) | u = 힙 / 몫 | 실측 배율 | 이 식 |
+/// |---|---|---|---|---|
+/// | 160 / 240 KB | 작은 게임 약 85 KB | 0.35 ~ 0.53 | 1.0 | 1.0 |
+/// | 240 KB (55 단계, 이름 버림) | CUBE 약 230 KB | 0.96 | 2.5 | 2.5 |
+/// | 160 KB (50 단계) | CUBE 약 300 KB | 1.9 | 3.6 | 4.0 |
+/// | 96 · 48 KB | CUBE 약 300 KB | 3.1 · 6.3 | 4.2 · 4.8 | 4.6 · 4.9 |
+///
+/// 몫 안에 들어와도 (u ≈ 1) 느린 것은 할당기가 SRAM 몫을 먼저 쓰다 조각나면 새로 만드는 (자주 쓰는) 작은 표가 PSRAM 에
+/// 가기 때문으로 본다. u 0.5 위로 1 + 3.9 (1 − e^(−1.06 (u − 0.5))) — 가운데가 10 % 쯤 느리게 (보수적) 나온다 (docs/12 「PSRAM 힙」).
 pub fn heap_spill(heap_used: usize) -> f32 {
-    if heap_used <= HEAP_SRAM {
+    let u = heap_used as f32 / HEAP_SRAM as f32;
+    if u <= 0.5 {
         return 1.0;
     }
-    let over = (heap_used - HEAP_SRAM) as f32;
-    1.0 + 1.2 * (over / 16384.0).min(1.0) + 3.2 * over / heap_used as f32
+    1.0 + 3.9 * (1.0 - (-1.06 * (u - 0.5)).exp())
 }
 
-/// `heap_used`: 그 프레임 끝 Lua 힙 (바이트) — PSRAM 몫 배율 ([`heap_spill`]) 을 Lua 시간에 곱한다.
+/// 시뮬레이터 힙 → 기기 힙: 기기는 불러온 코드의 지역 변수 이름을 버린다 (`M42_STRIP_LOCALS` 1, 02 문서).
+pub fn device_heap(heap_used: usize, strip_bytes: usize) -> usize {
+    heap_used.saturating_sub(strip_bytes)
+}
+
 pub fn estimate(ops: u32, d: &DrawStat, p: Profile, heap_used: usize) -> Cost {
     Cost { lua: ops as f32 * p.op_us * heap_spill(heap_used) / 1000.0, draw: (draw_us(d) + us::FRAME) * p.draw / 1000.0 }
 }
@@ -153,12 +165,16 @@ mod tests {
         assert!(near(draw_us(&poly(150, 8)), 237.8));
     }
 
-    /// PSRAM 배율이 실측 (CUBE 280 KB · SRAM 몫 160 KB → 0.49 µs 의 3.6 배) 을 다시 낸다.
+    /// PSRAM 배율이 실측 (위 표) 을 ±15 % 안에서 다시 낸다.
     #[test]
     fn heap_spill_matches_device() {
-        assert_eq!(heap_spill(HEAP_SRAM), 1.0);
-        assert!((heap_spill(280 * 1024) - 3.55).abs() < 0.2);
-        assert!(heap_spill(200 * 1024) > 2.0);
+        let at = |share: f32, heap: f32| heap_spill((heap / share * HEAP_SRAM as f32 * 1024.0 / 1024.0) as usize);
+        let near = |got: f32, want: f32| (got - want).abs() <= want * 0.15;
+        assert_eq!(heap_spill(HEAP_SRAM / 2), 1.0);
+        assert!(near(at(240.0, 230.0), 2.5));
+        assert!(near(at(160.0, 300.0), 3.6));
+        assert!(near(at(96.0, 300.0), 4.2));
+        assert!(near(at(48.0, 300.0), 4.8));
     }
 
     #[test]

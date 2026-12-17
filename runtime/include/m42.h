@@ -327,6 +327,8 @@ size_t      m42_vm_heap_limit(void);
 #define M42_STRIP_LOCALS        0
 #endif
 void        m42_vm_set_strip_locals(int on);
+/* 이름을 버리지 않을 때 (시뮬레이터): 버렸다면 줄었을 바이트 (load 이후 불러온 코드 모두, 조금 많게) — 기기 힙 어림용. */
+size_t      m42_vm_strip_bytes(void);
 /* 마지막 프레임의 Lua 명령 수 (1000 단위로 셈, 성능 예산 추정용). */
 uint32_t    m42_vm_instr(void);
 /* load 이후 지난 프레임 수 (time() 의 바탕). */

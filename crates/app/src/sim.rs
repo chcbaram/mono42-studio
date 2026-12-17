@@ -242,7 +242,12 @@ impl Sim {
             self.ops.pop_front();
         }
         self.ops.push_back(self.vm.instr());
-        let c = devspeed::estimate(self.vm.instr(), &self.vm.draw_stat(), self.profile, self.vm.heap_used());
+        let c = devspeed::estimate(
+            self.vm.instr(),
+            &self.vm.draw_stat(),
+            self.profile,
+            devspeed::device_heap(self.vm.heap_used(), self.vm.strip_bytes()),
+        );
         if self.dev.len() >= self.fps.max(1) as usize {
             self.dev.pop_front();
         }

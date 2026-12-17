@@ -350,12 +350,13 @@ fn sim_explore(args: &Value) -> Result<ToolResult, String> {
     let seed = uint(args, "seed", 1, u32::MAX)?;
     let mut rng = Rng(seed.wrapping_mul(2_654_435_761) | 1);
     let mut lines: BTreeSet<String> = BTreeSet::new();
-    let (mut heap, mut ops) = (0usize, 0u32);
+    let (mut heap, mut ops, mut play) = (0usize, 0u32, 0usize);
     let mut limit = 0;
     for run in 0..runs {
         let press = random_press(&mut rng, frames);
         let r = run_project(&p, frames, &cli::Press { keys: press.clone(), ..Default::default() }, &[]);
         heap = heap.max(r.heap_peak);
+        play = play.max(r.heap_play_max);
         ops = ops.max(r.ops_max);
         limit = r.heap_limit;
         lines.extend(r.log.iter().filter(|l| !l.starts_with("ERROR ") && !l.starts_with("── ")).cloned());
@@ -386,6 +387,7 @@ fn sim_explore(args: &Value) -> Result<ToolResult, String> {
         frames: 0,
         heap_peak: heap,
         heap_limit: limit,
+        heap_play_max: play,
         ops_avg: 0,
         ops_max: ops,
         shots: Vec::new(),

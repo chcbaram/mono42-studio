@@ -629,11 +629,57 @@ static void strip_proto(lua_State *l, Proto *p)
   for (int i = 0; i < p->sizep; i++) strip_proto(l, p->p[i]);
 }
 
+/* 버리지 않을 때 (시뮬레이터) 버렸다면 줄었을 바이트를 센다: 지역 변수 표 + 그 이름 · 업밸류 이름 문자열 (다른 이름과
+ * 같으면 한 번). 이름이 필드 이름 등으로도 쓰이면 실제로는 남으니 조금 많게 센다 — 기기 힙 어림용 (m42_vm_strip_bytes). */
+static size_t strip_bytes;
+static const TString **strip_names;
+static int             strip_nnames, strip_cap;
+
+static void strip_name(const TString *s)
+{
+  if (!s) return;
+  if (strip_nnames == strip_cap)
+  {
+    int             cap = strip_cap ? strip_cap * 2 : 256;
+    const TString **n   = (const TString **)realloc((void *)strip_names, sizeof(*n) * (size_t)cap);
+    if (!n) return;
+    strip_names = n;
+    strip_cap   = cap;
+  }
+  strip_names[strip_nnames++] = s;
+}
+
+static void strip_count(const Proto *p)
+{
+  strip_bytes += sizeof(LocVar) * (size_t)p->sizelocvars;
+  for (int i = 0; i < p->sizelocvars; i++) strip_name(p->locvars[i].varname);
+  for (int i = 0; i < p->sizeupvalues; i++) strip_name(p->upvalues[i].name);
+  for (int i = 0; i < p->sizep; i++) strip_count(p->p[i]);
+}
+
+static int ptr_cmp(const void *a, const void *b)
+{
+  uintptr_t x = (uintptr_t) * (const TString *const *)a, y = (uintptr_t) * (const TString *const *)b;
+  return x < y ? -1 : x > y;
+}
+
 static void strip_loaded(lua_State *l) /* 스택 맨 위 = 방금 불러온 Lua 함수 */
 {
-  if (!strip_locals || !lua_isfunction(l, -1) || lua_iscfunction(l, -1)) return;
-  strip_proto(l, ((const LClosure *)lua_topointer(l, -1))->p);
+  if (!lua_isfunction(l, -1) || lua_iscfunction(l, -1)) return;
+  Proto *p = ((const LClosure *)lua_topointer(l, -1))->p;
+  if (strip_locals)
+  {
+    strip_proto(l, p);
+    return;
+  }
+  strip_nnames = 0;
+  strip_count(p);
+  qsort((void *)strip_names, (size_t)strip_nnames, sizeof(*strip_names), ptr_cmp);
+  for (int i = 0; i < strip_nnames; i++)
+    if (i == 0 || strip_names[i] != strip_names[i - 1]) strip_bytes += offsetof(TString, contents) + tsslen(strip_names[i]) + 1;
 }
+
+size_t m42_vm_strip_bytes(void) { return strip_bytes; }
 
 void m42_vm_set_strip_locals(int on) { strip_locals = on; }
 
@@ -757,6 +803,7 @@ int m42_vm_load(const char *src, size_t len, const char *name)
   m42_log_clear();
   m42_font_use("default");
   m42_rnd_seed(0);
+  strip_bytes = 0;
   err_msg[0]  = '\0';
   frames      = 0;
   instr_frame = instr_last = 0;
