@@ -1,6 +1,6 @@
 -- main.lua — 블록 쌓기: 떨어지는 블록을 옮기고 돌려 가로줄을 채우면 그 줄이 지워진다.
 --   ← → 옮기기 (누르고 있으면 계속) · ↓ 빨리 내리기
---   A 돌리기 (오른쪽) · ↑ 거꾸로 돌리기 · B 바로 떨어뜨리기 · START 멈춤
+--   B 돌리기 (오른쪽) · ↑ 거꾸로 돌리기 · A 바로 떨어뜨리기 · START 멈춤
 --   터치: 판 왼쪽 = 왼쪽으로, 판 오른쪽 = 오른쪽으로, 판 위 = 돌리기
 -- 줄을 많이 지울수록 단계가 오르고 빨리 떨어진다. 위까지 쌓이면 끝.
 
@@ -204,7 +204,7 @@ function update()
 
   if rep("left") then try_move(-1, 0) end
   if rep("right") then try_move(1, 0) end
-  if btnp("a") then rotate(1) end
+  if btnp("b") then rotate(1) end
   if btnp("up") then rotate(-1) end
   local tx, ty = touchp()
   if tx then
@@ -212,7 +212,7 @@ function update()
     elseif tx >= BX + W * C then try_move(1, 0)
     else rotate(1) end
   end
-  if btnp("b") then                  -- 바로 떨어뜨리기
+  if btnp("a") then                  -- 바로 떨어뜨리기
     while try_move(0, 1) do score = score + 2 end
     vibrate(30, 0.5)
     lock()
@@ -288,7 +288,7 @@ local function draw_side()
   local p = PIECES[nxt]
   piece(nxt, 1, rx + 4 + (4 - p.n) * C // 2, 40 + (p.n == 4 and 0 or C // 2))
   local f = { font = "galmuri9" }
-  local help = { "← → 옮기기", "↓ 빨리", "A 돌리기", "↑ 거꾸로 돌리기", "B 바로 떨어짐", "START 멈춤" }
+  local help = { "← → 옮기기", "↓ 빨리", "B 돌리기", "↑ 거꾸로 돌리기", "A 바로 떨어짐", "START 멈춤" }
   for i, s in ipairs(help) do text(rx, 140 + (i - 1) * 16, s, f) end
 end
 
@@ -298,7 +298,7 @@ function draw()
     center(0, 400, 60, "블록 쌓기", { scale = 2 })
     for k = 1, 7 do piece(k, 1, 30 + (k - 1) * 50, 120) end
     center(0, 400, 180, "가로줄을 채우면 지워진다")
-    center(0, 400, 204, "← → 옮기기 · A 돌리기 · B 바로 떨어짐", { font = "galmuri11" })
+    center(0, 400, 204, "← → 옮기기 · B 돌리기 · A 바로 떨어짐", { font = "galmuri11" })
     if (frame() // 15) % 2 == 0 then center(0, 400, 240, "A 또는 톡 — 시작") end
     if best > 0 then center(0, 400, 270, "최고 점수 " .. best, { font = "galmuri11" }) end
     return

@@ -21,20 +21,21 @@
 ![기기 펌웨어 폴더 구조](images/device-tree.svg)
 
 - **런타임** = mono42-studio 의 `runtime/` — 펌웨어에 복사하지 않고 고정 커밋으로 받아 빌드한다 (아래 「런타임 가져오기」). 그 안에서 `m42_lua.c` + `lua/` 가 Lua VM, 나머지 `m42_*.c` 가 **엔진** (하드웨어를 모른다).
-- **호스트** = `ap/modules/game/m42/` — `m42_app.c` (카트 실행기) · `m42_config.h` · `m42.cmake` · 시험 실행기 `m42_bench.c` (CLI `m42 bench`) · `m42_assets.S`. 런타임과 펌웨어(`app_api_t` · `hw/driver`)를 잇는다. PC 에서는 이 몫을 Studio 의 `sim.rs` 가 한다.
+- **호스트** = `ap/modules/ui/app/game/m42/` — `m42_game.c` (게임 스레드 · 카트 실행) · `m42_host.h` · `m42_config.h` · `m42.cmake` · 시험 실행기 `m42_bench.c` (CLI `m42 bench`) · `m42_assets.S.in`. 런타임과 펌웨어(런처 경계 `game.h` · `hw/driver`)를 잇는다. 「화면을 차지하면 `ui/app`」 규칙에 따라 2026-12-18 에 `ap/modules/game/` 에서 옮겼다 (mono42 7105e41). PC 에서는 이 몫을 Studio 의 `sim.rs` 가 한다.
 - VM 은 코어 1 의 게임 스레드에서 돈다. `m42_*` 는 모두 그 스레드에서만 부르고 (`m42_snd_mix` 도), `m42_vm_interrupt` 만 타이머 인터럽트에서 부른다 (코어 1 의 알람, 프레임 동안만 켬).
 - 게임 카트는 펌웨어에 없고 microSD `/games/<id>/` 에 있다.
 
 짧게 (글자):
 
 ```
-ap/modules/
- ├─ ui/launcher/   MAIN / EMUL / GAMES / SETTINGS / INFO, 게임 중 PAUSE
- └─ game/
-     ├─ app_api.h  (52) 런처 ↔ 앱 경계 app_api_t (MONO42 판), m42 · gb 가 같이 씀
-     ├─ m42/       (50) m42.cmake · m42_config.h · m42_bench.c · m42_assets.S
-     │             (53) m42_app.c  Lua 카트 실행기 = app_def_t 하나
-     └─ gb/        (56) Game Boy 에뮬레이터 (11_game 것 이식)
+ap/modules/ui/
+ ├─ launcher/      (52) MAIN / EMUL / GAMES / SETTINGS / INFO, 게임 중 PAUSE
+ ├─ gfx/           그리기
+ └─ app/game/
+     ├─ game.h     런처 ↔ 게임 경계 (app_api.h 는 네이티브 앱 56 단계 때로 미룸)
+     ├─ m42/       (50 · 53) m42_game.c 게임 스레드 · m42_bench.c · m42_host.h
+     │             m42_config.h · m42.cmake · m42_assets.S.in
+     └─ gb/        (56) Game Boy 에뮬레이터 (자리는 그때 정함)
 
 firm-sdk/upstream/mono42-studio/   ← 고정 커밋으로 받은 runtime/ · games/ · tools/pico-bench/ (.gitignore)
 ```
@@ -49,13 +50,13 @@ firm-sdk/upstream/mono42-studio/   ← 고정 커밋으로 받은 runtime/ · ga
 - 빌드: `runtime/src/*.c` · `runtime/lua/src/*.c` 전부 (`LUA_32BITS` 는 시뮬레이터와 같게 0). 글꼴 `runtime/fonts/*.m42f` (약 400 KB) 는 펌웨어가 플래시에 넣고 `m42_font_add` 로 등록한다.
 - 런타임 코드는 펌웨어 쪽에서 고치지 않는다. 고칠 것이 생기면 이 저장소에서 고치고 고정 커밋을 올린다.
 
-### 11_game 의 경계 (`app_api.h`)
+### 11_game 의 경계 (`app_api.h`) — MONO42 는 지금 `game.h`, `app_api.h` 는 네이티브 앱 (56) 때
 
 - 런처가 앱에 `app_api_t` 구조체(함수 포인터 표)를 넘기고, 앱은 펌웨어 함수를 직접 부르지 않는다. 경계가 이것뿐이라 나중에 앱을 별도 바이너리로 떼기 쉽다.
 - 들어 있는 것 (11_game 판): 화면 크기 · `fb`(1bpp, 비트 1 = 흰색 — MONO42 판은 1 = 검정, 아래 「맞출 것」) · `scratch` RAM, 키 읽기, 화면 갱신(e-paper 모드), 사각형 · 글자 출력, beep · 음성 WAV, millis · delay · log.
 - 앱 정의: `app_def_t { name, main(api) }` — `main` 이 끝나면 런처로 돌아온다. 런처는 `app_list[]` 에서 골라 `runApp()`.
 
-### Lua 카트 실행기 `m42_app.c` (만들 것)
+### Lua 카트 실행기 `m42_game.c` (게임 스레드)
 
 ```
 main(api):
@@ -73,15 +74,15 @@ main(api):
 ```
 
 - GAMES 목록 = 펌웨어에 들어간 네이티브 앱 + SD 의 Lua 카트(`/games/*/cart.json`).
-- 시뮬레이터는 `m42_app.c` 몫(프레임 돌리기)만 Rust(`sim.rs`)로 하고, 런타임은 같은 소스.
-- 펌웨어 쪽 `m42_config.h` (`ap/modules/game/m42/`) 를 include 경로에 두면 할당기 · 버퍼 크기가 바뀐다 (02 문서). 펌웨어는 `M42_COUNT_INSTR 0` · `M42_REALLOC`/`M42_FREE` 를 두 단계 할당기 (SRAM 몫 먼저, 모자라면 PSRAM, TLSF) 로 · `M42_SPR_POOL_ATTR` 를 둔다.
+- 시뮬레이터는 `m42_game.c` 몫(프레임 돌리기)만 Rust(`sim.rs`)로 하고, 런타임은 같은 소스.
+- 펌웨어 쪽 `m42_config.h` (`ap/modules/ui/app/game/m42/`) 를 include 경로에 두면 할당기 · 버퍼 크기가 바뀐다 (02 문서). 펌웨어는 `M42_COUNT_INSTR 0` · `M42_REALLOC`/`M42_FREE` 를 두 단계 할당기 (SRAM 몫 먼저, 모자라면 PSRAM, TLSF) 로 · `M42_SPR_POOL_ATTR` 를 둔다.
 
 ## 맞출 것
 
 | 항목 | 지금 | 할 일 |
 |---|---|---|
-| **fb 비트 뜻** | **정함 (2026-12-18)**: 런타임 형식 그대로 (1 = 검정, 바이트 MSB 가 왼쪽) | 기기 LCD 드라이버 (펌웨어 31 단계) 가 이 형식을 바로 받고, app_api MONO42 판 (52) 도 1 = 검정. 런타임은 바꾸지 않음 |
-| **app_api_t MONO42 판** | 키 OK / BACK 두 개, e-paper 갱신 모드. 버튼은 펌웨어 51 단계에서 맞춤: `buttonGetData()` 비트 = `m42_btn_set` 마스크 | 버튼 8개 (up down left right a b start select), RLCD 일반 갱신 · TE 동기, 진동 · IMU · 소리 믹서 |
+| **fb 비트 뜻** | **정함 (2026-12-18)**: 런타임 형식 그대로 (1 = 검정, 바이트 MSB 가 왼쪽) | 기기 LCD 드라이버 (펌웨어 31 단계) 가 이 형식을 바로 받고, 런처 · 게임 경계도 1 = 검정. 런타임은 바꾸지 않음 |
+| **런처 ↔ 게임 경계** (`game.h`, `app_api_t` 는 56 때) | 키 OK / BACK 두 개, e-paper 갱신 모드. 버튼은 펌웨어 51 단계에서 맞춤: `buttonGetData()` 비트 = `m42_btn_set` 마스크 | 버튼 8개 (up down left right a b start select), RLCD 일반 갱신 · TE 동기, 진동 · IMU · 소리 믹서 |
 | **PAUSE** | 11_game: Xbox 버튼 / BTN4 길게 | MONO42 는 메뉴 버튼이 없음 → Select+Start 길게 등 조합키, 런처가 맡음 |
 | **Lua 숫자** | 64비트 정수 · double | `LUA_32BITS` 검토 (M33 FPU 는 single 만). 바꾸면 시뮬레이터도 같이 |
 | **메모리** | 런타임 고정 RAM 약 64 KB + 스프라이트 공간 128 KB, Lua 힙 1 MB | 화면 버퍼는 SRAM, Lua 힙 · 스프라이트 공간 (`M42_SPR_POOL_ATTR`) · 큰 에셋은 PSRAM (00-handoff 8절) |

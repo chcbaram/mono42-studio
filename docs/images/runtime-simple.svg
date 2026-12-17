@@ -27,7 +27,7 @@
 <text x="380" y="256" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="11.5" fill="#555" text-anchor="middle">m42_*() — 프레임 · 화면 · 입력 · 소리 · 파일</text>
 <rect x="20" y="270" width="350" height="70" rx="8" fill="#FFF6D6" stroke="#C9A227" stroke-width="1.6"/>
 <text x="195.0" y="301.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">기기 펌웨어</text>
-<text x="195.0" y="319.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">RP2350 · m42_app.c</text>
+<text x="195.0" y="319.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">RP2350 · m42_game.c</text>
 <rect x="390" y="270" width="350" height="70" rx="8" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1.6"/>
 <text x="565.0" y="301.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">PC 시뮬레이터</text>
 <text x="565.0" y="319.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">Studio · runtime-sys · sim.rs</text>

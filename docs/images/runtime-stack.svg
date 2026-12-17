@@ -60,7 +60,7 @@
 <text x="105.0" y="450.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">하드웨어 · OS</text>
 <rect x="210" y="372" width="268" height="128" rx="8" fill="#FFF6D6" stroke="#C9A227" stroke-width="1.6"/>
 <text x="344.0" y="415.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">기기 펌웨어</text>
-<text x="344.0" y="433.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">m42_app.c (04 문서)</text>
+<text x="344.0" y="433.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">m42_game.c (04 문서)</text>
 <text x="344.0" y="450.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">LCD · 버튼 · 터치 · IMU</text>
 <text x="344.0" y="467.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">I2S 스피커 · 진동 모터 · SD</text>
 <rect x="492" y="372" width="268" height="128" rx="8" fill="#EEF4FB" stroke="#4A78B0" stroke-width="1.6"/>

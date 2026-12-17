@@ -41,6 +41,9 @@ pub struct Cart {
     /// 만들 때 쓴 틀 이름 (`collect` · `blank` · 사용자 틀).
     #[serde(default)]
     pub template: String,
+    /// 기기 런처 표지 (카트 폴더 안 PBM P4 200×150, `tools/png2cover.py`, docs/13-cover.md). 없으면 기기가 게임 화면을 찍어 만든다.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cover: String,
 }
 
 fn default_version() -> String {
@@ -55,6 +58,39 @@ pub fn default_fps() -> u32 {
 }
 fn default_entry() -> String {
     "main.lua".into()
+}
+
+/// 표지 크기 (기기 런처, docs/13-cover.md).
+pub const COVER_W: usize = 200;
+pub const COVER_H: usize = 150;
+
+/// PBM P4 머리를 읽어 (폭, 높이). 데이터가 모자라면 `None`. 머리의 빈칸 · 줄바꿈 · `#` 주석은 PBM 규칙대로 건너뛴다.
+pub fn pbm_size(d: &[u8]) -> Option<(usize, usize)> {
+    if !d.starts_with(b"P4") {
+        return None;
+    }
+    let mut i = 2;
+    let mut num = || -> Option<usize> {
+        loop {
+            match d.get(i)? {
+                b'#' => {
+                    while *d.get(i)? != b'\n' {
+                        i += 1;
+                    }
+                }
+                c if c.is_ascii_whitespace() => i += 1,
+                _ => break,
+            }
+        }
+        let s = i;
+        while d.get(i)?.is_ascii_digit() {
+            i += 1;
+        }
+        std::str::from_utf8(&d[s..i]).ok()?.parse().ok()
+    };
+    let (w, h) = (num()?, num()?);
+    // 숫자 뒤 빈칸 한 개 다음이 데이터
+    (d.len() >= i + 1 + w.div_ceil(8) * h).then_some((w, h))
 }
 
 /// `template.json`.
@@ -409,6 +445,20 @@ impl Project {
         Ok(Self { dir: Some(dir.to_path_buf()), cart, mem: BTreeMap::new() })
     }
 
+    /// `cart.json` 의 `cover` 가 있으면 검사한다: 기기가 쓰는 PBM P4 200×150 이 아니면 그 까닭 (기기는 그때 화면을 찍어 만든다).
+    pub fn cover_problem(&self) -> Option<String> {
+        let c = &self.cart.cover;
+        if c.is_empty() {
+            return None;
+        }
+        let Some(data) = self.read(c) else { return Some(format!("cover {c}: 파일이 없음")) };
+        match pbm_size(&data) {
+            Some((COVER_W, COVER_H)) => None,
+            Some((w, h)) => Some(format!("cover {c}: {w}×{h} — {COVER_W}×{COVER_H} 이어야 함 (tools/png2cover.py)")),
+            None => Some(format!("cover {c}: PBM P4 (바이너리) 가 아님 (tools/png2cover.py)")),
+        }
+    }
+
     /// cart.json 을 다시 읽는다 (바깥에서 고쳤을 때). 실패하면 그대로 두고 오류.
     pub fn reload_cart(&mut self) -> Result<(), String> {
         let data = self.read(CART).ok_or("no cart.json")?;
@@ -549,6 +599,18 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pbm_header() {
+        let mut d = b"P4\n200 150\n".to_vec();
+        d.resize(d.len() + 25 * 150, 0);
+        assert_eq!(pbm_size(&d), Some((200, 150)));
+        let mut c = b"P4 # made by hand\n 200\n150 ".to_vec();
+        c.resize(c.len() + 25 * 150, 0);
+        assert_eq!(pbm_size(&c), Some((200, 150)));
+        assert_eq!(pbm_size(&d[..d.len() - 1]), None); // 데이터 모자람
+        assert_eq!(pbm_size(b"P1\n200 150\n"), None); // 글자 PBM
+    }
 
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("mono42-test-{}-{name}", std::process::id()));

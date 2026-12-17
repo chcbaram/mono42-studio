@@ -44,7 +44,7 @@
 <text x="810.0" y="170.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">런처</text>
 <text x="810.0" y="188.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">GAMES 목록에서 고르기</text>
 <rect x="680" y="214" width="260" height="56" rx="8" fill="#FFF6D6" stroke="#C9A227" stroke-width="1.6"/>
-<text x="810.0" y="238.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">Lua 카트 실행기 (m42_app.c)</text>
+<text x="810.0" y="238.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">Lua 카트 실행기 (m42_game.c)</text>
 <text x="810.0" y="256.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="12" fill="#555" text-anchor="middle">버튼 → 프레임 → RLCD 화면</text>
 <rect x="680" y="290" width="260" height="50" rx="8" fill="#EAF6EC" stroke="#3C8D50" stroke-width="1.6"/>
 <text x="810.0" y="311.5" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="middle">runtime</text>

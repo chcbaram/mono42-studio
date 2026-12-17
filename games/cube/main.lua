@@ -182,12 +182,15 @@ local function rbox(x0, y0, x1, y1, fill, dbl)
     line(x0 + 2, y0 + 3, x0 + 2, y1 - 3, 1); line(x1 - 2, y0 + 3, x1 - 2, y1 - 3, 1)
   end
 end
+-- HUD 상자: 높이 TAB_H, 글자 둘레 여백 위 · 아래 3 · 좌우 5 (galmuri11 글자는 줄 위에서 3 ~ 13 줄, 폭은 text_width − 1)
+local TAB_H, TAB_PAD = 17, 5
+local function tabW(s) return textW(s) - 1 + TAB_PAD * 2 end
 local function tab(s, x, y)
-  local w = textW(s)
-  rect(x, y, w + 10, 16, 1, true)
-  pset(x, y, 0); pset(x + w + 9, y, 0)
-  txt(s, x + 5, y + 1, 0)
-  return w + 10
+  local w = tabW(s)
+  rect(x, y, w, TAB_H, 1, true)
+  pset(x, y, 0); pset(x + w - 1, y, 0); pset(x, y + TAB_H - 1, 0); pset(x + w - 1, y + TAB_H - 1, 0)
+  txt(s, x + TAB_PAD, y, 0)
+  return w
 end
 
 -- ── 그림 (주인공 8 장 · 배터리): art.lua 의 잉크 · 마스크 → 1 px 흰 테두리 붙은 스프라이트 ─
@@ -895,15 +898,17 @@ end
 local function hud()
   tab(stageIdx .. "  " .. st.name, 6, 6)
   local cs = "배터리 셀 " .. cellsGot .. "/" .. #cells
-  tab(cs, W - textW(cs) - 16, 6)
+  tab(cs, W - 6 - tabW(cs), 6)
   if st.hover then
-    rbox(6, 26, 96, 40, 0)
-    txt("에너지", 10, 26)
-    local bx, bw = 50, 40
-    local fill = round(bw * hero.batt / 100)
-    if fill > 0 then rect(bx, 30, fill, 7, hero.batt < 25 and PAT.m or 1, true) end
-    line(bx - 1, 29, bx + bw, 29, 1); line(bx - 1, 37, bx + bw, 37, 1)
-    pset(bx - 1, 33, 1); pset(bx + bw, 33, 1)
+    -- 에너지: 위 상자와 같은 높이 · 여백, 흰 바탕 둥근 테두리. 바는 글자 높이 (11 줄) 의 테두리 상자 + 안쪽 1 px 띄워 채움
+    local y, label, bw = 6 + TAB_H + 3, "에너지", 44
+    local lw = textW(label) - 1
+    local bx = 6 + TAB_PAD + lw + 6
+    rbox(6, y, bx + bw + TAB_PAD - 1, y + TAB_H - 1, 0)
+    txt(label, 6 + TAB_PAD, y)
+    rect(bx, y + 3, bw, 11, 1)
+    local fill = round((bw - 4) * hero.batt / 100)
+    if fill > 0 then rect(bx + 2, y + 5, fill, 7, hero.batt < 25 and PAT.m or 1, true) end
   end
   if phase == "play" and msgT > 0 then
     local tw = textW(msg)

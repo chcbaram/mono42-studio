@@ -76,7 +76,7 @@
 <path d="M480,386 L480,414" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
 <text x="490" y="406" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="11.5" fill="#555" text-anchor="start">엔진 (C)</text>
 <rect x="20" y="556" width="920" height="108" rx="12" fill="#FFF6D6" stroke="#C9A227" stroke-width="2"/>
-<text x="36" y="582" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" fill="#C9A227" font-weight="bold" text-anchor="start">호스트 — 기기 m42_app.c  /  PC sim.rs (runtime-sys)</text>
+<text x="36" y="582" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="15" fill="#C9A227" font-weight="bold" text-anchor="start">호스트 — 기기 m42_game.c  /  PC sim.rs (runtime-sys)</text>
 <path d="M74.0,556 L74.0,490" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
 <text x="80.0" y="526" font-family="'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif" font-size="11.5" fill="#555" text-anchor="start">화면 m42_fb()</text>
 <path d="M424.571,556 L424.571,490" fill="none" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>

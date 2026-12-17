@@ -179,7 +179,8 @@ end
 
 | 파일 | 내용 |
 |---|---|
-| `cart.json` | 이름 · 판 · fps · 첫 파일(`entry`) · 틀(`template`) |
+| `cart.json` | 이름 · 판 · fps · 첫 파일(`entry`) · 틀(`template`) · 표지(`cover`, 없어도 됨) |
+| `cover.pbm` | 기기 런처 표지 (PBM 200×150 1비트). 그림을 만들어 `tools/png2cover.py` 로 바꾼다 — mono42-studio `docs/13-cover.md`. 없으면 기기가 게임 화면을 찍어 만든다 |
 | `design.md` | 설계서 — 사람과 같이 보는 문서 |
 | `main.lua` 등 `*.lua` | 게임 코드 · 데이터 |
 | `CLAUDE.md` | 이 파일 (Studio 가 다시 씀) |

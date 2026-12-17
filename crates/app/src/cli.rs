@@ -447,6 +447,9 @@ pub fn run_cmd(args: &[String]) -> Result<(String, bool), String> {
     for n in r.budget_notes() {
         out.push_str(&format!("-- {n}\n"));
     }
+    if let Some(c) = p.cover_problem() {
+        out.push_str(&format!("-- 주의: {c}\n"));
+    }
     for l in r.extra_lines() {
         out.push_str(&l);
         out.push('\n');
