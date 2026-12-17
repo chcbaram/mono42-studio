@@ -315,15 +315,17 @@ do
 end
 
 -- ── 소리 · 진동 (문서의 「남은 결정」: 짧은 효과음만 — 바꾸기 쉽게 한곳에) ─
--- 진동은 프레임 단위 (27 fps 면 37 ms 로 올림). 점프는 자주라 떨지 않는다
+-- 진동은 최소로 (2026-12-18): 셀 · 클리어 · 떨어짐만, 짧고 약하게. 멈춤 메뉴에서 끌 수 있다 (저장 vibe).
+-- 프레임 단위 (27 fps 면 37 ms 로 올림)
+local vibeOn = true
+local function buzz(p, a) if vibeOn then vibrate(p, a) end end
 local function sfx(kind)
   if kind == "jump" then snd.tone(520, 60, { wave = "square", vol = 0.25, to = 780 })
-  elseif kind == "cell" then snd.play("E6:50 B6:90", { wave = "square", vol = 0.3 }); vibrate({ 40, 40, 80 }, 0.6)
-  elseif kind == "clear" then snd.play("C5:90 E5:90 G5:90 C6:220", { wave = "square", vol = 0.3 }); vibrate({ 80, 60, 80, 60, 220 }, 0.8)
-  elseif kind == "fall" then snd.tone(400, 300, { wave = "tri", vol = 0.3, to = 120 }); vibrate(300, 0.7)
-  elseif kind == "rot" then snd.tone(220, 80, { wave = "tri", vol = 0.2, to = 330 }); vibrate(40, 0.3)
-  elseif kind == "push" then snd.tone(110, 70, { wave = "noise", vol = 0.2 }); vibrate(40, 0.5)
-  elseif kind == "land" then vibrate(40, 0.4)
+  elseif kind == "cell" then snd.play("E6:50 B6:90", { wave = "square", vol = 0.3 }); buzz(40, 0.5)
+  elseif kind == "clear" then snd.play("C5:90 E5:90 G5:90 C6:220", { wave = "square", vol = 0.3 }); buzz({ 60, 60, 120 }, 0.6)
+  elseif kind == "fall" then snd.tone(400, 300, { wave = "tri", vol = 0.3, to = 120 }); buzz(150, 0.5)
+  elseif kind == "rot" then snd.tone(220, 80, { wave = "tri", vol = 0.2, to = 330 })
+  elseif kind == "push" then snd.tone(110, 70, { wave = "noise", vol = 0.2 })
   end
 end
 
@@ -336,6 +338,10 @@ local stageIdx, totalCells = 1, 0
 local jumpPrev = false
 local prevFoot, idleT = nil, 0
 local R0, HH = 0.34, 0.74
+-- 이동 속도 (멈춤 메뉴, 저장): 걷는 최대 빠르기 배수. 점프 높이 · 중력은 그대로. 아주 빠름이어도 한 틱 0.1 칸 아래라
+-- 몸 반지름 (R0) 보다 작아 벽을 지나가지 않는다
+local SPEEDS = { { "보통", 1 }, { "빠름", 1.25 }, { "아주 빠름", 1.5 } }
+local speedIdx = 1
 local keys = {}
 local camUpdate
 
@@ -630,7 +636,7 @@ local function stepHero(jPress, jumpNow)
   else
     hero.idle = hero.idle + K
   end
-  local MAX, acc = 0.062 * K, hero.ground and Q.ground or Q.air
+  local MAX, acc = 0.062 * K * SPEEDS[speedIdx][2], hero.ground and Q.ground or Q.air
   hero.vx = hero.vx + (mx * MAX - hero.vx) * acc
   hero.vy = hero.vy + (my * MAX - hero.vy) * acc
   if abs(hero.vx) < 0.001 then hero.vx = 0 end
@@ -688,7 +694,6 @@ local function stepHero(jPress, jumpNow)
       top = min(top, hero.z)
       if not hero.ground and hero.vz < -0.1 * K then
         hero.sq = -0.28
-        sfx("land")
         for i = 0, 5 do
           local a = i / 6 * 6.28
           puff(hero.x + cos(a) * 0.32, hero.y + sin(a) * 0.32, top, 0.75, cos(a) * 0.022, sin(a) * 0.022, 12)
@@ -1377,14 +1382,16 @@ end)()
 
 -- ── 멈춤 메뉴 (START) ────────────────────────────────────────
 local menu = nil   -- { sel = 1, stage = n }
-local MENU = { "계속", "다시 하기", "스테이지" }
+local MENU = { "계속", "다시 하기", "스테이지", "이동 속도", "진동" }
 local function drawMenu()
-  local x0, y0, x1, y1 = 120, 92, 280, 196
+  local x0, y0, x1, y1 = 110, 70, 290, 218
   rbox(x0, y0, x1, y1, 0, true)
   txt("멈춤", 200 - textW("멈춤") // 2, y0 + 8)
   for i, s in ipairs(MENU) do
     local label = s
     if i == 3 then label = "◀ 스테이지 " .. menu.stage .. " ▶" end
+    if i == 4 then label = "◀ 속도 " .. SPEEDS[speedIdx][1] .. " ▶" end
+    if i == 5 then label = "◀ 진동 " .. (vibeOn and "켬" or "끔") .. " ▶" end
     local y = y0 + 30 + (i - 1) * 22
     txt(label, x0 + 30, y)
     if menu.sel == i then circ(x0 + 18, y + 8, 3, 1, true) end
@@ -1396,6 +1403,15 @@ local function menuInput()
   if menu.sel == 3 then
     if btnp("left") then menu.stage = (menu.stage - 2) % #STAGES + 1 end
     if btnp("right") then menu.stage = menu.stage % #STAGES + 1 end
+  end
+  if menu.sel == 4 then -- 바로 바뀌고 저장 (A 를 누르지 않아도)
+    local d = (btnp("left") and -1 or 0) + (btnp("right") and 1 or 0)
+    if d ~= 0 then speedIdx = (speedIdx - 1 + d) % #SPEEDS + 1; save.set("speed", speedIdx) end
+  end
+  if menu.sel == 5 and (btnp("left") or btnp("right") or btnp("a")) then -- 켬 · 끔 (A 로도), 바로 저장
+    vibeOn = not vibeOn; save.set("vibe", vibeOn)
+    if not vibeOn then vibrate(0) end
+    return
   end
   if btnp("a") then
     if menu.sel == 2 then load(stageIdx)
@@ -1410,6 +1426,9 @@ end
 -- ── 생명주기 ─────────────────────────────────────────────────
 function init()
   collectgarbage("incremental", 120, 400)   -- 매 프레임 그릴 목록 · 꼭짓점 표가 생겼다 버려진다 — 젊은 것을 자주 치운다
+  local sp = save.get("speed", 1)
+  if SPEEDS[sp] then speedIdx = sp end
+  vibeOn = save.get("vibe", true) ~= false
   load(1)
 end
 
