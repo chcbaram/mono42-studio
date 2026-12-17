@@ -310,14 +310,16 @@ do
   HS.battery = { w = #BAT[1][1], h = #BAT[1], n = #BAT }
 end
 
--- ── 소리 (문서의 「남은 결정」: 짧은 효과음만 — 바꾸기 쉽게 한곳에) ─
+-- ── 소리 · 진동 (문서의 「남은 결정」: 짧은 효과음만 — 바꾸기 쉽게 한곳에) ─
+-- 진동은 프레임 단위 (27 fps 면 37 ms 로 올림). 점프는 자주라 떨지 않는다
 local function sfx(kind)
   if kind == "jump" then snd.tone(520, 60, { wave = "square", vol = 0.25, to = 780 })
-  elseif kind == "cell" then snd.play("E6:50 B6:90", { wave = "square", vol = 0.3 })
-  elseif kind == "clear" then snd.play("C5:90 E5:90 G5:90 C6:220", { wave = "square", vol = 0.3 })
-  elseif kind == "fall" then snd.tone(400, 300, { wave = "tri", vol = 0.3, to = 120 })
-  elseif kind == "rot" then snd.tone(220, 80, { wave = "tri", vol = 0.2, to = 330 })
-  elseif kind == "push" then snd.tone(110, 70, { wave = "noise", vol = 0.2 })
+  elseif kind == "cell" then snd.play("E6:50 B6:90", { wave = "square", vol = 0.3 }); vibrate({ 40, 40, 80 }, 0.6)
+  elseif kind == "clear" then snd.play("C5:90 E5:90 G5:90 C6:220", { wave = "square", vol = 0.3 }); vibrate({ 80, 60, 80, 60, 220 }, 0.8)
+  elseif kind == "fall" then snd.tone(400, 300, { wave = "tri", vol = 0.3, to = 120 }); vibrate(300, 0.7)
+  elseif kind == "rot" then snd.tone(220, 80, { wave = "tri", vol = 0.2, to = 330 }); vibrate(40, 0.3)
+  elseif kind == "push" then snd.tone(110, 70, { wave = "noise", vol = 0.2 }); vibrate(40, 0.5)
+  elseif kind == "land" then vibrate(40, 0.4)
   end
 end
 
@@ -671,6 +673,7 @@ local function stepHero(jPress, jumpNow)
       top = min(top, hero.z)
       if not hero.ground and hero.vz < -0.1 * K then
         hero.sq = -0.28
+        sfx("land")
         for i = 0, 5 do
           local a = i / 6 * 6.28
           puff(hero.x + cos(a) * 0.32, hero.y + sin(a) * 0.32, top, 0.75, cos(a) * 0.022, sin(a) * 0.022, 12)

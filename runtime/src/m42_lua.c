@@ -806,6 +806,9 @@ int m42_vm_frame(void)
   if (!L || !running) return 1;
   hook_reset();
   instr_frame = 0;
+  /* 진동 시간은 앞 프레임 몫을 이번 프레임 처음에 줄인다 — 끝에서 줄이면 한 프레임 (1000/fps ms) 이하 진동은
+   * 호스트가 프레임 뒤에 m42_vibe() 를 읽기 전에 0 이 되어 켜지지 않는다. 불러온 뒤 첫 프레임은 지난 시간이 없다. */
+  if (frames > 0) m42_vibe_advance(1000 / fps);
   frames++;
   m42_draw_frame_begin();
   /* 대화창 · 메뉴 · ui.run 이 열려 있으면 그쪽이 입력을 받고, 게임 update() 는 쉰다 */
@@ -819,7 +822,6 @@ int m42_vm_frame(void)
   if (call_global("draw")) return 1;
   m42_ui_draw(L);
   m42_save_flush(L, 0, frames);
-  m42_vibe_advance(1000 / fps);
   m42_clock_tick(fps);
   instr_last = instr_frame;
   m42_draw_frame_end();

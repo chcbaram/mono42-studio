@@ -196,7 +196,7 @@ const EXAMPLES: &[Example] = &[
     example!(
         "cube",
         "CUBE — 아이소 뷰 방을 돌려 가며 출구로 가는 1비트 블록 액션 (7 스테이지, 점프 · 활공 · 상자 · 스위치)",
-        ["cart.json", "main.lua", "stages.lua", "art.lua", "art_battery.lua", "battery3d.py", "design.md"]
+        ["cart.json", "main.lua", "stages.lua", "art.lua", "art_battery.lua", "battery3d.py", "design.md", "cover.pbm"]
     ),
 ];
 
@@ -707,6 +707,7 @@ mod tests {
             let p = Project::example(t);
             assert_eq!(p.cart.id, t.info.name, "cart.json 그대로 (제목 · 틀 유지)");
             assert!(p.list().contains(&CLAUDE_MD.to_string()));
+            assert_eq!(p.cover_problem(), None, "{}: 표지 파일이 예제 목록에 있어야 한다", t.info.name);
             // 제목에서 A 로 시작해 조금 돌려도 오류가 없다
             let press = crate::cli::parse_press("5:a,20:a,30-60:down,70:@200x150,75-89:^0.5x0.5").unwrap();
             let r = crate::cli::run_project(&p, 90, &press, &[], false, None);

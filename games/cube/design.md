@@ -23,6 +23,18 @@
 | `art.lua` | 주인공 8 장 (base64 잉크 · 마스크) |
 | `art_battery.lua` | 3D 배터리 5 장 (기본 + 반짝임 4) — `battery3d.py` 가 만든다 (손으로 찍은 12×18 앞면을 오른쪽 위로 3 px 밀어냄) |
 | `battery3d.py` | 배터리 그림 생성기 (`--show` 로 미리 보기) |
+| `cover.pbm` | 기기 런처 표지 (200×150 1비트, `cart.json` 의 `cover`) — 아래 「표지」 |
+
+## 표지 (2026-12-18)
+
+- 게임 화면과 달라도 된다 (옛 게임보이 상자 그림처럼) — 귀여운 애니풍 정육면체 로봇으로 사용자가 골랐다.
+- 생성: `~/hdd/develop/ai-img` FLUX.2 klein 4B + 픽셀아트 LoRA (모두 Apache-2.0), 1024×768, 배치 `20261218-013941_cube_cover_anime` 의 seed **502** (8 장 중 3 번).
+  지시문: "cute anime style illustration, a small adorable white cube-shaped robot mascot with big shiny round eyes and a happy smile, tiny antenna, chibi kawaii character, joyfully hopping on top of floating isometric blocks, a glowing battery cell beside it, black and white manga style ink drawing, bold clean outlines, screentone shading, high contrast, simple white background, no text, video game box cover art"
+- 변환: `python3 tools/png2cover.py <그림> games/cube/cover.pbm --gamma 1.4` (fs 오차 확산 — 상자 면 음영이 남고, 감마 1.4 로 외곽선이 이어진다. threshold 는 상자 윗면에 잡티)
+
+## 진동 (2026-12-18)
+
+`sfx()` 한곳에서 소리와 같이: 배터리 셀 `{40, 40, 80}` 0.6 · 클리어 `{80, 60, 80, 60, 220}` 0.8 · 떨어짐 300 ms 0.7 · 방 돌리기 40 ms 0.3 · 상자 밀기 40 ms 0.5 · 높이서 착지 (먼지 날 때) 40 ms 0.4. 점프는 자주라 떨지 않는다.
 
 ## 프로토타입과 다른 점
 
@@ -105,4 +117,4 @@
 
 ## 남은 결정 (전달 문서)
 
-방 돌리기 버튼 (지금 A + ◀ ▶, 2026-12-13 점프와 맞바꿈) · 배터리 셀 도트 · 소리 · 진동 · 진행 저장 · 큰 방 미니맵 · 가려짐 윤곽이 반사형 LCD 에서 보이는지.
+방 돌리기 버튼 (지금 A + ◀ ▶, 2026-12-13 점프와 맞바꿈) · 배터리 셀 도트 · 소리 · 진동 세기 (실기기에서) · 진행 저장 · 큰 방 미니맵 · 가려짐 윤곽이 반사형 LCD 에서 보이는지.

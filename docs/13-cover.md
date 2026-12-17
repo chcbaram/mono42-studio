@@ -28,4 +28,5 @@ python3 tools/png2cover.py <배치>/<id>_cover_s30N.png games/<id>/cover.pbm --m
 - `png2cover.py`: 가운데 4:3 (또는 `--box`) → 200 × 150 → 밝기 펴기 → `--white` 보다 밝은 곳은 흰색 · `--black` 보다 어두운 곳은 검정 → 1 비트 (`fs` 오차 확산 · `bayer` 4×4 무늬 · `threshold` 문턱). `<이름>_preview.png` 에 세 방식을 2 배로 나란히 보여 주니 보고 `--mode` 를 고른다.
 - 요령 (CUBE 로 해 봄): 흰 바탕 · 큰 덩어리 · 강한 명암으로 시키면 200 × 150 에서도 또렷하다. 선 · 면이 분명한 그림은 `threshold` 가 가장 깨끗하고, 회색이 많은 그림은 `fs`. 글자는 그림에 넣지 않는다 (작아서 뭉개진다 — 제목은 런처가 따로 쓴다).
 - 캐릭터가 게임 속 모습과 같아야 하면 게임 그림을 참조로 주는 편집 생성 (`--ref`) 을 쓴다 (ai-img `CLAUDE.md`).
+- 넣은 표지: `games/cube/cover.pbm` (2026-12-18, 애니풍 — 게임 화면과 달라도 된다. 출처 · 지시문 · 변환 값은 `games/cube/design.md` 「표지」).
 - 그림은 재배포가 허락된 것만 (직접 만든 것 · Apache-2.0 모델로 생성한 것 · CC0).
