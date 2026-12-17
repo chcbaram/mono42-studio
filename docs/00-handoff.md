@@ -17,7 +17,7 @@ AI 제작은 Claude Code 가 Studio 의 MCP 도구 · `run` 명령으로 한다 
 | AI 도구 | MCP (`sim_run` · `sim_explore` …), `run` 명령 (`--trace` · `--profile` 함수 · 줄 프로파일러), 프로젝트 `CLAUDE.md` | 06, 07, 12 |
 | 예제 (File ▸ Examples) | baram (RPG 킷) · bugtap · tiltball · blocks · bricks · timer · piano · jukebox · **cube** (표지 `cover.pbm` · 진동, 2026-12-18). 진동은 한 프레임 이하도 켜지게 고침 (02 문서) | 10, `games/*/design.md` |
 | 포팅 도구 | `tools/png2sprite.py` (그림 → 스프라이트), `tools/pd2m42.py` (Playdate 게임), `tools/png2cover.py` (그림 → 표지 `cover.pbm` 200×150 1비트, cart.json `cover`) | 11, 13 |
-| 기기 | 첫 보드 나옴, 펌웨어 (mono42 `firmware/`, 300 MHz · FreeRTOS SMP) 가 런타임을 고정 커밋으로 받아 이식 중 (04 문서 「런타임 가져오기」). 지금까지 런타임을 Pico 2 에서 실측 (`tools/pico-bench/`): hook 없앰 · 그리기 바이트 단위 · 스프라이트 비트 평면 · C `poly` (정수 — double 보다 3.5 배) · `iso` 장면. 게임 기준 **27 fps** (LCD 실측 26.7 Hz, 04 문서 — 게임은 `fps()` 로 읽음). 시뮬레이터 예산 (보수적): 평균 2.5 만 명령 · 한 프레임 4 만 · 플레이 중 힙 240 KB (120 KB 위로 device est 의 Lua 에 PSRAM 배율, 12 문서 「PSRAM 힙」) | 04, 07, 12 |
+| 기기 | 첫 보드 나옴, 펌웨어 (mono42 `firmware/`, 300 MHz · FreeRTOS SMP) 가 런타임을 고정 커밋으로 받아 이식 중 (04 문서 「런타임 가져오기」). 지금까지 런타임을 Pico 2 에서 실측 (`tools/pico-bench/`): hook 없앰 · 그리기 바이트 단위 · 스프라이트 비트 평면 · C `poly` (정수 — double 보다 3.5 배) · `iso` 장면. 게임 기준 **27 fps** (LCD 실측 26.7 Hz, 04 문서 — 게임은 `fps()` 로 읽음). 시뮬레이터 예산 (보수적): 평균 2.5 만 명령 · 한 프레임 4 만 · 플레이 중 힙 160 KB (넘으면 device est 의 Lua 에 작은 PSRAM 배율, 12 문서 「PSRAM 힙」) | 04, 07, 12 |
 | 보류 | 길동 (`games/gildong`, 예제 목록에서 뺌), 기기 연결 · RUN/STOP (사용자 보류 — 꺼내기 전에 묻는다) | |
 
 ## 3. 확정된 결정
@@ -28,7 +28,7 @@ AI 제작은 Claude Code 가 Studio 의 MCP 도구 · `run` 명령으로 한다 
 | 게임 | Lua 5.4 스크립트 + C 런타임. 런타임 C 소스 한 벌을 펌웨어 (arm) 와 시뮬레이터 (Rust 에 정적 링크) 에 |
 | 확장 | API 를 언어 중립 호스트 함수 표로 — WebAssembly 게임은 나중에 같은 표 위에 |
 | 기기 펌웨어 | rp2350-pico2 구조 (bsp/hw/ap), 호스트는 `ap/modules/ui/app/game/m42/` (런처 경계 `game.h`), 런타임은 복사하지 않고 고정 커밋으로 받는다. 런처 + 앱 (04 문서) |
-| 메모리 | SRAM 에 뜨거운 코드 · Lua 힙 앞부분 (실기기 240 KB, 55 단계), 넘치면 PSRAM (두 단계 할당기 — 몫에 찰수록 Lua 가 느려져 2.5 ~ 4.8 배, 실측). 큰 스프라이트는 PSRAM (`M42_SPR_POOL_ATTR`). 12 문서 「메모리 배치」 (2026-12-11, 힙 전부 PSRAM 에서 바꿈) |
+| 메모리 | SRAM 에 뜨거운 코드 · 뜨거운 코드 약 80 KB (lvm · ltable · lgc … · m42_lua · m42_iso, 펌웨어 55 단계 — 약 40 % 빨라짐) · Lua 힙 앞부분 160 KB, 넘치면 PSRAM (두 단계 할당기 — 코드가 SRAM 이라 느려짐은 작다, 실측). 큰 스프라이트는 PSRAM (`M42_SPR_POOL_ATTR`). 12 문서 「메모리 배치」 (2026-12-11, 힙 전부 PSRAM 에서 바꿈) |
 | 배포 | 원작 게임만. 상용 ROM 배포 안 함 |
 
 ## 4. 대상 하드웨어

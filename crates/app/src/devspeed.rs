@@ -104,27 +104,19 @@ pub fn draw_us(d: &DrawStat) -> f32 {
         + f(d.polys, us::POLY)
 }
 
-/// 기기 Lua 힙 중 내장 SRAM 에 드는 양 (펌웨어 55 단계: FreeRTOS 힙 줄임 · 측정 버퍼 · 기록 · 스프라이트 표를 PSRAM 으로,
-/// 2026-12-18 — 50 단계는 160 KB, docs/12 「PSRAM 힙」). 넘으면 PSRAM 을 같이 쓴다.
-pub const HEAP_SRAM: usize = 240 * 1024;
+/// 기기 Lua 힙 중 내장 SRAM 에 드는 양 (펌웨어 55 단계 끝: 뜨거운 코드 약 80 KB 를 SRAM 에서 실행하고 남은 몫, 2026-12-18 —
+/// docs/12 「PSRAM 힙」). 넘으면 PSRAM 을 같이 쓴다.
+pub const HEAP_SRAM: usize = 160 * 1024;
 
-/// 힙이 SRAM 몫에 찰수록 Lua 명령 하나가 느려지는 배율 (1 = 작은 게임). 실기기 실측 (RP2350B 300 MHz, 작은 게임 0.49 µs 기준):
+/// 힙이 SRAM 몫에 찰수록 Lua 명령 하나가 느려지는 배율 (1 = 작은 게임).
 ///
-/// | SRAM 몫 | 프레임 힙 (쓰레기 포함) | u = 힙 / 몫 | 실측 배율 | 이 식 |
-/// |---|---|---|---|---|
-/// | 160 / 240 KB | 작은 게임 약 85 KB | 0.35 ~ 0.53 | 1.0 | 1.0 |
-/// | 240 KB (55 단계, 이름 버림) | CUBE 약 230 KB | 0.96 | 2.5 | 2.5 |
-/// | 160 KB (50 단계) | CUBE 약 300 KB | 1.9 | 3.6 | 4.0 |
-/// | 96 · 48 KB | CUBE 약 300 KB | 3.1 · 6.3 | 4.2 · 4.8 | 4.6 · 4.9 |
-///
-/// 몫 안에 들어와도 (u ≈ 1) 느린 것은 할당기가 SRAM 몫을 먼저 쓰다 조각나면 새로 만드는 (자주 쓰는) 작은 표가 PSRAM 에
-/// 가기 때문으로 본다. u 0.5 위로 1 + 3.9 (1 − e^(−1.06 (u − 0.5))) — 가운데가 10 % 쯤 느리게 (보수적) 나온다 (docs/12 「PSRAM 힙」).
+/// 뜨거운 코드 (lvm · ltable · lgc … · m42_lua · m42_iso) 를 SRAM 에서 돌린 뒤 (55 단계 끝) 는 PSRAM 힙 몫이 작다: 코드가
+/// 플래시에 있을 때는 코드와 PSRAM 힙이 XIP 캐시 16 KB 를 같이 써서 서로 밀어냈다 (그때 CUBE 2.5 ~ 4.8 배). 지금 실측
+/// CUBE (프레임 힙 약 230 KB, u ≈ 1.4) 스크롤 평균 12 ~ 13.5 ms — 보수적 프로필 (0.7 µs) 에 배율 1.2 를 곱하면 약 1.3 배
+/// 느리게 (작은 게임과 같은 여유) 나온다. 그 위 (u > 1.5) 는 잰 것이 없어 같은 기울기로 늘린다 (2 까지).
 pub fn heap_spill(heap_used: usize) -> f32 {
     let u = heap_used as f32 / HEAP_SRAM as f32;
-    if u <= 0.5 {
-        return 1.0;
-    }
-    1.0 + 3.9 * (1.0 - (-1.06 * (u - 0.5)).exp())
+    (1.0 + 0.2 * (u - 0.5).max(0.0)).min(2.0)
 }
 
 /// 시뮬레이터 힙 → 기기 힙: 기기는 불러온 코드의 지역 변수 이름을 버린다 (`M42_STRIP_LOCALS` 1, 02 문서).
@@ -165,16 +157,12 @@ mod tests {
         assert!(near(draw_us(&poly(150, 8)), 237.8));
     }
 
-    /// PSRAM 배율이 실측 (위 표) 을 ±15 % 안에서 다시 낸다.
+    /// PSRAM 배율: 몫 반 아래는 1, CUBE (u ≈ 1.4) 는 약 1.2, 2 를 넘지 않는다.
     #[test]
     fn heap_spill_matches_device() {
-        let at = |share: f32, heap: f32| heap_spill((heap / share * HEAP_SRAM as f32 * 1024.0 / 1024.0) as usize);
-        let near = |got: f32, want: f32| (got - want).abs() <= want * 0.15;
         assert_eq!(heap_spill(HEAP_SRAM / 2), 1.0);
-        assert!(near(at(240.0, 230.0), 2.5));
-        assert!(near(at(160.0, 300.0), 3.6));
-        assert!(near(at(96.0, 300.0), 4.2));
-        assert!(near(at(48.0, 300.0), 4.8));
+        assert!((heap_spill(230 * 1024) - 1.19).abs() < 0.02);
+        assert_eq!(heap_spill(HEAP_SRAM * 20), 2.0);
     }
 
     #[test]
