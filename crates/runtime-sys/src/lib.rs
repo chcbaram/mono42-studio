@@ -70,6 +70,7 @@ pub mod ffi {
         pub fn m42_vm_heap_used() -> usize;
         pub fn m42_vm_heap_peak() -> usize;
         pub fn m42_vm_heap_limit() -> usize;
+        pub fn m42_vm_set_strip_locals(on: c_int);
         pub fn m42_vm_instr() -> u32;
         pub fn m42_draw_stat() -> *const super::DrawStat;
         pub fn m42_vm_frames() -> u32;
@@ -338,6 +339,10 @@ impl Vm {
     pub fn set_heap_limit(&mut self, bytes: usize) {
         unsafe { ffi::m42_vm_set_heap_limit(bytes) }
     }
+    /// 불러올 때 지역 변수 · 업밸류 이름을 버린다 (기기 힙 절약, 줄 번호는 남음 — m42.h). 다음 load 부터.
+    pub fn set_strip_locals(&mut self, on: bool) {
+        unsafe { ffi::m42_vm_set_strip_locals(c_int::from(on)) }
+    }
     pub fn heap_used(&self) -> usize {
         unsafe { ffi::m42_vm_heap_used() }
     }
@@ -466,6 +471,29 @@ mod tests {
         assert_eq!(vm.framebuffer()[0], 0x80);
         assert_eq!(vm.framebuffer()[FB_BYTES - 1], 0x01);
         assert_eq!(black(&vm), 2);
+    }
+
+    #[test]
+    fn strip_locals_keeps_line_numbers() {
+        // 지역 변수 이름을 버려도 오류에 파일:줄은 남고, 이름만 빠진다. 힙은 준다
+        let mut src = String::from("local function f()\n  local hero = nil\n  return hero.x\nend\nfunction update() f() end\n");
+        for i in 0..200 {
+            src.push_str(&format!("function g{i}(a, b, c) local d, e = a + b, b * c return d - e end\n"));
+        }
+        let mut vm = Vm::lock();
+        let run = |vm: &mut Vm, strip: bool| {
+            vm.set_strip_locals(strip);
+            vm.load(&src, "t.lua").unwrap();
+            let heap = vm.heap_used();
+            let err = vm.frame(0).unwrap_err();
+            vm.set_strip_locals(false);
+            (heap, err)
+        };
+        let (full, e_full) = run(&mut vm, false);
+        let (stripped, e_strip) = run(&mut vm, true);
+        assert!(e_full.contains("t.lua:3:") && e_full.contains("local 'hero'"), "{e_full}");
+        assert!(e_strip.contains("t.lua:3:") && !e_strip.contains("'hero'"), "{e_strip}");
+        assert!(stripped + 8 * 1024 < full, "heap {full} → {stripped}");
     }
 
     #[test]

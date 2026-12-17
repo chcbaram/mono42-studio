@@ -320,6 +320,13 @@ void        m42_vm_set_heap_limit(size_t bytes);
 size_t      m42_vm_heap_used(void);
 size_t      m42_vm_heap_peak(void);
 size_t      m42_vm_heap_limit(void);
+/* 불러온 Lua 코드에서 지역 변수 · 업밸류 이름 (디버그 정보) 을 버린다 (2026-12-18). 줄 번호는 남아 오류에
+ * 파일:줄이 그대로 나오고, 지역 변수 이름만 빠진다 ("(local 'x')" 가 없어짐). CUBE 코드 약 135 → 100 KB.
+ * 기본 M42_STRIP_LOCALS (시뮬레이터 0, 펌웨어 m42_config.h 에서 1 로 — 힙 SRAM 몫을 아끼게). m42_vm_load 전에. */
+#ifndef M42_STRIP_LOCALS
+#define M42_STRIP_LOCALS        0
+#endif
+void        m42_vm_set_strip_locals(int on);
 /* 마지막 프레임의 Lua 명령 수 (1000 단위로 셈, 성능 예산 추정용). */
 uint32_t    m42_vm_instr(void);
 /* load 이후 지난 프레임 수 (time() 의 바탕). */

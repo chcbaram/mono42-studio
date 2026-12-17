@@ -402,6 +402,7 @@ LCD 터치 한 점 (기기: I2C1 터치 칩). 버튼처럼 호스트가 프레�
 | `M42_SCREEN_SAVE_ATTR` | (빈칸) | `screen_save` · `screen_load` 화면 한 장 (15 KB) — 둔 배경을 쓰는 게임은 프레임마다 memcpy 한두 번 (2026-12-18) |
 | `M42_FOG_ATTR` | (빈칸) | fog 결 잡음 4 KB + 표 1 KB — fog 점마다 읽어 뜨겁다 (2026-12-18). 잡음을 만드는 임시 버퍼 (예전 정적 16 KB) 는 줄 버퍼 2.3 KB 로 바꿨다 (결과 같음) |
 | `M42_LOG_LINES` / `M42_LOG_LINE_MAX` | 64 / 192 | 기록 버퍼 |
+| `M42_STRIP_LOCALS` | 0 | 1 = 불러온 Lua 코드에서 지역 변수 · 업밸류 이름을 버린다 (`m42_vm_set_strip_locals` 로도). 줄 번호는 남아 오류에 파일:줄이 나오고 `(local 'x')` 만 빠진다. 펌웨어는 1 (힙 SRAM 몫 절약 — CUBE 살아 있는 힙 약 −26 KB), 시뮬레이터는 0 (2026-12-18) |
 | `M42_FONT_MAX` | 8 | 등록할 수 있는 글꼴 수 |
 
 ## 기기용 크기 (tools/arm-check.sh, arm-none-eabi-gcc 15.3, `-Os`)

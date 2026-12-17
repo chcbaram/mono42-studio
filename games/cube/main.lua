@@ -385,11 +385,12 @@ local function remap(d) -- 세계를 90도 돌려 다시 배치 (d = +1: TH = +9
   for _, list in ipairs({ crates, lifts, sws, gates, crumbles, { exit } }) do
     for _, o in ipairs(list) do o.x, o.y = Rc(o.x, o.y) end
   end
-  for _, list in ipairs({ cells, { hero, lastSafe }, parts }) do
+  for _, list in ipairs({ cells, { hero, lastSafe } }) do
     for _, o in ipairs(list) do o.x, o.y = Rp(o.x, o.y) end
   end
-  for _, o in ipairs(sdust) do o.wx, o.wy = Rp(o.wx, o.wy) end
-  for _, p in ipairs(parts) do if d > 0 then p.vx, p.vy = -p.vy, p.vx else p.vx, p.vy = p.vy, -p.vx end end
+  for _, p in ipairs(parts) do p[1], p[2] = Rp(p[1], p[2]) end
+  for _, o in ipairs(sdust) do o[1], o[2] = Rp(o[1], o[2]) end
+  for _, p in ipairs(parts) do if d > 0 then p[4], p[5] = -p[5], p[4] else p[4], p[5] = p[5], -p[4] end end
   if d > 0 then hero.fx, hero.fy = -hero.fy, hero.fx else hero.fx, hero.fy = hero.fy, -hero.fx end
   if d > 0 then hero.vx, hero.vy = -hero.vy, hero.vx else hero.vx, hero.vy = hero.vy, -hero.vx end
 end
@@ -462,11 +463,14 @@ local function supportTop(x, y, z)
 end
 
 -- ── 입자 ─────────────────────────────────────────────────────
+-- 입자 하나 = 배열 표 (필드 이름 표면 하나 약 0.5 KB, 배열이면 0.2 KB — 기기 힙 SRAM 몫을 아끼게, 2026-12-18).
+-- parts (세상 입자): { x, y, z, vx, vy, vz, age, life, kind, a, floor } — kind "dust" · "spark" · "jet", floor 는 jet 만
+-- sdust (화면 먼지): { wx, wy, wz, x, y, vx, vy, a, age, life, idle } — 깊이는 세상 자리 (wx, wy, wz), 그리기는 화면 자리
 local function puff(x, y, z, a, vx, vy, life)
-  parts[#parts + 1] = { x = x, y = y, z = z, a = a, vx = vx, vy = vy, vz = 0, age = 0, life = life, kind = "dust" }
+  parts[#parts + 1] = { x, y, z, vx, vy, 0, 0, life, "dust", a }
 end
 local function spark(x, y, z, vx, vy, vz, life)
-  parts[#parts + 1] = { x = x, y = y, z = z, vx = vx, vy = vy, vz = vz, age = 0, life = life, kind = "spark" }
+  parts[#parts + 1] = { x, y, z, vx, vy, vz, 0, life, "spark" }
 end
 
 -- ── 갱신 ─────────────────────────────────────────────────────
@@ -570,9 +574,10 @@ local function emitScreenDust()
       local wbx, wby = -hero.vx / wv, -hero.vy / wv
       local wx, wy = hero.x + wbx * R0 - wby * side * R0, hero.y + wby * R0 + wbx * side * R0
       local ex, ey = projf(wx, wy, hero.z)
-      sdust[#sdust + 1] = { wx = wx, wy = wy, wz = hero.z, x = ex + (rnd() * 2 - 1), y = ey - 1 + (rnd() - 0.5),
-        vx = bx * (0.6 + rnd() * 0.5) + (-by) * side * 0.35, vy = by * (0.6 + rnd() * 0.5) + bx * side * 0.2 - 0.15,
-        a = 0.75 + rnd() * 0.2, age = 0, life = 12, idle = false }
+      local px, py = ex + (rnd() * 2 - 1), ey - 1 + (rnd() - 0.5) -- rnd 순서는 예전 (필드 표) 과 같게
+      local pvx = bx * (0.6 + rnd() * 0.5) + (-by) * side * 0.35
+      local pvy = by * (0.6 + rnd() * 0.5) + bx * side * 0.2 - 0.15
+      sdust[#sdust + 1] = { wx, wy, hero.z, px, py, pvx, pvy, 0.75 + rnd() * 0.2, 0, 12, false }
     end
   elseif hero.ground then
     idleT = idleT + 1
@@ -581,9 +586,9 @@ local function emitScreenDust()
         local ang = -0.25 + rnd() * (pi + 0.5)
         local c, sn = cos(ang), sin(ang)
         local cx0, cy0 = projf(hero.x, hero.y, hero.z)
-        sdust[#sdust + 1] = { wx = hero.x + (c - sn) * 0.3, wy = hero.y + (c + sn) * 0.3, wz = hero.z,
-          x = cx0 + c * (10 + rnd() * 5), y = cy0 - 1 + sn * (4 + rnd() * 3), vx = c * 0.6, vy = sn * 0.3 - 0.04,
-          a = 0.5 + rnd() * 0.18, age = 0, life = 10, idle = true }
+        local px, py = cx0 + c * (10 + rnd() * 5), cy0 - 1 + sn * (4 + rnd() * 3)
+        sdust[#sdust + 1] = { hero.x + (c - sn) * 0.3, hero.y + (c + sn) * 0.3, hero.z, px, py, c * 0.6, sn * 0.3 - 0.04,
+          0.5 + rnd() * 0.18, 0, 10, true }
       end
     end
   else
@@ -591,19 +596,24 @@ local function emitScreenDust()
   end
 end
 
-local function stepParts()
-  local keep = {}
-  for _, d in ipairs(sdust) do d.age = d.age + 0.2 * K; if d.age < d.life then keep[#keep + 1] = d end end
-  sdust = keep
-  keep = {}
-  for _, p in ipairs(parts) do
-    p.age = p.age + K; p.x = p.x + p.vx * K; p.y = p.y + p.vy * K; p.z = p.z + (p.vz or 0) * K
-    if p.kind == "jet" and p.z < p.floor then
-      p.z = p.floor; p.vz = 0; p.vx = (rnd() - 0.5) * 0.03; p.vy = (rnd() - 0.5) * 0.03
-    end
-    if p.age < p.life then keep[#keep + 1] = p end
+local function stepParts() -- 살아 있는 것만 앞으로 당긴다 (순서 그대로, 새 표 없이)
+  local n = 0
+  for i = 1, #sdust do
+    local d = sdust[i]
+    d[9] = d[9] + 0.2 * K
+    if d[9] < d[10] then n = n + 1; sdust[n] = d end
   end
-  parts = keep
+  for i = #sdust, n + 1, -1 do sdust[i] = nil end
+  n = 0
+  for i = 1, #parts do
+    local p = parts[i]
+    p[7] = p[7] + K; p[1] = p[1] + p[4] * K; p[2] = p[2] + p[5] * K; p[3] = p[3] + p[6] * K
+    if p[9] == "jet" and p[3] < p[11] then
+      p[3] = p[11]; p[6] = 0; p[4] = (rnd() - 0.5) * 0.03; p[5] = (rnd() - 0.5) * 0.03
+    end
+    if p[7] < p[8] then n = n + 1; parts[n] = p end
+  end
+  for i = #parts, n + 1, -1 do parts[i] = nil end
 end
 
 local function stepHero(jPress, jumpNow)
@@ -663,8 +673,8 @@ local function stepHero(jPress, jumpNow)
     hero.vz = max(hero.vz, -0.02 * K); hero.batt = max(0, hero.batt - 0.5 * K); hero.hover = true
     if tick % 3 == 0 then
       local sz = supportTop(hero.x, hero.y, hero.z)
-      parts[#parts + 1] = { x = hero.x + (rnd() - 0.5) * 0.3, y = hero.y + (rnd() - 0.5) * 0.3, z = hero.z - 0.05,
-        vx = 0, vy = 0, vz = -0.03, a = 0.7, age = 0, life = 12, kind = "jet", floor = sz }
+      local px = hero.x + (rnd() - 0.5) * 0.3
+      parts[#parts + 1] = { px, hero.y + (rnd() - 0.5) * 0.3, hero.z - 0.05, 0, 0, -0.03, 0, 12, "jet", 0.7, sz }
     end
   end
   local nz = hero.z + hero.vz
@@ -789,19 +799,20 @@ local function densAdd(cx, cy, rx, ry, amp)
   nFog = nFog + 5
 end
 local function addDust(p)
-  local f = p.age / p.life
-  local cx, cy = projf(p.x, p.y, p.z)
-  local jet = p.kind == "jet"
+  local f = p[7] / p[8]
+  local cx, cy = projf(p[1], p[2], p[3])
+  local jet = p[9] == "jet"
   local rx = jet and 2 + 4 * f or 3 + 10 * f ^ 0.7
-  local lift = (p.kind == "dust") and 0.5 * p.age * p.age * 0.02 or 0
-  densAdd(cx, cy - lift, rx, rx * 0.55, p.a * (1 - f) ^ 1.4)
+  local lift = (p[9] == "dust") and 0.5 * p[7] * p[7] * 0.02 or 0
+  densAdd(cx, cy - lift, rx, rx * 0.55, p[10] * (1 - f) ^ 1.4)
 end
 local function addSDust(p)
-  local f = p.age / p.life
-  local cx, cy = p.x + p.vx * p.age, p.y + p.vy * p.age - 0.036 * p.age * p.age
-  local rx = p.idle and 2 + 4 * f ^ 0.7 or 3 + 7 * f ^ 0.7
-  local pulse = p.idle and (((tick // 40) % 2 == 0) and 1.25 or 0.8) or 1
-  densAdd(cx, cy, rx, rx * 0.55, p.a * (1 - f) ^ 1.4 * pulse)
+  local age = p[9]
+  local f = age / p[10]
+  local cx, cy = p[4] + p[6] * age, p[5] + p[7] * age - 0.036 * age * age
+  local rx = p[11] and 2 + 4 * f ^ 0.7 or 3 + 7 * f ^ 0.7
+  local pulse = p[11] and (((tick // 40) % 2 == 0) and 1.25 or 0.8) or 1
+  densAdd(cx, cy, rx, rx * 0.55, p[8] * (1 - f) ^ 1.4 * pulse)
 end
 local FOG_OPT = { jitter = 0.35, max = 0.9 }
 local function flushDust()
@@ -811,9 +822,9 @@ local function flushDust()
   nFog = 0
 end
 local function drawSpark(p)
-  local q = proj(p.x, p.y, p.z)
+  local q = proj(p[1], p[2], p[3])
   local x, y = q[1], q[2]
-  local s = p.age < p.life * 0.5 and 2 or 1
+  local s = p[7] < p[8] * 0.5 and 2 or 1
   line(x - s, y, x + s, y, 1); line(x, y - s, x, y + s, 1)
 end
 
@@ -1072,39 +1083,42 @@ local function buildDynamic(push)
   -- 먼지: 주인공 뒤 · 앞 두 묶음, 묶음마다 밀도장 한 장으로 모아 한 번에 디더
   do
     local hd = depth(hero.x, hero.y, hero.z) -- 앞 · 뒤 나누기는 실제 깊이로, 그리는 깊이는 주인공 (hk) 바로 앞 · 뒤
-    local groups = { {}, {} }
+    -- 묶음마다 입자 목록 (예전처럼 입자마다 { d, 함수, 범위 } 표를 만들지 않는다 — 순서 · 범위는 같다)
+    local groups, gsd = { {}, {} }, { {}, {} } -- 입자 · 화면 먼지인가
+    local gk = { -1e9, -1e9 }
+    local gbs = { { 1e9, 1e9, -1e9, -1e9 }, { 1e9, 1e9, -1e9, -1e9 } }
+    local function add(gi, d, p, sd, x0, y0, x1, y1)
+      local g, b = groups[gi], gbs[gi]
+      g[#g + 1] = p; gsd[gi][#g] = sd
+      if d > gk[gi] then gk[gi] = d end
+      b[1] = min(b[1], x0); b[2] = min(b[2], y0); b[3] = max(b[3], x1); b[4] = max(b[4], y1)
+    end
     for _, p in ipairs(parts) do
-      if p.kind ~= "spark" then
-        local d = depth(p.x, p.y, p.z)
-        local g = groups[d < hd and 1 or 2]
-        local cx, cy = projf(p.x, p.y, p.z)   -- 범위는 addDust 와 같은 식 (반지름 최대 13, 떠오름 lift)
-        if p.kind == "dust" then cy = cy - 0.5 * p.age * p.age * 0.02 end
-        g[#g + 1] = { d = d, f = function() addDust(p) end, b = { cx - 17, cy - 11, cx + 17, cy + 12 } }
+      if p[9] ~= "spark" then
+        local d = depth(p[1], p[2], p[3])
+        local cx, cy = projf(p[1], p[2], p[3])   -- 범위는 addDust 와 같은 식 (반지름 최대 13, 떠오름 lift)
+        if p[9] == "dust" then cy = cy - 0.5 * p[7] * p[7] * 0.02 end
+        add(d < hd and 1 or 2, d, p, false, cx - 17, cy - 11, cx + 17, cy + 12)
       end
     end
     for _, p in ipairs(sdust) do
-      local d = depth(p.wx, p.wy, p.wz)
-      local g = groups[d < hd and 1 or 2]
-      local cx, cy = p.x + p.vx * p.age, p.y + p.vy * p.age - 0.036 * p.age * p.age
-      g[#g + 1] = { d = d, f = function() addSDust(p) end, b = { cx - 14, cy - 9, cx + 15, cy + 10 } }
+      local d = depth(p[1], p[2], p[3])
+      local age = p[9]
+      local cx, cy = p[4] + p[6] * age, p[5] + p[7] * age - 0.036 * age * age
+      add(d < hd and 1 or 2, d, p, true, cx - 14, cy - 9, cx + 15, cy + 10)
     end
     for gi, g in ipairs(groups) do
       if #g > 0 then
-        local k = -1e9
-        local gb = { 1e9, 1e9, -1e9, -1e9 }
-        for _, e in ipairs(g) do
-          if e.d > k then k = e.d end
-          gb[1] = min(gb[1], e.b[1]); gb[2] = min(gb[2], e.b[2]); gb[3] = max(gb[3], e.b[3]); gb[4] = max(gb[4], e.b[4])
-        end
-        k = k + 0.1
-        push(gb, gi == 1 and min(k, hk - 0.01) or max(k, hk + 0.01), function()
-          for _, e in ipairs(g) do e.f() end
+        local k = gk[gi] + 0.1
+        local sd = gsd[gi]
+        push(gbs[gi], gi == 1 and min(k, hk - 0.01) or max(k, hk + 0.01), function()
+          for i, p in ipairs(g) do if sd[i] then addSDust(p) else addDust(p) end end
           flushDust()
         end)
       end
     end
   end
-  for _, p in ipairs(parts) do if p.kind == "spark" then local q = proj(p.x, p.y, p.z); push({ q[1] - 4, q[2] - 4, q[1] + 4, q[2] + 4 }, depth(p.x, p.y, p.z) + 0.2, function() drawSpark(p) end) end end
+  for _, p in ipairs(parts) do if p[9] == "spark" then local q = proj(p[1], p[2], p[3]); push({ q[1] - 4, q[2] - 4, q[1] + 4, q[2] + 4 }, depth(p[1], p[2], p[3]) + 0.2, function() drawSpark(p) end) end end
   if phase ~= "fall" or phaseT >= 30 or phaseT % 4 < 2 then push(heroBB(), hk, drawHero, nil, hz) end
 end
 

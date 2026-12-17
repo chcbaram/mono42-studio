@@ -38,6 +38,9 @@
 #include "lua.h"
 #include "lualib.h"
 
+#include "lmem.h"    /* 지역 변수 이름 버리기 (strip_locals) — Lua 안쪽 구조 */
+#include "lobject.h"
+
 #define INSTR_STEP 1000 /* 보통 hook 간격. 프로파일러를 켜면 1 */
 
 /* Lua 힙 할당기. 기본은 C 표준 realloc · free. 펌웨어는 m42_config.h 에서 바꾼다 (예: PSRAM 할당기). */
@@ -613,6 +616,27 @@ static int module_path(const char *name, char *out, size_t size)
   return 0;
 }
 
+/* 지역 변수 · 업밸류 이름 버리기 (m42_vm_set_strip_locals). 줄 번호 (lineinfo) 는 둔다. 이름 문자열은 다른 데서
+ * 안 쓰면 GC 가 치운다. ldebug 는 이름이 없으면 "?" 로 (luaF_getlocalname 은 sizelocvars 0 이면 NULL). */
+static int strip_locals = M42_STRIP_LOCALS;
+
+static void strip_proto(lua_State *l, Proto *p)
+{
+  luaM_freearray(l, p->locvars, (size_t)p->sizelocvars);
+  p->locvars     = NULL;
+  p->sizelocvars = 0;
+  for (int i = 0; i < p->sizeupvalues; i++) p->upvalues[i].name = NULL;
+  for (int i = 0; i < p->sizep; i++) strip_proto(l, p->p[i]);
+}
+
+static void strip_loaded(lua_State *l) /* 스택 맨 위 = 방금 불러온 Lua 함수 */
+{
+  if (!strip_locals || !lua_isfunction(l, -1) || lua_iscfunction(l, -1)) return;
+  strip_proto(l, ((const LClosure *)lua_topointer(l, -1))->p);
+}
+
+void m42_vm_set_strip_locals(int on) { strip_locals = on; }
+
 static int l_require(lua_State *l)
 {
   const char *name = luaL_checkstring(l, 1);
@@ -633,6 +657,7 @@ static int l_require(lua_State *l)
   char chunk[100];
   snprintf(chunk, sizeof(chunk), "@%s", path);
   if (luaL_loadbufferx(l, src, len, chunk, "t") != LUA_OK) return lua_error(l);
+  strip_loaded(l);
 
   /* 불리는 중 표시 (서로 require 하면 오류) */
   lua_pushlightuserdata(l, (void *)&reader);
@@ -786,6 +811,7 @@ int m42_vm_load(const char *src, size_t len, const char *name)
     set_error("");
     return 1;
   }
+  strip_loaded(L);
   running = 1;
   if (lua_pcall(L, 0, 0, -2) != LUA_OK)
   {
