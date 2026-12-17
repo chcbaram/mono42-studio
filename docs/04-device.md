@@ -1,6 +1,6 @@
 # 04. 기기 쪽 구조 (안)
 
-기기(PCB)는 아트웍 중이고 펌웨어는 아직 없다. 여기는 지금까지 정한 방향과, 런타임이 들어갈 자리다.
+첫 보드가 나왔고, 펌웨어는 mono42 저장소 `firmware/` 에서 만들고 있다 (pico-sdk 2.3.0 · FreeRTOS SMP · RP2350B 300 MHz · PSRAM 8 MB). 런타임 이식은 펌웨어 50 단계다. 여기는 정한 구조와 런타임이 들어갈 자리다.
 
 ## 펌웨어 구조: rp2350-pico2 그대로
 
@@ -20,22 +20,34 @@
 
 ![기기 펌웨어 폴더 구조](images/device-tree.svg)
 
-- **런타임** = `ap/modules/game/m42/` — mono42-studio 의 `runtime/` 폴더를 그대로 넣는다. 그 안에서 `m42_lua.c` + `lua/` 가 Lua VM, 나머지 `m42_*.c` 가 **엔진** (하드웨어를 모른다).
-- **호스트** = `m42_app.c` · `m42_config.h` — 런타임과 펌웨어(`app_api_t` · `hw/driver`)를 잇는다. PC 에서는 이 몫을 Studio 의 `sim.rs` 가 한다.
+- **런타임** = mono42-studio 의 `runtime/` — 펌웨어에 복사하지 않고 고정 커밋으로 받아 빌드한다 (아래 「런타임 가져오기」). 그 안에서 `m42_lua.c` + `lua/` 가 Lua VM, 나머지 `m42_*.c` 가 **엔진** (하드웨어를 모른다).
+- **호스트** = `ap/modules/game/m42/` — `m42_app.c` (카트 실행기) · `m42_config.h` · `m42.cmake` · 시험 실행기 `m42_bench.c` (CLI `m42 bench`) · `m42_assets.S`. 런타임과 펌웨어(`app_api_t` · `hw/driver`)를 잇는다. PC 에서는 이 몫을 Studio 의 `sim.rs` 가 한다.
+- VM 은 코어 1 의 게임 스레드에서 돈다. `m42_*` 는 모두 그 스레드에서만 부르고 (`m42_snd_mix` 도), `m42_vm_interrupt` 만 타이머 인터럽트에서 부른다 (코어 1 의 알람, 프레임 동안만 켬).
 - 게임 카트는 펌웨어에 없고 microSD `/games/<id>/` 에 있다.
 
 짧게 (글자):
 
 ```
 ap/modules/
- ├─ launcher/      MAIN / EMUL / GAMES / SETTINGS / INFO, 게임 중 PAUSE
- ├─ emul/gb/       Game Boy 에뮬레이터 (11_game 것 이식)
+ ├─ ui/launcher/   MAIN / EMUL / GAMES / SETTINGS / INFO, 게임 중 PAUSE
  └─ game/
-     ├─ app_api.h  런처 ↔ 앱 경계 app_api_t (MONO42 판)
-     ├─ m42_app.c  Lua 카트 실행기 = app_def_t 하나
-     ├─ m42/       ← mono42-studio runtime/ 폴더째
-     └─ <네이티브 C 게임>  app_def_t
+     ├─ app_api.h  (52) 런처 ↔ 앱 경계 app_api_t (MONO42 판), m42 · gb 가 같이 씀
+     ├─ m42/       (50) m42.cmake · m42_config.h · m42_bench.c · m42_assets.S
+     │             (53) m42_app.c  Lua 카트 실행기 = app_def_t 하나
+     └─ gb/        (56) Game Boy 에뮬레이터 (11_game 것 이식)
+
+firm-sdk/upstream/mono42-studio/   ← 고정 커밋으로 받은 runtime/ · games/ · tools/pico-bench/ (.gitignore)
 ```
+
+괄호 안 숫자는 펌웨어 단계 번호다.
+
+### 런타임 가져오기 (복사하지 않음)
+
+- mono42 `firmware/firm-sdk/upstream.json` 에 mono42-studio 커밋을 고정한다 (처음은 `e489383`, 27 fps 기준).
+- `firm-sdk/tools/fetch_upstream.py` 가 sparse 로 `runtime/` · `games/` · `tools/pico-bench/` 만 `firm-sdk/upstream/mono42-studio/` 에 받는다 (git 에 넣지 않음).
+- 같이 개발할 때는 `cmake -DM42_RUNTIME_DIR=~/hdd/git/mono42-studio/runtime` 로 이 저장소의 작업 트리를 바로 쓴다.
+- 빌드: `runtime/src/*.c` · `runtime/lua/src/*.c` 전부 (`LUA_32BITS` 는 시뮬레이터와 같게 0). 글꼴 `runtime/fonts/*.m42f` (약 400 KB) 는 펌웨어가 플래시에 넣고 `m42_font_add` 로 등록한다.
+- 런타임 코드는 펌웨어 쪽에서 고치지 않는다. 고칠 것이 생기면 이 저장소에서 고치고 고정 커밋을 올린다.
 
 ### 11_game 의 경계 (`app_api.h`)
 
@@ -62,7 +74,7 @@ main(api):
 
 - GAMES 목록 = 펌웨어에 들어간 네이티브 앱 + SD 의 Lua 카트(`/games/*/cart.json`).
 - 시뮬레이터는 `m42_app.c` 몫(프레임 돌리기)만 Rust(`sim.rs`)로 하고, 런타임은 같은 소스.
-- 런타임은 `ap/modules/game/m42/` 에 폴더째 넣는다. 펌웨어 쪽 `m42_config.h` 를 include 경로에 두면 할당기 · 버퍼 크기가 바뀐다 (02 문서).
+- 펌웨어 쪽 `m42_config.h` (`ap/modules/game/m42/`) 를 include 경로에 두면 할당기 · 버퍼 크기가 바뀐다 (02 문서). 펌웨어는 `M42_COUNT_INSTR 0` · `M42_REALLOC`/`M42_FREE` 를 두 단계 할당기 (SRAM 몫 먼저, 모자라면 PSRAM, TLSF) 로 · `M42_SPR_POOL_ATTR` 를 둔다.
 
 ## 맞출 것
 

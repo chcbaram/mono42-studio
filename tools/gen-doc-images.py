@@ -510,10 +510,10 @@ def run_flow():
 
 
 def device_tree():
-    """기기 펌웨어 폴더 나무: 런타임 (m42/) · 엔진 · 호스트 (m42_app.c) 가 어디에 있나."""
+    """기기 펌웨어 폴더 나무: 런타임 (upstream 에서 받음) · 엔진 · 호스트 (m42/) 가 어디에 있나."""
     HW, APP, HOST, ENG, VM = DEV, ("#F1EEF9", MAP[1]), PC, RT, ("#DCEFE0", RT[1])
     rows = [
-        (0, "src/", "펌웨어 소스 — rp2350-pico2 구조, 폴더 안 .c 는 모두 빌드", GRAY),
+        (0, "src/", "펌웨어 소스 (mono42 firmware) — rp2350-pico2 구조, 폴더 안 .c 는 모두 빌드", GRAY),
         (1, "main.cpp", "main() → hwInit() → apInit() → apMain()", GRAY),
         (1, "bsp/", "보드 시작 · 클럭 · pico-sdk", HW),
         (1, "hw/", "하드웨어 계층 — hw_def.h 의 _USE_HW_xxx 로 켜고 끔", HW),
@@ -522,22 +522,23 @@ def device_tree():
         (1, "ap/", "응용 계층", APP),
         (2, "ap.cpp", "apInit() · apMain() → 런처 시작", APP),
         (2, "modules/", "", APP),
-        (3, "launcher/", "MAIN · EMUL · GAMES · SETTINGS · INFO, 게임 중 PAUSE", APP),
-        (3, "emul/gb/", "Game Boy 에뮬레이터 (11_game 이식)", APP),
+        (3, "ui/launcher/", "런처 — MAIN · EMUL · GAMES · SETTINGS · INFO, 게임 중 PAUSE", APP),
         (3, "game/", "", APP),
-        (4, "app_api.h", "런처 ↔ 앱 경계 app_api_t (함수 포인터 표)", APP),
-        (4, "<네이티브 C 게임>", "app_def_t 하나씩", APP),
-        (4, "m42_app.c", "호스트 — Lua 카트 실행기 (버튼 · 터치 · 기울기 넣기, 화면 · 소리 · 진동 내보내기)", HOST),
-        (4, "m42_config.h", "호스트 설정 — 할당기 (PSRAM) · 버퍼 크기", HOST),
-        (4, "m42/", "← mono42-studio runtime/ 폴더째 (PC 시뮬레이터와 같은 소스)", ENG),
-        (5, "include/m42.h", "호스트가 부르는 입구: m42_vm_load · m42_vm_frame · m42_fb …", ENG),
-        (5, "src/m42_lua.c", "Lua VM 묶음 + Lua API 등록 (cls · spr · btn · touch · tilt …)", VM),
-        (5, "lua/", "Lua 5.4 원본 (손대지 않음)", VM),
-        (5, "src/m42_fb.c · font · spr", "화면 버퍼 · 글꼴 · 스프라이트", ENG),
-        (5, "src/m42_btn.c · io", "버튼 · 터치 · 진동 시간 · 기울기 값 · 시각 (date)", ENG),
-        (5, "src/m42_map.c · ui", "타일 맵 · 대화창 · 메뉴", ENG),
-        (5, "src/m42_snd.c · save · log", "소리 합성 · 저장 · 기록", ENG),
-        (5, "fonts/", "galmuri9 · galmuri11 (.m42f)", ENG),
+        (4, "app_api.h", "런처 ↔ 앱 경계 app_api_t (함수 포인터 표, m42 · gb 가 같이 씀)", APP),
+        (4, "gb/", "Game Boy 에뮬레이터 (11_game 이식)", APP),
+        (4, "m42/", "호스트 — Lua 카트 실행기 (m42_app.c) · 시험 실행기 (m42_bench.c, CLI m42 bench)", HOST),
+        (5, "m42.cmake", "런타임 소스를 빌드에 넣는다 (M42_RUNTIME_DIR, 기본 = 아래 upstream)", HOST),
+        (5, "m42_config.h", "호스트 설정 — 할당기 (SRAM → PSRAM) · 버퍼 크기 · 명령 수 hook 끔", HOST),
+        (0, "firm-sdk/upstream/", "mono42-studio 를 고정 커밋으로 받은 곳 (upstream.json, .gitignore)", GRAY),
+        (1, "mono42-studio/runtime/", "← 펌웨어에 복사하지 않는다 (PC 시뮬레이터와 같은 소스)", ENG),
+        (2, "include/m42.h", "호스트가 부르는 입구: m42_vm_load · m42_vm_frame · m42_fb …", ENG),
+        (2, "src/m42_lua.c", "Lua VM 묶음 + Lua API 등록 (cls · spr · btn · touch · tilt …)", VM),
+        (2, "lua/", "Lua 5.4 원본 (손대지 않음)", VM),
+        (2, "src/m42_fb.c · font · spr", "화면 버퍼 · 글꼴 · 스프라이트", ENG),
+        (2, "src/m42_btn.c · io", "버튼 · 터치 · 진동 시간 · 기울기 값 · 시각 (date)", ENG),
+        (2, "src/m42_map.c · ui · iso", "타일 맵 · 대화창 · 메뉴 · 아이소 세상", ENG),
+        (2, "src/m42_snd.c · save · log", "소리 합성 · 저장 · 기록", ENG),
+        (2, "fonts/", "galmuri9 · galmuri11 (.m42f, 펌웨어가 플래시에 넣는다)", ENG),
     ]
     RH, TOP, IND, X0, DX, RIGHT = 30, 56, 22, 24, 380, 900
     n = len(rows)
@@ -565,11 +566,11 @@ def device_tree():
         for k, line in enumerate(label):
             s.text(bx + 16, (y0 + y1) / 2 + 5 + (k - (len(label) - 1) / 2) * 16, line, 12.5, color, True)
     brace(2, 4, ["하드웨어"], HW[1])
-    brace(9, 13, ["런처 · 앱"], MAP[1])
-    brace(14, 15, ["호스트"], PC[1])
-    brace(18, 19, ["Lua VM"], RT[1])
-    brace(20, 24, ["엔진"], RT[1])
-    brace(16, 24, ["런타임"], RT[1], RIGHT + 80)
+    brace(9, 12, ["런처 · 앱"], MAP[1])
+    brace(13, 15, ["호스트"], PC[1])
+    brace(19, 20, ["Lua VM"], RT[1])
+    brace(21, 25, ["엔진"], RT[1])
+    brace(17, 25, ["런타임"], RT[1], RIGHT + 80)
     # 범례
     ly = TOP + n * RH + 30
     items = [(HW, "하드웨어 (펌웨어만)"), (APP, "런처 · 앱"), (HOST, "호스트 (기기마다 다름)"),
@@ -579,7 +580,7 @@ def device_tree():
         s.parts.append(f'<rect x="{x}" y="{ly - 12}" width="16" height="16" rx="3" fill="{fill}" stroke="{stroke}"/>')
         s.text(x + 22, ly + 1, label, 12, SUB)
         x += 40 + len(label) * 10.5
-    s.text(X0, ly + 32, "게임 카트는 펌웨어에 없다 — microSD /games/<id>/ (cart.json · *.lua · save.m42) 를 m42_app.c 가 읽어 m42/ 에 넘긴다.", 12, SUB)
+    s.text(X0, ly + 32, "게임 카트는 펌웨어에 없다 — microSD /games/<id>/ (cart.json · *.lua · save.m42) 를 m42_app.c 가 읽어 런타임에 넘긴다.", 12, SUB)
     s.save("device-tree.svg")
 
 

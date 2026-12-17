@@ -8,7 +8,7 @@
 MONO42 (RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트) 용 게임을 **만들고, 시뮬레이터로 돌려 보고, 기기에 넣고, 관리하는** 데스크톱 앱.
 AI 제작은 Claude Code 가 Studio 의 MCP 도구 · `run` 명령으로 한다 (구독 안에서 무료, API 키 방식은 TODO).
 
-## 2. 지금 상태 (2026-12-16)
+## 2. 지금 상태 (2026-12-17)
 
 | 부분 | 상태 | 문서 |
 |---|---|---|
@@ -17,7 +17,7 @@ AI 제작은 Claude Code 가 Studio 의 MCP 도구 · `run` 명령으로 한다 
 | AI 도구 | MCP (`sim_run` · `sim_explore` …), `run` 명령 (`--trace` · `--profile` 함수 · 줄 프로파일러), 프로젝트 `CLAUDE.md` | 06, 07, 12 |
 | 예제 (File ▸ Examples) | baram (RPG 킷) · bugtap · tiltball · blocks · bricks · timer · piano · jukebox · **cube** | 10, `games/*/design.md` |
 | 포팅 도구 | `tools/png2sprite.py` (그림 → 스프라이트), `tools/pd2m42.py` (Playdate 게임) | 11 |
-| 기기 | PCB 아트웍 중. 런타임을 Pico 2 에서 실측 (`tools/pico-bench/`): hook 없앰 · 그리기 바이트 단위 · 스프라이트 비트 평면 · C `poly` (정수 — double 보다 3.5 배) · `iso` 장면. 게임 기준 **27 fps** (LCD 실측 26.7 Hz, 04 문서 — 게임은 `fps()` 로 읽음). 시뮬레이터 예산 (보수적): 평균 2.5 만 명령 · 한 프레임 4 만 · 힙 300 KB | 04, 07, 12 |
+| 기기 | 첫 보드 나옴, 펌웨어 (mono42 `firmware/`, 300 MHz · FreeRTOS SMP) 가 런타임을 고정 커밋으로 받아 이식 중 (04 문서 「런타임 가져오기」). 지금까지 런타임을 Pico 2 에서 실측 (`tools/pico-bench/`): hook 없앰 · 그리기 바이트 단위 · 스프라이트 비트 평면 · C `poly` (정수 — double 보다 3.5 배) · `iso` 장면. 게임 기준 **27 fps** (LCD 실측 26.7 Hz, 04 문서 — 게임은 `fps()` 로 읽음). 시뮬레이터 예산 (보수적): 평균 2.5 만 명령 · 한 프레임 4 만 · 힙 300 KB | 04, 07, 12 |
 | 보류 | 길동 (`games/gildong`, 예제 목록에서 뺌), 기기 연결 · RUN/STOP (사용자 보류 — 꺼내기 전에 묻는다) | |
 
 ## 3. 확정된 결정
@@ -27,7 +27,7 @@ AI 제작은 Claude Code 가 Studio 의 MCP 도구 · `run` 명령으로 한다 
 | 앱 | 데스크톱만 (macOS · Linux · Windows), Rust + egui, baram-can-studio 와 같은 레트로 스타일. 웹앱 보류 |
 | 게임 | Lua 5.4 스크립트 + C 런타임. 런타임 C 소스 한 벌을 펌웨어 (arm) 와 시뮬레이터 (Rust 에 정적 링크) 에 |
 | 확장 | API 를 언어 중립 호스트 함수 표로 — WebAssembly 게임은 나중에 같은 표 위에 |
-| 기기 펌웨어 | rp2350-pico2 구조 (bsp/hw/ap), 런타임은 `ap/modules/` 아래. 런처 + 앱 (04 문서) |
+| 기기 펌웨어 | rp2350-pico2 구조 (bsp/hw/ap), 호스트는 `ap/modules/game/m42/`, 런타임은 복사하지 않고 고정 커밋으로 받는다. 런처 + 앱 (04 문서) |
 | 메모리 | SRAM 에 뜨거운 코드 · Lua 힙 앞부분 (~300 KB), 넘치면 PSRAM (두 단계 할당기). 큰 스프라이트는 PSRAM (`M42_SPR_POOL_ATTR`). 12 문서 「메모리 배치」 (2026-12-11, 힙 전부 PSRAM 에서 바꿈) |
 | 배포 | 원작 게임만. 상용 ROM 배포 안 함 |
 
@@ -49,7 +49,7 @@ RP2350B (M33 ×2, 150 MHz, SRAM 520 KB) · 플래시 16 MB · PSRAM 8 MB · ST73
 1. **CUBE 다듬기** (사용자와): 기기 어림 (기기 실측 계수) 평균 스테이지 1 ~ 7 에서 11 ~ 14 ms, 정해진 시험 입력에서는 가장 무거운 프레임 31 ms, 무작위 플레이 (스테이지마다 6 × 899 프레임) 에서는 4 · 5 · 7 스테이지에 한 프레임 (37 ms) 을 넘는 것 10 개 (최대 43 ms) — 정적인 것은 모두 C 아이소 렌더러 `iso` (도는 프레임 9 ~ 28 ms), 화면 밀기 · 주차 · 무늬 원점. 회전 끝난 프레임 18 ~ 30 ms (`w:rotate`). 런타임 poly 줄 다듬기로 기기 `iso` 장면 28.9 → 22.3 ms (docs/12). 남은 것: 힙 (7 스테이지 최고 약 600 KB), 그리고 게임 요소 (벽면 무늬 · 스테이지 늘리기 · 적 캐릭터) — `games/cube/design.md` 「성능」 · 「개선 할 일」. `--profile` 로 본 `heroXray` 16 %. 런타임 `fog` 는 Rust 테스트 남음. 기기에서 코어 1 이 그리기 명령 목록을 그리는 구조 (Lua 몫 17 → 약 30 ms) 는 3 번과 같이 검토
    - **27 fps 로 바꾼 뒤** (2026-12-16): baram 은 걸음이 4 프레임 그대로라 10 % 느림, 길동은 초 계산만 고침 (움직임 10 % 느림) — 해 보고 정한다. baram 기기 어림이 평균 48 ms (가로줄 5 만, 2 배 확대 그림) 라 실기기 전에 확대 스프라이트 그리기를 줄여야 한다
 2. `LUA_32BITS` 결정 (5절 2번) — 정하면 예산 다시 재기
-3. 실기기 (PCB 도착 후): 런타임을 펌웨어로, 호스트 함수 연결 (02 문서 「호스트가 할 일」). 뜨거운 코드 SRAM (예제 2 배) · 두 단계 할당기 (SRAM → PSRAM) · 클럭 200 ~ 250 MHz 검토 · 타이머로 `m42_vm_interrupt`. PSRAM 속도 실측
+3. 실기기 측정 (펌웨어 50 단계 `m42 bench` 결과가 오면): bench_* · 예제 4 개 · CUBE 4 · 5 · 7 스테이지, 스프라이트 풀 · Lua 힙 SRAM / PSRAM 비교 (300 MHz). 그 값으로 docs/12 기기 어림 계수 · 예산을 다시 맞추고 baram 확대 그림 · CUBE 무거운 프레임을 정한다. 이 저장소가 고정 커밋을 바꾸면 펌웨어 세션에 알린다
 4. API v1 확정 문서 — 지금 기준은 `crates/app/assets/project/CLAUDE.md`
 5. 네이티브 앱 구조 → 게임보이 에뮬레이터 (Peanut-GB, MIT) · Doom (rp2040-doom, GPL 주의 · Freedoom)
 6. 필요할 때: Studio 한 / 영 전환, 여러 점 터치, 자이로
