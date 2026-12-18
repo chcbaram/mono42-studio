@@ -55,6 +55,7 @@ mono42-studio/
 │  ├─ timer/               타이머 — 앱 예제: 시계 (date) · 포모도로 · 타이머 · 스톱워치
 │  ├─ piano/               피아노 — 악기 API 예제: 건반 · 악기 12 가지 · 데모 곡 (멜로디 · 베이스 · 드럼)
 │  ├─ jukebox/             주크박스 — MIDI 예제: songs/*.mid (Public Domain 곡 5) 골라 재생
+│  ├─ molly/               몰리 크리스마스 — 산타 몰리 축하 카드: 3D 로 크게 그린 캐릭터 (360° 빙글) · 캐럴 둘 (songs.lua) · 키로 움직임
 │  └─ gildong/             길동, 새벽닭이 울기 전에 — 조선풍 시네마틱 플랫포머 (보류, 예제 목록에 없음 — File ▸ Open project 로 열기)
 │                          모두 앱에 넣어 File > Examples 로 바로 연다 (project.rs EXAMPLES)
 └─ docs/                  문서 (목차 README.md), images/ 는 블록도 SVG
