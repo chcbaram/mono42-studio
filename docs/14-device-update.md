@@ -112,19 +112,22 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 | ■ Stop | 기기에서 도는 게임 멈추기 |
 | ⇪ Push (F6) | 보내기만 (실행 안 함). 내장 게임은 막음 |
 | Shot | 기기 화면 (LCD 그대로 — 런처 · 일시정지 · 오류 화면도) 을 PNG 로 저장 (저장 창, 이름 `<id>-device-<시각>.png`) |
+| Touch (켜기) | 시뮬레이터 화면을 누르는 동안 기기에도 같은 자리를 누름 (GAME_TOUCH, 떼면 풂) |
+| Tilt (켜기) | STATS 의 TILT 패드 값을 기기 기울기로 (GAME_TILT, x · y g → mg, z = √(1 − x² − y²)) — IMU 대신 |
 | 오른쪽 | 하는 일 진행 막대 · 마지막 결과 (오류는 빨강, 가리키면 전체) |
 
 - 버튼은 글자가 바뀌어도 폭이 그대로 (`theme::fixed_button`)
 - 기기 게임의 print · log · 런타임 오류 (traceback) 는 GAME_LOG 알림으로 와서 **CONSOLE 에 `[device]`** 로, 게임 시작 · 끝 (`[device] ▶ molly` · `■ molly error`) 도
 - 형식: RUN 0x0300 · STOP 0x0301 · SHOT 0x0302 (1000 B 조각, 15000 B = 400×300 1비트, 한 줄 50 B, MSB 왼쪽, 1 = 검정) · KEY 0x0303 · STAT 0x0304 · STAT_EVENT 0x0305 (아직 Studio 가 쓰지 않음). 정본 mono42 `firmware/docs/62-game-commands.md`
 
-- 펌웨어가 더한 것 (V261219R6, Studio 는 아직 쓰지 않음): GAME_TOUCH 0x0306 [mode u8 (0 풀기 · 1 누름)][x i16][y i16][ms u16], GAME_TILT 0x0307 [mode][x][y][z i16 mg][ms] — ms 0 이면 풀 때까지, 게임이 새로 시작하면 풀림. 원격 터치 · 기울기를 붙일 때 쓴다
+- 원격 터치 · 기울기: GAME_TOUCH 0x0306 [mode u8 (0 풀기 · 1 누름)][x i16][y i16][ms u16], GAME_TILT 0x0307 [mode][x][y][z i16 mg][ms] (펌웨어 V261219R6). Studio 는 ms 0 (풀 때까지) 으로 넣고, 연결 스레드가 **바뀐 것만 · 마지막 값만** 보낸다 (끌기 중 밀리지 않게). 기기는 게임이 새로 시작하면 푸므로 GAME_START 뒤 다시 보낸다. 끄기 · Disconnect · Studio 닫기 때 mode 0 으로 푼다 (닫을 때는 연결 스레드가 풀 때까지 0.8 초까지 기다림). 확인 (V261219R7, tiltball): 넣는 동안 `m42 stat` `tilt OK -500 300 812 mg`, Studio 를 닫은 뒤 실제 IMU `-12 -13 -973`
+- 기기 → 시뮬레이터 (기기 버튼 · 기울기로 시뮬레이터 조작, 컨트롤러 모드) 는 펌웨어에 입력 읽기 명령 (INPUT · INPUT_EVENT · GRAB) 을 부탁해 두었다 (2026-12-19)
 
 실측 (V261219R5 · R6): Run (molly, 같음 3 → RUN) 0.1 s, Stop → 「멈춤」 뒤 목록에 도는 게임 없음, Shot ~0.1 s — 받은 화면:
 
 ![](images/device-shot-molly.png)
 
-캡처 · 시험: `MONO42_DIALOG=devbar` (연결 켬), `MONO42_DEVICE_DO=run|push|shot|stop` (연결 · 목록 받은 뒤 한 번), `MONO42_SHOT_OUT=파일` (Shot 저장 창 없이).
+캡처 · 시험: `MONO42_DIALOG=devbar` (연결 켬), `MONO42_REMOTE_TILT=x,y` (원격 기울기 켜고 그 값), `MONO42_DEVICE_DO=run|push|shot|stop` (연결 · 목록 받은 뒤 한 번), `MONO42_SHOT_OUT=파일` (Shot 저장 창 없이).
 
 ### Device ▸ Device games… 창
 
@@ -164,6 +167,7 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 | Delete | SD 게임 지우기 — 확인 줄에서 「Keep save」 고름. 내장 게임은 없음 |
 
 - 내장 게임 저장은 기기가 플래시 lfs `save/<id>.m42` (머리 12 B "M4SV") 에 두고, SAVE_* 명령이 머리를 떼고 붙여 Studio 는 SD 게임과 같게 다룬다
+- GB 롬 (펌웨어 56, V261219R7): 목록에 SD 게임 뒤로 `/roms` 의 .gb · .gbc 가 나온다 (version 「GB」 · 「GBC」, dir = 롬 경로, 크기 = 롬, 저장 = .sav). 창에서는 「GB ROM」 — Delete 는 롬과 .sav 를 지우고 (Keep save 면 .sav 남김), 저장 받기 · 넣기 · 지우기는 .sav (32 KB 까지 — SAVE_MAX 16 → 32 KB). Run · Stop · Shot 도 같다
 - 기기에서 도는 게임은 넣기 · 지우기 · 저장 넣기를 막는다 (GAME_RUNNING — 런처로 나간 뒤 다시)
 
 **Install / Update 흐름** (펌웨어 `files.py install` 과 같음, `devfiles::install`)

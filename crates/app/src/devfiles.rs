@@ -225,7 +225,7 @@ pub fn save_get(l: &mut Link, id: &str) -> Result<Option<Vec<u8>>, String> {
 
 pub fn save_put(l: &mut Link, id: &str, data: &[u8]) -> Result<(), String> {
     if data.len() > p::SAVE_MAX {
-        return Err(format!("저장 {} B — 16 KB 까지", data.len()));
+        return Err(format!("저장 {} B — 32 KB 까지", data.len()));
     }
     let head = 4 + 4 + 1 + id.len();
     let piece = PIECE.saturating_sub(head).max(64);
@@ -264,6 +264,28 @@ pub fn run(l: &mut Link, id: &str) -> Result<(), String> {
 
 pub fn stop(l: &mut Link) -> Result<(), String> {
     call(l, p::CMD_STOP, &[], 5 * SEC, "STOP").map(|_| ())
+}
+
+/// 원격 터치 (펌웨어 GAME_TOUCH): Some = 그 자리를 누르고 있기, None = 풀기 (실제 터치로).
+/// 기기의 ERR 값을 돌려준다 (0 = OK, 0x0023 = 옛 펌웨어). Err 는 연결 문제.
+pub fn touch(l: &mut Link, t: Option<(i16, i16)>) -> Result<u16, String> {
+    let (x, y) = t.unwrap_or((0, 0));
+    let mut d = vec![t.is_some() as u8];
+    d.extend_from_slice(&x.to_le_bytes());
+    d.extend_from_slice(&y.to_le_bytes());
+    d.extend_from_slice(&0u16.to_le_bytes());
+    l.request(p::CMD_GAME_TOUCH, &d, 2 * SEC).map(|r| r.err)
+}
+
+/// 원격 기울기 (펌웨어 GAME_TILT, mg): Some = 이 값으로, None = 풀기 (IMU 로).
+pub fn tilt(l: &mut Link, t: Option<(i16, i16, i16)>) -> Result<u16, String> {
+    let (x, y, z) = t.unwrap_or((0, 0, 0));
+    let mut d = vec![t.is_some() as u8];
+    for v in [x, y, z] {
+        d.extend_from_slice(&v.to_le_bytes());
+    }
+    d.extend_from_slice(&0u16.to_le_bytes());
+    l.request(p::CMD_GAME_TILT, &d, 2 * SEC).map(|r| r.err)
 }
 
 /// 기기 화면 (LCD 에 보이는 그대로, 400×300 1비트 15000 B).

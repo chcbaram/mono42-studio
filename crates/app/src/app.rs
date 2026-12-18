@@ -148,6 +148,9 @@ pub struct App {
     /// 저장할 연결 설정 (캡처 실행 `MONO42_DIALOG` 이 바꾼 것은 남기지 않는다)
     connect_pref: bool,
     device_do_done: bool,
+    /// 도구 줄 Touch · Tilt: 시뮬레이터의 터치 · TILT 패드를 기기로 (원격 입력)
+    remote_touch: bool,
+    remote_tilt: bool,
     sim: Sim,
     sim_tex: Option<TextureHandle>,
     about: bool,
@@ -236,6 +239,8 @@ impl App {
             conn_paused: false,
             connect_pref: get(KEY_DEVICE_CONNECT).is_some_and(|v| v == "1"),
             device_do_done: false,
+            remote_touch: false,
+            remote_tilt: false,
             sim: Sim::new(),
             sim_tex: None,
             about: false,
@@ -280,6 +285,14 @@ impl App {
         }
         if std::env::var("MONO42_DIALOG").as_deref() == Ok("devbar") {
             app.conn.set_enabled(true);
+        }
+        // 시험용: MONO42_REMOTE_TILT=x,y (g) — 원격 기울기를 켜고 그 값으로
+        if let Some((x, y)) = std::env::var("MONO42_REMOTE_TILT").ok().and_then(|v| {
+            let (a, b) = v.split_once(',')?;
+            Some((a.parse::<f32>().ok()?, b.parse::<f32>().ok()?))
+        }) {
+            app.remote_tilt = true;
+            app.tilt = (x, y);
         }
         if std::env::var("MONO42_DIALOG").as_deref() == Ok("games") {
             app.conn.set_enabled(true);
@@ -1736,6 +1749,16 @@ impl App {
                     }),
                 );
             }
+            ui.separator();
+            // 원격 입력: 켜 둔 동안 시뮬레이터 화면 누르기 · TILT 패드가 기기에도 (글자가 같아 폭이 그대로)
+            let touch_tip = "켜면 시뮬레이터 화면을 누르는 동안 기기에도 같은 자리를 누른다 (떼면 풂). 끄면 기기는 실제 터치로";
+            if ui.add_enabled_ui(game_ok, |ui| ui.add(egui::Button::new("Touch").selected(self.remote_touch).min_size(egui::vec2(0.0, 0.0)))).inner.on_hover_text(touch_tip).clicked() {
+                self.remote_touch = !self.remote_touch;
+            }
+            let tilt_tip = "켜면 STATS 의 TILT 패드 값을 기기 기울기로 넣는다 (IMU 대신). 끄면 기기는 실제 IMU 로";
+            if ui.add_enabled_ui(game_ok, |ui| ui.add(egui::Button::new("Tilt").selected(self.remote_tilt))).inner.on_hover_text(tilt_tip).clicked() {
+                self.remote_tilt = !self.remote_tilt;
+            }
             // 오른쪽: 하는 일 · 결과
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 match (&job, &last) {
@@ -2579,6 +2602,18 @@ impl eframe::App for App {
         }
         if let Some(fb) = shot {
             self.save_device_shot(&fb);
+        }
+        // 원격 터치 · 기울기: 넣을 값만 적어 두면 연결 스레드가 바뀐 것만 보낸다
+        {
+            let touch = if self.remote_touch { self.touch.map(|(x, y)| (x as i16, y as i16)) } else { None };
+            let tilt = self.remote_tilt.then(|| {
+                let (x, y) = self.tilt;
+                let z = (1.0 - x * x - y * y).max(0.0).sqrt();
+                ((x * 1000.0) as i16, (y * 1000.0) as i16, (z * 1000.0) as i16)
+            });
+            let mut s = self.conn.lock();
+            s.remote_touch = touch;
+            s.remote_tilt = tilt;
         }
         // 캡처 · 시험용: MONO42_DEVICE_DO=run|push|shot — 연결되면 한 번 (목록을 받은 뒤)
         if !self.device_do_done && self.conn.connected() && self.conn.lock().job.is_none() && !self.conn.lock().games.is_empty() {

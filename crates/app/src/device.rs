@@ -496,7 +496,13 @@ fn files_cli(sub: &str, args: &[String]) -> Option<Result<String, String>> {
                 for g in g {
                     s += &format!(
                         "{:8} {:12} {:10} {:>9} B  save {:>6}  {}{}\n",
-                        if g.builtin { "builtin" } else { "sd" },
+                        if g.builtin {
+                            "builtin"
+                        } else if matches!(g.version.as_str(), "GB" | "GBC") {
+                            "gb-rom"
+                        } else {
+                            "sd"
+                        },
                         g.id,
                         g.version,
                         g.size,

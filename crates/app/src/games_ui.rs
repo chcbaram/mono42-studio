@@ -172,7 +172,15 @@ impl GamesDlg {
                     }
                     ui.end_row();
                     for g in &games {
-                        let (w, t) = if g.builtin { ("built-in", Tone::Dim) } else { ("SD", Tone::Info) };
+                        // GB 롬 (펌웨어 56): version 이 GB · GBC, dir 은 롬 경로
+                        let rom = matches!(g.version.as_str(), "GB" | "GBC");
+                        let (w, t) = if g.builtin {
+                            ("built-in", Tone::Dim)
+                        } else if rom {
+                            ("GB ROM", Tone::Warn)
+                        } else {
+                            ("SD", Tone::Info)
+                        };
                         ui.label(theme::text(ui, w, t));
                         let id = if g.running { format!("▶ {}", g.id) } else { g.id.clone() };
                         ui.label(theme::text(ui, id, if g.running { Tone::Ok } else { Tone::Normal }));
@@ -194,7 +202,7 @@ impl GamesDlg {
                                     }),
                                 );
                             }
-                            if ui.add_enabled(free, egui::Button::new("Put save")).on_hover_text("PC 의 save.m42 를 기기 저장으로").clicked() {
+                            if ui.add_enabled(free, egui::Button::new("Put save")).on_hover_text("PC 의 save.m42 (GB 롬은 .sav) 를 기기 저장으로 (32 KB 까지)").clicked() {
                                 let mut fd = rfd::FileDialog::new().add_filter("save", &["m42"]);
                                 if project.cart.id == g.id {
                                     if let Some(d) = &project.dir {
@@ -218,7 +226,7 @@ impl GamesDlg {
                                 let id = g.id.clone();
                                 conn.job(format!("delete save {id}"), Box::new(move |l, _| f::save_del(l, &id).map(|_| JobOut { msg: "지움".into(), ..Default::default() })));
                             }
-                            if !g.builtin && ui.add_enabled(free, egui::Button::new("Delete")).on_hover_text("SD 에서 이 게임을 지운다").clicked() {
+                            if !g.builtin && ui.add_enabled(free, egui::Button::new("Delete")).on_hover_text(if rom { "롬 파일과 .sav 를 지운다" } else { "SD 에서 이 게임을 지운다" }).clicked() {
                                 self.confirm = Some((g.id.clone(), false));
                             }
                         });

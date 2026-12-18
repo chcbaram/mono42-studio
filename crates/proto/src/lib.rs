@@ -74,12 +74,14 @@ pub const CMD_SHOT: u16 = 0x0302; // [offset:2][len:2] -> [total:2][offset:2] + 
 pub const CMD_KEY: u16 = 0x0303; // [mask:1][ms:2]
 pub const CMD_STAT: u16 = 0x0304; // -> 68 B
 pub const CMD_STAT_EVENT: u16 = 0x0305; // [period_ms:2]
+pub const CMD_GAME_TOUCH: u16 = 0x0306; // [mode:1 0 풀기 · 1 누름][x:i16][y:i16][ms:2 (0 = 풀 때까지)]
+pub const CMD_GAME_TILT: u16 = 0x0307; // [mode:1][x:i16][y:i16][z:i16 mg][ms:2]
 
 
 /// PUT 한 파일 최대 (기기 PSRAM 에 모은다).
 pub const PUT_MAX: usize = 4 * 1024 * 1024;
-/// SAVE_PUT 최대.
-pub const SAVE_MAX: usize = 16 * 1024;
+/// SAVE_PUT 최대 (펌웨어 56 에서 GB .sav 때문에 16 → 32 KB).
+pub const SAVE_MAX: usize = 32 * 1024;
 
 pub const DEV_FLAG_BOOTLOADER: u16 = 1 << 0;
 pub const DEV_FLAG_FW_UPDATE: u16 = 1 << 1;
