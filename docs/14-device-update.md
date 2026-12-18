@@ -118,7 +118,9 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 - 기기 게임의 print · log · 런타임 오류 (traceback) 는 GAME_LOG 알림으로 와서 **CONSOLE 에 `[device]`** 로, 게임 시작 · 끝 (`[device] ▶ molly` · `■ molly error`) 도
 - 형식: RUN 0x0300 · STOP 0x0301 · SHOT 0x0302 (1000 B 조각, 15000 B = 400×300 1비트, 한 줄 50 B, MSB 왼쪽, 1 = 검정) · KEY 0x0303 · STAT 0x0304 · STAT_EVENT 0x0305 (아직 Studio 가 쓰지 않음). 정본 mono42 `firmware/docs/62-game-commands.md`
 
-실측 (V261219R5): Run (molly, 같음 3 → RUN) 0.1 s, Shot ~0.1 s — 받은 화면:
+- 펌웨어가 더한 것 (V261219R6, Studio 는 아직 쓰지 않음): GAME_TOUCH 0x0306 [mode u8 (0 풀기 · 1 누름)][x i16][y i16][ms u16], GAME_TILT 0x0307 [mode][x][y][z i16 mg][ms] — ms 0 이면 풀 때까지, 게임이 새로 시작하면 풀림. 원격 터치 · 기울기를 붙일 때 쓴다
+
+실측 (V261219R5 · R6): Run (molly, 같음 3 → RUN) 0.1 s, Stop → 「멈춤」 뒤 목록에 도는 게임 없음, Shot ~0.1 s — 받은 화면:
 
 ![](images/device-shot-molly.png)
 
