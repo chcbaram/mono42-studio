@@ -1,0 +1,450 @@
+//! 기기 연결 (USB CDC 1 을 열어 둔다): 1 초마다 PING (런처 상단 Studio 아이콘), 기기 알림 (게임 시작 · 끝 · 목록 바뀜 · SD),
+//! 붙을 때 시계 맞추기, 화면이 부탁한 일 (게임 넣기 · 지우기 · 저장) 을 차례로. 펌웨어 60 · 61, docs/14-device-update.md.
+//!
+//! 포트는 한 프로그램만 열 수 있어서, 업데이트 창이 열려 있는 동안은 놓는다 (`pause`).
+//! 펌웨어 PC 도구 (download.py · files.py) 를 쓰려면 Device ▸ Disconnect.
+
+use crate::device::{boards, BoardPorts, Link};
+use crate::devfiles as f;
+use eframe::egui;
+use mono42_proto as p;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Status {
+    /// 연결을 꺼 두었다
+    Off,
+    /// 업데이트 창이 포트를 쓰는 중
+    Paused,
+    /// 기기를 찾는 중 (USB 에 없음)
+    Looking,
+    Connected,
+    /// 붙었지만 쓸 수 없다 (옛 펌웨어 · 다른 프로그램이 포트를 쥠 등)
+    Error(String),
+}
+
+/// 일의 결과.
+#[derive(Default)]
+pub struct JobOut {
+    pub msg: String,
+    /// 받은 저장 (게임 id, 내용)
+    pub save: Option<(String, Vec<u8>)>,
+    /// 받은 화면
+    pub shot: Option<Vec<u8>>,
+}
+
+/// 화면과 나누는 상태.
+#[derive(Default)]
+pub struct Shared {
+    pub status: Option<Status>,
+    pub port: String,
+    pub info: Option<p::DevInfo>,
+    pub games: Vec<p::GameEntry>,
+    pub games_err: Option<String>,
+    /// 하는 일 (이름, 진행 0 ~ 1, 지금)
+    pub job: Option<(String, f32, String)>,
+    /// 마지막 일의 결과
+    pub last: Option<Result<String, String>>,
+    /// 받은 저장 — 화면이 가져간다
+    pub got_save: Option<(String, Vec<u8>)>,
+    /// 기기 알림 기록 (최근 것 아래)
+    pub log: Vec<String>,
+    /// 꽂힌 보드들 (도구 줄 DEVICE 고르기)
+    pub boards: Vec<BoardPorts>,
+    /// 고른 보드 (데이터 포트). None = 처음 찾은 것
+    pub want: Option<String>,
+    /// 기기 게임의 로그 · 오류 (CONSOLE 로 — 화면이 가져간다), (글, 오류인가)
+    pub game_log: Vec<(String, bool)>,
+    /// 받은 화면 (400×300 1비트, 한 줄 50 B, 1 = 검정) — 화면이 가져간다
+    pub shot: Option<Vec<u8>>,
+}
+
+impl Shared {
+    pub fn status(&self) -> Status {
+        self.status.clone().unwrap_or(Status::Off)
+    }
+}
+
+type JobFn = Box<dyn FnOnce(&mut Link, &mut dyn FnMut(f32, String)) -> Result<JobOut, String> + Send>;
+
+enum Req {
+    Enable(bool),
+    Select(Option<String>),
+    Scan,
+    Pause(bool),
+    Refresh,
+    Job(String, JobFn),
+}
+
+pub struct Conn {
+    pub shared: Arc<Mutex<Shared>>,
+    tx: Sender<Req>,
+    enabled: bool,
+}
+
+impl Conn {
+    pub fn new(ctx: &egui::Context, enabled: bool) -> Self {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let (tx, rx) = channel();
+        let (sh, c) = (shared.clone(), ctx.clone());
+        std::thread::Builder::new().name("device-conn".into()).spawn(move || worker(rx, sh, c, enabled)).ok();
+        Conn { shared, tx, enabled }
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub fn set_enabled(&mut self, on: bool) {
+        self.enabled = on;
+        let _ = self.tx.send(Req::Enable(on));
+    }
+
+    /// 업데이트 창이 포트를 쓰는 동안 놓기 (true) · 다시 잡기 (false).
+    pub fn pause(&self, on: bool) {
+        let _ = self.tx.send(Req::Pause(on));
+    }
+
+    /// 보드 고르기 (데이터 포트). 연결도 켠다.
+    pub fn select(&mut self, port: Option<String>) {
+        self.lock().want = port.clone();
+        let _ = self.tx.send(Req::Select(port));
+        if !self.enabled {
+            self.set_enabled(true);
+        }
+    }
+
+    /// 꽂힌 보드 다시 찾기.
+    pub fn scan(&self) {
+        let _ = self.tx.send(Req::Scan);
+    }
+
+    pub fn connected(&self) -> bool {
+        self.lock().status() == Status::Connected
+    }
+
+    pub fn refresh(&self) {
+        let _ = self.tx.send(Req::Refresh);
+    }
+
+    pub fn job(&self, name: impl Into<String>, f: JobFn) {
+        let name = name.into();
+        if let Ok(mut s) = self.shared.lock() {
+            s.job = Some((name.clone(), 0.0, String::new()));
+            s.last = None;
+        }
+        let _ = self.tx.send(Req::Job(name, f));
+    }
+
+    pub fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// 상태 줄 글: "MONO42 V261219R2 · SD 3.1 GB free" 같은.
+    pub fn status_line(&self) -> (String, bool) {
+        let s = self.lock();
+        match (s.status(), &s.info) {
+            (Status::Connected, Some(i)) => {
+                let run = if i.cur_game.is_empty() { String::new() } else { format!(" · ▶ {}", i.cur_game) };
+                (format!("DEVICE {} {}{run}", i.model, i.version), true)
+            }
+            (Status::Connected, None) => ("DEVICE connected".into(), true),
+            (Status::Looking, _) => ("DEVICE looking…".into(), false),
+            (Status::Paused, _) => ("DEVICE paused (update)".into(), false),
+            (Status::Error(_), _) => ("DEVICE error".into(), false),
+            (Status::Off, _) => ("DEVICE off".into(), false),
+        }
+    }
+}
+
+fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut enabled: bool) {
+    let set = |f: &mut dyn FnMut(&mut Shared)| {
+        let mut s = sh.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut s);
+        drop(s);
+        ctx.request_repaint();
+    };
+    let log = |s: &mut Shared, line: String| {
+        s.log.push(format!("{} {line}", chrono::Local::now().format("%H:%M:%S")));
+        if s.log.len() > 200 {
+            s.log.remove(0);
+        }
+    };
+    let mut paused = false;
+    let mut link: Option<Link> = None;
+    let mut next_ping = Instant::now();
+    let mut next_look = Instant::now();
+    let mut seq: Option<u32> = None;
+    let mut want: Option<String> = None;
+    let mut next_scan = Instant::now();
+    let scan = |s: &Arc<Mutex<Shared>>| {
+        let b = boards();
+        let mut g = s.lock().unwrap_or_else(|e| e.into_inner());
+        if g.boards != b {
+            g.boards = b;
+            drop(g);
+            ctx.request_repaint();
+        }
+    };
+    loop {
+        // 부탁 받기 (붙어 있으면 알림을 읽으며 짧게, 아니면 길게 기다림)
+        let wait = if link.is_some() { Duration::from_millis(20) } else { Duration::from_millis(300) };
+        let req = match rx.recv_timeout(wait) {
+            Ok(r) => Some(r),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        match req {
+            Some(Req::Enable(on)) => {
+                enabled = on;
+                next_look = Instant::now();
+            }
+            Some(Req::Select(port)) => {
+                if link.as_ref().is_some_and(|l| Some(&l.port_name) != port.as_ref()) && port.is_some() {
+                    link = None;
+                    set(&mut |s| s.status = Some(Status::Looking));
+                }
+                want = port;
+                next_look = Instant::now();
+            }
+            Some(Req::Scan) => {
+                next_scan = Instant::now();
+                next_look = Instant::now();
+            }
+            Some(Req::Pause(on)) => {
+                paused = on;
+                next_look = Instant::now();
+            }
+            Some(Req::Refresh) => {
+                if let Some(l) = &mut link {
+                    refresh(l, &set);
+                }
+            }
+            Some(Req::Job(name, job)) => {
+                let r = match &mut link {
+                    Some(l) => {
+                        let mut prog = |x: f32, now: String| set(&mut |s| s.job = Some((name.clone(), x, now.clone())));
+                        job(l, &mut prog)
+                    }
+                    None => Err("기기가 연결되어 있지 않다".into()),
+                };
+                set(&mut |s| {
+                    s.job = None;
+                    match &r {
+                        Ok(o) => {
+                            log(s, format!("{name}: {}", o.msg));
+                            s.last = Some(Ok(o.msg.clone()));
+                        }
+                        Err(e) => {
+                            log(s, format!("{name}: {e}"));
+                            s.last = Some(Err(e.clone()));
+                        }
+                    }
+                });
+                if let Ok(JobOut { save, shot, .. }) = r {
+                    set(&mut |s| {
+                        if save.is_some() {
+                            s.got_save = save.clone();
+                        }
+                        if shot.is_some() {
+                            s.shot = shot.clone();
+                        }
+                    });
+                }
+                if let Some(l) = &mut link {
+                    refresh(l, &set);
+                }
+            }
+            None => {}
+        }
+
+        if Instant::now() >= next_scan {
+            next_scan = Instant::now() + Duration::from_secs(2);
+            scan(&sh);
+        }
+        if !enabled || paused {
+            if link.take().is_some() || !matches!(sh.lock().map(|s| s.status()).ok(), Some(Status::Off | Status::Paused)) {
+                set(&mut |s| {
+                    s.status = Some(if paused && enabled { Status::Paused } else { Status::Off });
+                    s.info = None;
+                });
+            }
+            continue;
+        }
+
+        // 붙기
+        if link.is_none() {
+            if Instant::now() < next_look {
+                continue;
+            }
+            next_look = Instant::now() + Duration::from_secs(1);
+            let list = boards();
+            let pick = match &want {
+                Some(w) => list.iter().find(|b| &b.data == w && !b.boot),
+                None => list.iter().find(|b| !b.boot),
+            };
+            let Some(port) = pick.map(|b| b.data.clone()) else {
+                set(&mut |s| {
+                    if s.status() != Status::Looking {
+                        s.status = Some(Status::Looking);
+                        s.info = None;
+                        s.games.clear();
+                    }
+                });
+                continue;
+            };
+            match open(&port) {
+                Ok((mut l, info)) => {
+                    let _ = f::time_set(&mut l);
+                    set(&mut |s| {
+                        s.status = Some(Status::Connected);
+                        s.port = port.clone();
+                        log(s, format!("연결: {} {} ({port})", info.model, info.version));
+                        s.info = Some(info.clone());
+                    });
+                    refresh(&mut l, &set);
+                    seq = None;
+                    next_ping = Instant::now();
+                    link = Some(l);
+                }
+                Err(e) => {
+                    next_look = Instant::now() + Duration::from_secs(3);
+                    set(&mut |s| {
+                        if s.status() != Status::Error(e.clone()) {
+                            log(s, e.clone());
+                        }
+                        s.status = Some(Status::Error(e.clone()));
+                    });
+                }
+            }
+            continue;
+        }
+
+        // 붙어 있음: 알림 · PING
+        let l = link.as_mut().unwrap();
+        let mut lost = false;
+        let mut again = false;
+        match l.poll_events(Duration::from_millis(30)) {
+            Ok(evs) => {
+                for e in evs {
+                    match &e {
+                        // 게임 로그는 CONSOLE 로 (목록을 다시 읽을 일은 아니다)
+                        p::Event::GameLog(t) => {
+                            set(&mut |s| {
+                                for line in t.lines().filter(|l| !l.is_empty()) {
+                                    s.game_log.push((line.to_string(), false));
+                                }
+                            });
+                            continue;
+                        }
+                        p::Event::GameStat(_) => continue,
+                        p::Event::GameStart { id } => set(&mut |s| s.game_log.push((format!("[device] ▶ {id}"), false))),
+                        p::Event::GameEnd { id, reason, error } => set(&mut |s| {
+                            let why = ["exit", "error", "stop"].get(*reason as usize).copied().unwrap_or("?");
+                            s.game_log.push((format!("[device] ■ {id} {why}"), *reason == 1));
+                            for line in error.lines().filter(|l| !l.is_empty()) {
+                                s.game_log.push((line.to_string(), true));
+                            }
+                        }),
+                        _ => {}
+                    }
+                    again = true;
+                    set(&mut |s| log(s, event_text(&e)));
+                }
+            }
+            Err(_) => lost = true,
+        }
+        if !lost && Instant::now() >= next_ping {
+            next_ping = Instant::now() + Duration::from_secs(1);
+            match f::ping(l) {
+                Ok(pg) => {
+                    // 놓친 알림이 있으면 (포트가 바빴던 사이) 다시 읽는다
+                    if seq.is_some_and(|q| q != pg.event_seq) {
+                        again = true;
+                    }
+                    seq = Some(pg.event_seq);
+                }
+                Err(_) => lost = true,
+            }
+        }
+        if lost {
+            link = None;
+            next_look = Instant::now() + Duration::from_millis(500);
+            set(&mut |s| {
+                log(s, "끊김".into());
+                s.status = Some(Status::Looking);
+                s.info = None;
+                s.games.clear();
+            });
+        } else if again {
+            let l = link.as_mut().unwrap();
+            // 알림 뒤 seq 는 맞춰 둔다
+            if let Ok(pg) = f::ping(l) {
+                seq = Some(pg.event_seq);
+            }
+            refresh(l, &set);
+        }
+    }
+}
+
+/// 포트를 열고 DEV_INFO 를 받는다.
+fn open(port: &str) -> Result<(Link, p::DevInfo), String> {
+    let mut l = Link::open(port).map_err(|e| format!("{e} — 다른 프로그램 (download.py · files.py 등) 이 쥐고 있으면 놓는다"))?;
+    let r = l.request(p::CMD_DEV_INFO, &[], Duration::from_secs(2))?;
+    if r.err == p::ERR_CMD_NO_CMD {
+        return Err("기기 펌웨어가 장치 프로토콜 (펌웨어 60) 전이다 — Device update 로 올린다".into());
+    }
+    if r.err != 0 {
+        return Err(format!("DEV_INFO: err 0x{:04X}", r.err));
+    }
+    Ok((l, p::DevInfo::parse(&r.data)?))
+}
+
+/// 기기 정보 · 게임 목록 다시 읽기.
+fn refresh(l: &mut Link, set: &dyn Fn(&mut dyn FnMut(&mut Shared))) {
+    let info = f::dev_info(l);
+    let games = match &info {
+        Ok(i) if i.has(p::DEV_FLAG_FILES) => Some(f::game_list(l)),
+        _ => None,
+    };
+    set(&mut |s| {
+        if let Ok(i) = &info {
+            s.info = Some(i.clone());
+        }
+        match &games {
+            Some(Ok(g)) => {
+                s.games = g.clone();
+                s.games_err = None;
+            }
+            Some(Err(e)) => s.games_err = Some(e.clone()),
+            None => s.games_err = Some("기기 펌웨어가 파일 명령 (펌웨어 61) 전이다".into()),
+        }
+    });
+}
+
+fn event_text(e: &p::Event) -> String {
+    match e {
+        p::Event::GameStart { id } => format!("▶ {id} 시작"),
+        p::Event::GameEnd { id, reason, error } => {
+            let why = match reason {
+                0 => "끝",
+                1 => "오류",
+                2 => "멈춤",
+                _ => "?",
+            };
+            if error.is_empty() {
+                format!("■ {id} {why}")
+            } else {
+                format!("■ {id} {why}: {error}")
+            }
+        }
+        p::Event::SdIn => "SD 카드 넣음".into(),
+        p::Event::SdOut => "SD 카드 뺌".into(),
+        p::Event::ListChanged { count, .. } => format!("게임 목록 바뀜 ({count} 개)"),
+        p::Event::GameLog(s) => s.clone(),
+        p::Event::GameStat(_) => "stat".into(),
+        p::Event::Unknown(c) => format!("알림 {c}"),
+    }
+}

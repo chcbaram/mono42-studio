@@ -20,6 +20,8 @@ const KEY_FW_BIN: &str = "device_fw_bin";
 const KEY_ASSET_BIN: &str = "device_asset_bin";
 /// 글꼴 자산을 파일에서 (true) 또는 Studio 내장 글꼴로 만들어 (false, 기본).
 const KEY_ASSET_FILE: &str = "device_asset_file";
+/// 기기 연결 (CDC 1 을 열어 두고 PING) 을 켜 두었나.
+const KEY_DEVICE_CONNECT: &str = "device_connect";
 const KEY_SOUND: &str = "sound";
 const KEY_PROJECT: &str = "project_dir";
 const KEY_ROOT: &str = "projects_root";
@@ -139,6 +141,13 @@ pub struct App {
     fw_bin: String,
     asset_bin: String,
     asset_file: bool,
+    /// 기기 연결 (conn.rs) 과 Device games 창.
+    conn: crate::conn::Conn,
+    games_dlg: Option<crate::games_ui::GamesDlg>,
+    conn_paused: bool,
+    /// 저장할 연결 설정 (캡처 실행 `MONO42_DIALOG` 이 바꾼 것은 남기지 않는다)
+    connect_pref: bool,
+    device_do_done: bool,
     sim: Sim,
     sim_tex: Option<TextureHandle>,
     about: bool,
@@ -222,6 +231,11 @@ impl App {
             fw_bin: get(KEY_FW_BIN).unwrap_or_default(),
             asset_bin: get(KEY_ASSET_BIN).unwrap_or_default(),
             asset_file: get(KEY_ASSET_FILE).is_some_and(|v| v == "1"),
+            conn: crate::conn::Conn::new(&cc.egui_ctx, get(KEY_DEVICE_CONNECT).is_some_and(|v| v == "1")),
+            games_dlg: None,
+            conn_paused: false,
+            connect_pref: get(KEY_DEVICE_CONNECT).is_some_and(|v| v == "1"),
+            device_do_done: false,
             sim: Sim::new(),
             sim_tex: None,
             about: false,
@@ -263,6 +277,13 @@ impl App {
             app.bottom_dev = true;
             app.show_console = true;
             app.connect_dev_cli(&cc.egui_ctx);
+        }
+        if std::env::var("MONO42_DIALOG").as_deref() == Ok("devbar") {
+            app.conn.set_enabled(true);
+        }
+        if std::env::var("MONO42_DIALOG").as_deref() == Ok("games") {
+            app.conn.set_enabled(true);
+            app.games_dlg = Some(crate::games_ui::GamesDlg::new(&app.conn));
         }
         if std::env::var("MONO42_DIALOG").as_deref() == Ok("update") {
             // MONO42_FW_BIN · MONO42_ASSET_BIN 으로 파일을 미리 채운다 (캡처용)
@@ -1517,8 +1538,20 @@ impl App {
                 if ui.button(m.item("Device update…")).clicked() && self.update_dlg.is_none() {
                     self.update_dlg = Some(crate::update_ui::UpdateDlg::new(self.fw_bin.clone(), self.asset_bin.clone(), self.asset_file, ui.ctx()));
                 }
+                if ui.button(m.item("Device games…")).clicked() && self.games_dlg.is_none() {
+                    if !self.conn.enabled() {
+                        self.conn.set_enabled(true);
+                    }
+                    self.games_dlg = Some(crate::games_ui::GamesDlg::new(&self.conn));
+                }
                 theme::menu_sep(ui);
-                let _ = ui.button(m.item("Connect…"));
+                let on = self.conn.enabled();
+                if ui.button(m.item(if on { "Disconnect" } else { "Connect" }))
+                    .on_hover_text("기기 USB (CDC 1) 를 열어 두고 1 초마다 PING — 런처에 Studio 아이콘. 펌웨어 PC 도구를 쓸 때는 Disconnect")
+                    .clicked()
+                {
+                    self.conn.set_enabled(!on);
+                }
                 let _ = ui.button(m.item("Push && run"));
                 let _ = ui.button(m.item("Screenshot"));
             });
@@ -1626,12 +1659,185 @@ impl App {
         }
     }
 
+    /// 도구 줄: DEVICE 고르기 · Connect / Disconnect · Scan │ Run · Stop · Push · Shot (docs/14-device-update.md).
+    /// 버튼은 글자가 바뀌어도 폭이 그대로 (`fixed_button`).
+    fn device_bar(&mut self, ui: &mut egui::Ui) {
+        use crate::conn::Status;
+        let (status, info, boards, port, job, last, games) = {
+            let s = self.conn.lock();
+            (s.status(), s.info.clone(), s.boards.clone(), s.port.clone(), s.job.clone(), s.last.clone(), s.games.clone())
+        };
+        let connected = status == Status::Connected;
+        let idle = job.is_none();
+        let game_ok = connected && info.as_ref().is_some_and(|i| i.has(mono42_proto::DEV_FLAG_GAME));
+        let files_ok = connected && info.as_ref().is_some_and(|i| i.has(mono42_proto::DEV_FLAG_FILES));
+        let short = |p: &str| p.trim_start_matches("/dev/").to_string();
+        ui.horizontal(|ui| {
+            theme::field(ui, "device");
+            let sel = match (&status, &info) {
+                (Status::Connected, Some(i)) => format!("{} {}  [USB {}]", i.model, i.version, short(&port)),
+                (Status::Looking, _) => "looking…".to_string(),
+                (Status::Paused, _) => "paused (Device update)".to_string(),
+                (Status::Error(_), _) => "error — see tooltip".to_string(),
+                _ => "not connected".to_string(),
+            };
+            let mut cb = egui::ComboBox::from_id_salt("devsel").width(320.0).selected_text(sel);
+            if matches!(status, Status::Error(_)) {
+                cb = cb.wrap_mode(egui::TextWrapMode::Truncate);
+            }
+            let r = cb.show_ui(ui, |ui| {
+                if boards.is_empty() {
+                    ui.label(theme::text(ui, "no MONO42 on USB", Tone::Dim));
+                }
+                for b in &boards {
+                    let on = connected && port == b.data;
+                    let label = format!("MONO42  [USB {}]{}", short(&b.data), if b.boot { "  (bootloader)" } else { "" });
+                    if ui.add_enabled(!b.boot, egui::Button::selectable(on, label)).on_hover_text(format!("serial {}", b.serial)).clicked() {
+                        self.conn.select(Some(b.data.clone()));
+                    }
+                }
+            });
+            if let Status::Error(e) = &status {
+                r.response.on_hover_text(e);
+            }
+            let labels = ["Connect", "Disconnect"];
+            let on = self.conn.enabled();
+            let tip = "기기 USB (CDC 1) 를 열어 두고 1 초마다 PING — 런처에 Studio 아이콘. 펌웨어 PC 도구를 쓸 때는 Disconnect";
+            if ui.add_enabled_ui(idle, |ui| theme::fixed_button(ui, labels[on as usize], &labels)).inner.on_hover_text(tip).clicked() {
+                self.conn.set_enabled(!on);
+            }
+            if theme::fixed_button(ui, "Scan", &["Scan"]).on_hover_text("꽂힌 보드 다시 찾기").clicked() {
+                self.conn.scan();
+            }
+            ui.separator();
+            let id = self.project.cart.id.clone();
+            let builtin = games.iter().any(|g| g.id == id && g.builtin);
+            let has_id = !id.is_empty();
+            let run_tip = if builtin {
+                "내장 게임 — 펌웨어에 든 판을 실행한다 (내장 게임은 SD 로 덮어쓰지 않음)"
+            } else {
+                "바뀐 파일만 기기로 보내고 실행 (F6 은 보내기만)"
+            };
+            if ui.add_enabled_ui(game_ok && files_ok && idle && has_id, |ui| theme::fixed_button(ui, "▶ Run", &["▶ Run"])).inner.on_hover_text(run_tip).clicked() {
+                self.device_push(true);
+            }
+            if ui.add_enabled_ui(game_ok && idle, |ui| theme::fixed_button(ui, "■ Stop", &["■ Stop"])).inner.on_hover_text("기기에서 도는 게임 멈추기").clicked() {
+                self.conn.job("stop", Box::new(|l, _| crate::devfiles::stop(l).map(|_| crate::conn::JobOut { msg: "멈춤".into(), ..Default::default() })));
+            }
+            if ui.add_enabled_ui(files_ok && idle && has_id && !builtin, |ui| theme::fixed_button(ui, "⇪ Push", &["⇪ Push"])).inner.on_hover_text("바뀐 파일만 기기 SD /games/<id> 로 (F6)").clicked() {
+                self.device_push(false);
+            }
+            if ui.add_enabled_ui(game_ok && idle, |ui| theme::fixed_button(ui, "Shot", &["Shot"])).inner.on_hover_text("기기 화면을 PNG 로").clicked() {
+                self.conn.job(
+                    "shot",
+                    Box::new(|l, _| {
+                        let fb = crate::devfiles::shot(l)?;
+                        Ok(crate::conn::JobOut { msg: "화면 받음".into(), shot: Some(fb), ..Default::default() })
+                    }),
+                );
+            }
+            // 오른쪽: 하는 일 · 결과
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                match (&job, &last) {
+                    (Some((name, x, now)), _) => {
+                        ui.add(egui::ProgressBar::new(*x).desired_width(220.0).text(format!("{name} {now}")));
+                    }
+                    (None, Some(Ok(s))) => {
+                        ui.add(egui::Label::new(theme::text(ui, s, Tone::Dim)).truncate());
+                    }
+                    (None, Some(Err(e))) => {
+                        ui.add(egui::Label::new(theme::text(ui, e, Tone::Err)).truncate()).on_hover_text(e);
+                    }
+                    _ => {}
+                }
+            });
+        });
+    }
+
+    /// 지금 프로젝트를 기기로 (바뀐 파일만), `run` 이면 이어서 실행. 내장 게임은 보내지 않고 실행만.
+    fn device_push(&mut self, run: bool) {
+        let id = self.project.cart.id.clone();
+        let (builtin, dir) = {
+            let s = self.conn.lock();
+            let g = s.games.iter().find(|g| g.id == id);
+            (g.is_some_and(|g| g.builtin), g.map(|g| g.dir.clone()).filter(|d| !d.is_empty()).unwrap_or_else(|| id.clone()))
+        };
+        // 편집 중인 파일은 먼저 저장 (기기에는 디스크 내용이 간다)
+        if self.dirty() {
+            self.save_current();
+        }
+        let files = if builtin { Vec::new() } else { crate::devfiles::project_files(&self.project) };
+        let name = if run { format!("run {id}") } else { format!("push {id}") };
+        self.conn.job(
+            name,
+            Box::new(move |l, prog| {
+                let t0 = std::time::Instant::now();
+                let mut msg = String::new();
+                if !builtin {
+                    let r = crate::devfiles::install(l, &format!("/games/{dir}"), &files, prog)?;
+                    msg = format!("보냄 {} · 같음 {} · 지움 {}", r.sent, r.same, r.removed);
+                    if run && r.sent + r.removed > 0 {
+                        // 기기가 목록을 다시 읽을 때까지 (1 초 조용한 뒤)
+                        for _ in 0..30 {
+                            std::thread::sleep(std::time::Duration::from_millis(100));
+                            if crate::devfiles::game_list(l)?.iter().any(|g| g.id == id) && t0.elapsed().as_millis() > 1200 {
+                                break;
+                            }
+                        }
+                    }
+                }
+                if run {
+                    prog(1.0, "실행".into());
+                    crate::devfiles::run(l, &id)?;
+                    msg = if msg.is_empty() { format!("▶ {id} (내장)") } else { format!("{msg} → ▶ {id}") };
+                }
+                Ok(crate::conn::JobOut { msg: format!("{msg} ({:.1} s)", t0.elapsed().as_secs_f32()), ..Default::default() })
+            }),
+        );
+    }
+
+    /// 기기 화면을 PNG 로 저장 (저장 창, 이름은 시각).
+    fn save_device_shot(&mut self, fb: &[u8]) {
+        let png = match crate::devfiles::shot_png(fb) {
+            Ok(p) => p,
+            Err(e) => {
+                self.sim.note(format!("[device] shot: {e}"), true);
+                return;
+            }
+        };
+        let name = format!("{}-device-{}.png", if self.project.cart.id.is_empty() { "mono42" } else { &self.project.cart.id }, chrono::Local::now().format("%Y%m%d-%H%M%S"));
+        let mut fd = rfd::FileDialog::new().add_filter("png", &["png"]).set_file_name(&name);
+        if let Some(d) = &self.project.dir {
+            fd = fd.set_directory(d);
+        }
+        if let Ok(p) = std::env::var("MONO42_SHOT_OUT") {
+            // 캡처 · 시험용: 창 없이 이 경로로
+            let _ = std::fs::write(&p, &png);
+            self.sim.note(format!("[device] shot → {p}"), false);
+            return;
+        }
+        if let Some(path) = fd.save_file() {
+            match std::fs::write(&path, &png) {
+                Ok(_) => self.sim.note(format!("[device] shot → {}", path.display()), false),
+                Err(e) => self.sim.note(format!("[device] shot: {e}"), true),
+            }
+        }
+    }
+
     fn status_bar(&self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            theme::dot(ui, false, Tone::Dim);
-            ui.label(theme::text(ui, "DEVICE none", Tone::Dim));
+            let (dev, on) = self.conn.status_line();
+            theme::dot(ui, on, if on { Tone::Ok } else { Tone::Dim });
+            ui.label(theme::text(ui, dev, if on { Tone::Normal } else { Tone::Dim }));
             theme::sep(ui);
-            ui.label(theme::text(ui, "SD --", Tone::Dim));
+            let sd = self.conn.lock().info.as_ref().map(|i| {
+                if i.has(mono42_proto::DEV_FLAG_SD_READY) {
+                    format!("SD {:.1} GB free", i.sd_free_kb as f64 / 1024.0 / 1024.0)
+                } else {
+                    "SD none".into()
+                }
+            });
+            ui.label(theme::text(ui, sd.unwrap_or_else(|| "SD --".into()), Tone::Dim));
             theme::sep(ui);
             let (s, t) = if self.sim.error.is_some() {
                 ("SIM error".to_string(), Tone::Err)
@@ -2210,6 +2416,7 @@ impl eframe::App for App {
         storage.set_string(KEY_FW_BIN, self.fw_bin.clone());
         storage.set_string(KEY_ASSET_BIN, self.asset_bin.clone());
         storage.set_string(KEY_ASSET_FILE, if self.asset_file { "1" } else { "0" }.into());
+        storage.set_string(KEY_DEVICE_CONNECT, if self.connect_pref { "1" } else { "0" }.into());
         storage.set_string(KEY_SOUND, if self.sound_on { "1" } else { "0" }.to_string());
         // MONO42_PROJECT 로 연 시험용 프로젝트는 "지난 프로젝트" 로 남기지 않는다
         if std::env::var_os("MONO42_PROJECT").is_none() {
@@ -2281,6 +2488,7 @@ impl eframe::App for App {
         let bar = theme::bar_frame(ui);
         let central = theme::central_frame(ui);
         egui::Panel::top("menu").frame(bar).show(ui, |ui| self.menu_bar(ui));
+        egui::Panel::top("devbar").frame(bar).show(ui, |ui| self.device_bar(ui));
         egui::Panel::bottom("status").frame(bar).show(ui, |ui| self.status_bar(ui));
         if self.show_left {
             egui::Panel::left("left")
@@ -2345,6 +2553,49 @@ impl eframe::App for App {
             if !open {
                 self.update_dlg = None;
             }
+        }
+        if std::env::var_os("MONO42_DIALOG").is_none() {
+            self.connect_pref = self.conn.enabled();
+        }
+        // 업데이트 창이 열려 있는 동안 기기 연결은 포트를 놓는다 (같은 CDC 1)
+        let pause = self.update_dlg.is_some();
+        if pause != self.conn_paused {
+            self.conn_paused = pause;
+            self.conn.pause(pause);
+        }
+        if let Some(d) = &mut self.games_dlg {
+            if !d.ui(&ctx, &mut self.conn, &self.project) {
+                self.games_dlg = None;
+            }
+        }
+        // 기기 게임의 로그 · 오류는 CONSOLE 로, 받은 화면은 PNG 파일로
+        let (glog, shot) = {
+            let mut s = self.conn.lock();
+            (std::mem::take(&mut s.game_log), s.shot.take())
+        };
+        for (line, err) in glog {
+            let line = if line.starts_with("[device]") { line } else { format!("[device] {line}") };
+            self.sim.note(line, err);
+        }
+        if let Some(fb) = shot {
+            self.save_device_shot(&fb);
+        }
+        // 캡처 · 시험용: MONO42_DEVICE_DO=run|push|shot — 연결되면 한 번 (목록을 받은 뒤)
+        if !self.device_do_done && self.conn.connected() && self.conn.lock().job.is_none() && !self.conn.lock().games.is_empty() {
+            self.device_do_done = true;
+            match std::env::var("MONO42_DEVICE_DO").as_deref() {
+                Ok("run") => self.device_push(true),
+                Ok("push") => self.device_push(false),
+                Ok("stop") => self.conn.job("stop", Box::new(|l, _| crate::devfiles::stop(l).map(|_| crate::conn::JobOut { msg: "멈춤".into(), ..Default::default() }))),
+                Ok("shot") => self.conn.job(
+                    "shot",
+                    Box::new(|l, _| Ok(crate::conn::JobOut { msg: "화면 받음".into(), shot: Some(crate::devfiles::shot(l)?), ..Default::default() })),
+                ),
+                _ => {}
+            }
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::F6)) && self.conn.connected() && self.conn.lock().job.is_none() {
+            self.device_push(false);
         }
         self.pads.window_ui(&ctx);
     }

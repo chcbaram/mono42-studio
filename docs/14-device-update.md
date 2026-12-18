@@ -9,7 +9,8 @@ Studio 에서 USB 로 기기 펌웨어와 글꼴 자산을 올리고 (Device ▸
 | 1 | 로컬 빌드 폴더의 파일을 골라 올림: 펌웨어 `mono42-fw-app.bin` (앱 TAG 포함), 글꼴 자산 (펌웨어 도구가 만든 M42A) | **됨** (2026-12-19) |
 | 2 | 글꼴 자산을 Studio 가 직접 만듦 (`mkasset.py` 와 같은 M42A, Rust) — 아래 「글꼴 자산 만들기」 | **됨** (2026-12-19) |
 | 3 | GitHub 릴리스에서 펌웨어 받기 | 할 일 |
-| 4 | 게임 올리기 · 기기 게임 관리 (아래 「기기 게임 관리 (계획)」): 펌웨어 53 (카트 실행기) 부터 SD `/games/<폴더>/cart.json` 게임이 내장 뒤에 붙어 돈다 (읽는 키 id · title · version · author · entry · cover, 저장 `save.m42` 도 SD). 정식 파일 주고받기는 펌웨어 61 (CDC 1 패킷) — 그때 붙인다. 기기가 남기는 `.cover.pbm` (점 파일) 은 주고받기에서 건너뛴다 | 할 일 |
+| 4 | 기기 연결 · 기기 게임 관리 (아래 「기기 연결 · 게임 관리」): Device ▸ Connect (PING), Device games… (게임 넣기 · 업데이트 · 지우기 · 저장) — 펌웨어 60 · 61 | **됨** (2026-12-19) |
+| 5 | 도구 줄: 기기 고르기 · Connect / Disconnect · Scan │ Run · Stop · Push · Shot, 기기 게임 로그를 CONSOLE 로 — 펌웨어 62 | **됨** (2026-12-19) |
 
 ## USB 포트
 
@@ -83,9 +84,49 @@ mono42-studio asset OUT.bin                                   # 내장 글꼴 �
 mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일로 (이름 = 파일 이름에서 확장자 뺀 것)
 ```
 
-## 기기 게임 관리 (계획)
+## 기기 연결 · 게임 관리
 
-2026-12-19 사용자 요청으로 로드맵에 넣음 — **아직 만들지 않는다** (사용자: 대기). 펌웨어 60 (장치 프로토콜) · 61 (파일 주고받기) · 62 (RUN / STOP / SHOT / LOG) 뒤, 펌웨어 63 (studio 쪽 연결) 과 같이.
+2026-12-19 만듦 (펌웨어 V261219R5 에서 확인). 코드: `conn.rs` (연결), `devfiles.rs` (파일 · 게임 명령), `games_ui.rs` (창), `crates/proto` (형식).
+
+### 연결 — Device ▸ Connect / Disconnect
+
+- 켜면 Studio 가 기기 앱의 CDC 1 을 열어 두고 **1 초마다 PING** → 런처 상단 Studio 아이콘. 붙을 때 PC 시각으로 기기 시계를 맞춘다 (TIME_SET)
+- 기기 알림 (게임 시작 · 끝 (오류 글자) · SD 넣음 · 뺌 · 목록 바뀜) 을 받아 정보 · 목록을 다시 읽는다. PING 의 event_seq 가 건너뛰어도 다시 읽는다. 기록은 Device games 창의 DEVICE LOG
+- 상태 줄: `● DEVICE MONO42 V261219R5 · ▶ <도는 게임>` · `SD 29.7 GB free` (꺼져 있으면 `DEVICE off`, 기기가 없으면 `looking…`)
+- 켬 / 끔은 저장된다 (`device_connect`, 기본 끔). Device games 창을 열면 켠다. 끊기면 (리셋 · USB 뽑기) 1 초마다 다시 찾는다
+- 포트는 한 프로그램만: **Device update 창이 열려 있는 동안은 놓는다**. 펌웨어 PC 도구 (download.py · files.py) 를 쓸 때는 Disconnect
+- Studio 는 포트를 독점으로 연다 (serialport 기본 TIOCEXCL + flock) — 뒤에 여는 쪽은 Resource busy. 다른 도구가 **독점 없이 먼저** 열어 두면 macOS 는 둘이 받은 바이트를 나눠 가져 응답이 사라진다 (2026-12-19 겪음 → 펌웨어 도구도 pyserial exclusive=True 로)
+- 끊긴 PUT 이 기기에 열려 있으면 10 초 동안 목록을 다시 읽지 않아서, install 은 시작할 때 PUT_ABORT 를 먼저 보낸다
+- 펌웨어가 60 전이면 (DEV_INFO 를 모름) 「Device update 로 올린다」 오류
+
+### 도구 줄 (메뉴 아래)
+
+![](images/device-bar.png)
+
+| 칸 | 하는 일 |
+|---|---|
+| DEVICE ▼ | 꽂힌 보드 목록 (USB 일련번호로 두 포트를 묶음, 2 초마다 다시 찾음) — 고르면 그 보드에 붙는다. 부트로더로 떠 있는 보드는 고를 수 없음. 붙으면 `MONO42 V261219R5 [USB cu.usbmodem…]` |
+| Connect / Disconnect | 연결 켜고 끄기 (Device 메뉴와 같음) — 펌웨어 PC 도구를 쓸 때 Disconnect |
+| Scan | 보드 다시 찾기 |
+| ▶ Run | 편집 중인 파일을 저장하고, 바뀐 파일만 기기로 보낸 뒤 (`/games/<id>`) 기기가 목록을 다시 읽으면 RUN. 다른 게임이 돌고 있으면 STOP 뒤 RUN. 내장 게임 (같은 id) 은 보내지 않고 펌웨어에 든 판을 실행 |
+| ■ Stop | 기기에서 도는 게임 멈추기 |
+| ⇪ Push (F6) | 보내기만 (실행 안 함). 내장 게임은 막음 |
+| Shot | 기기 화면 (LCD 그대로 — 런처 · 일시정지 · 오류 화면도) 을 PNG 로 저장 (저장 창, 이름 `<id>-device-<시각>.png`) |
+| 오른쪽 | 하는 일 진행 막대 · 마지막 결과 (오류는 빨강, 가리키면 전체) |
+
+- 버튼은 글자가 바뀌어도 폭이 그대로 (`theme::fixed_button`)
+- 기기 게임의 print · log · 런타임 오류 (traceback) 는 GAME_LOG 알림으로 와서 **CONSOLE 에 `[device]`** 로, 게임 시작 · 끝 (`[device] ▶ molly` · `■ molly error`) 도
+- 형식: RUN 0x0300 · STOP 0x0301 · SHOT 0x0302 (1000 B 조각, 15000 B = 400×300 1비트, 한 줄 50 B, MSB 왼쪽, 1 = 검정) · KEY 0x0303 · STAT 0x0304 · STAT_EVENT 0x0305 (아직 Studio 가 쓰지 않음). 정본 mono42 `firmware/docs/62-game-commands.md`
+
+실측 (V261219R5): Run (molly, 같음 3 → RUN) 0.1 s, Shot ~0.1 s — 받은 화면:
+
+![](images/device-shot-molly.png)
+
+캡처 · 시험: `MONO42_DIALOG=devbar` (연결 켬), `MONO42_DEVICE_DO=run|push|shot|stop` (연결 · 목록 받은 뒤 한 번), `MONO42_SHOT_OUT=파일` (Shot 저장 창 없이).
+
+### Device ▸ Device games… 창
+
+![](images/device-games.png)
 
 **펌웨어 60 (장치 프로토콜) 됨** — mono42 886dc49, V261219R49. 정본 mono42 `firmware/docs/60-device-protocol.md` 2 · 3절 (참조 구현 `tools/cmdproto.py` · `tools/dev.py`). Studio 가 붙일 때 알아 둘 것:
 - 대역 0x00xx 부트 · 0x01xx 장치 · 0x02xx 파일 (61) · 0x03xx 게임 (62). 부트로더는 DEV_INFO 없음 (INFO.mode 로 구분)
@@ -110,20 +151,38 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 
 오류 0x0060 ~ 0x006B: NO_SD · NOT_FOUND · EXISTS · NO_SPACE · BUILTIN · GAME_RUNNING · CRC · IO · BAD_ARG · NO_MEM · NOT_EMPTY · NO_SESSION. 실측: games/baram 105 파일 11.8 MB 설치 39 초 (약 300 KB/s), 다시 보내면 CRC 견주기만 3.9 초.
 
-**Studio — Device ▸ Device games… 창**
-
 | 칸 | 내용 |
 |---|---|
-| 목록 | 기기 게임: 내장 / SD, id · 제목 · 버전 · 크기 · 저장 (`save.m42`) 있음 |
-| 견주기 | 열린 프로젝트 · 예제와 버전을 견줘 「기기가 옛 버전」 표시 |
-| Install | 지금 프로젝트 (또는 예제) 를 SD `/games/<id>/` 로 — 기기에 필요한 파일만 (`tools/builtin-games.py` 와 같은 거르기: `*.md` · CLAUDE.md · `.mcp.json` · 점 파일 · `save.m42` 빼기) |
-| Update | 바뀐 파일만 다시 보냄 (CRC 견주기) |
-| Delete | SD 게임 폴더 지우기 (저장도 같이 지울지 묻는다). 내장 게임은 지울 수 없음 |
-| Delete save · Get save | 저장만 지우기 · PC 로 가져오기 (내장 게임도 — 내장 게임 저장은 SD 가 아니라 플래시 lfs `save/<id>.m42`, 머리 12 B "M4SV" · 길이 · crc 를 떼고 프로젝트 `save.m42` 로) |
+| DEVICE · STORAGE | 기기 · 버전 · 포트, Disconnect · Refresh. SD 빈 곳 · 저장 자리 (lfs) 빈 곳 · 배터리 |
+| INSTALL | 지금 프로젝트: `id 버전 — device has 버전 / not on device / built in`, **Install / Update**. **Install example ▾** 로 예제 (기기에 있으면 그 버전) |
+| 목록 | 내장 (built-in) / SD, ▶ 도는 게임, id · 제목 · 버전 (프로젝트와 다르면 노랑) · 크기 · 저장 크기 |
+| Get save | 저장을 PC 파일로 (프로젝트 게임이면 그 폴더 · `save.m42` 를 먼저 보여 줌 — 거기 두면 시뮬레이터가 이어 한다) |
+| Put save | PC 의 `save.m42` 를 기기 저장으로 (16 KB 까지) |
+| Delete save | 저장만 지우기 (내장 게임도) |
+| Delete | SD 게임 지우기 — 확인 줄에서 「Keep save」 고름. 내장 게임은 없음 |
 
-기기가 남기는 `.cover.pbm` 은 목록 · 주고받기에서 건너뛴다. 한 번에 하나의 기기 (기기 고르기 · 계속 연결은 같은 단계).
+- 내장 게임 저장은 기기가 플래시 lfs `save/<id>.m42` (머리 12 B "M4SV") 에 두고, SAVE_* 명령이 머리를 떼고 붙여 Studio 는 SD 게임과 같게 다룬다
+- 기기에서 도는 게임은 넣기 · 지우기 · 저장 넣기를 막는다 (GAME_RUNNING — 런처로 나간 뒤 다시)
 
-**펌웨어 61 에 더해 달라고 한 것** (펌웨어 세션에 부탁, 2026-12-19)
+**Install / Update 흐름** (펌웨어 `files.py install` 과 같음, `devfiles::install`)
+1. 보낼 파일: 점 파일 · `*.md` · `*.py` · CLAUDE.md · `.mcp.json` · `save.m42` · `__pycache__` 빼기 (`device_file`). 폴더는 `/games/<id>` (기기에 같은 id 가 다른 폴더로 있으면 그 폴더)
+2. 기기 폴더 (LS 로 모두) 에만 있는 옛 파일은 지운다 — 점 파일 (기기가 찍은 `.cover.pbm`) · `save.m42` 는 그대로
+3. 파일마다 CRC 로 견줘 같으면 건너뜀, 다르면 PUT (1000 B 조각, 실패면 PUT_ABORT)
+4. **cart.json 은 맨 끝** — 기기는 cart.json 이 생길 때 게임으로 본다 (1 초 뒤 LIST_CHANGED)
+
+실측 (V261219R5): molly 다시 설치 (같음 3) 0.0 s, 시험 게임 4 파일 31 KB 0.2 s, 한 파일 고치고 옛 파일 지운 다시 설치 0.1 s, 받은 파일 `cmp` 같음, GAME_RM 뒤 목록에서 빠짐.
+
+### 명령줄
+
+```sh
+mono42-studio device games                          # 기기 게임 목록
+mono42-studio device install PROJECT_DIR            # 바뀐 파일만, cart.json 맨 끝
+mono42-studio device game-rm ID [--keep-save]
+mono42-studio device save-get ID OUT · get PATH OUT
+```
+
+### 펌웨어에 부탁해 넣은 것 (기록)
+
 - `rm` — 게임 폴더 지우기 (안의 파일까지), 저장을 남길지 선택
 - 게임 목록 응답 — 폴더마다 cart.json 의 id · 제목 · 버전, 전체 크기, 저장 있음, 내장 여부
 - 내장 게임 폴더 지우기는 막기 (저장만 지울 수 있음 — 플래시 lfs `save/<id>.m42`)

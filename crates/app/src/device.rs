@@ -59,6 +59,46 @@ pub fn find_cli_port() -> Option<String> {
     }
 }
 
+/// USB 에 꽂힌 보드 하나 (같은 일련번호의 두 포트).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoardPorts {
+    pub serial: String,
+    /// CDC 1 (DATA) — 연결 · 고르기 열쇠
+    pub data: String,
+    pub cli: Option<String>,
+    /// 부트로더 (CAFE:4D43) 로 떠 있다
+    pub boot: bool,
+}
+
+/// 꽂힌 MONO42 보드들 (일련번호로 묶음, 데이터 포트 이름순).
+pub fn boards() -> Vec<BoardPorts> {
+    let mut by: std::collections::BTreeMap<String, (Vec<String>, bool)> = Default::default();
+    for pi in serialport::available_ports().unwrap_or_default() {
+        let serialport::SerialPortType::UsbPort(u) = &pi.port_type else { continue };
+        if u.vid != p::VID || !(u.pid == p::PID_APP || u.pid == p::PID_BOOT) || pi.port_name.starts_with("/dev/tty.") {
+            continue;
+        }
+        // 일련번호가 없으면 이름에서 끝 두 글자 (macOS 의 인터페이스 번호) 를 뗀 것으로 묶는다
+        let key = u.serial_number.clone().unwrap_or_else(|| pi.port_name[..pi.port_name.len().saturating_sub(2)].to_string());
+        let e = by.entry(key).or_default();
+        if !e.0.contains(&pi.port_name) {
+            e.0.push(pi.port_name.clone());
+        }
+        e.1 |= u.pid == p::PID_BOOT;
+    }
+    let mut out: Vec<BoardPorts> = by
+        .into_iter()
+        .filter_map(|(serial, (mut ports, boot))| {
+            ports.sort();
+            let data = ports.get(1).or(ports.first())?.clone();
+            let cli = (ports.len() >= 2).then(|| ports[0].clone());
+            Some(BoardPorts { serial, data, cli, boot })
+        })
+        .collect();
+    out.sort_by(|a, b| a.data.cmp(&b.data));
+    out
+}
+
 fn board_ports(pids: &[u16]) -> Vec<String> {
     let mut ports: Vec<String> = serialport::available_ports()
         .unwrap_or_default()
@@ -89,6 +129,8 @@ pub struct Link {
     pub port_name: String,
     port: Box<dyn serialport::SerialPort>,
     ps: p::Parser,
+    /// 응답을 기다리다 받은 기기 알림 (DEV_EVENT) — `take_events` 로 가져간다
+    events: Vec<p::Event>,
 }
 
 impl Link {
@@ -100,7 +142,7 @@ impl Link {
                 Ok(mut port) => {
                     // 기기 런처가 CDC 1 의 DTR 로 Studio 연결 아이콘을 켠다 (펌웨어 53)
                     let _ = port.write_data_terminal_ready(true);
-                    return Ok(Link { port_name: name.into(), port, ps: p::Parser::default() });
+                    return Ok(Link { port_name: name.into(), port, ps: p::Parser::default(), events: Vec::new() });
                 }
                 Err(e) if t0.elapsed() > Duration::from_secs(5) => return Err(format!("{name}: {e}")),
                 Err(_) => std::thread::sleep(Duration::from_millis(200)),
@@ -126,9 +168,40 @@ impl Link {
                 if pk.typ == p::TYPE_RESP && pk.cmd == cmd {
                     return Ok(pk);
                 }
+                self.keep_event(pk);
             }
         }
         Err(format!("cmd 0x{cmd:04X} 응답 없음"))
+    }
+
+    fn keep_event(&mut self, pk: p::Packet) {
+        if pk.typ == p::TYPE_EVENT && pk.cmd == p::CMD_DEV_EVENT {
+            if let Some(e) = p::Event::parse(&pk.data) {
+                self.events.push(e);
+            }
+        }
+    }
+
+    /// 들어와 있는 알림을 읽는다 (`wait` 동안 기다림).
+    pub fn poll_events(&mut self, wait: Duration) -> Result<Vec<p::Event>, String> {
+        use std::io::Read;
+        let t0 = Instant::now();
+        let mut buf = [0u8; 4096];
+        loop {
+            match self.port.read(&mut buf) {
+                Ok(n) if n > 0 => self.ps.push(&buf[..n]),
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
+                Err(e) => return Err(format!("받기: {e}")),
+            }
+            while let Some(pk) = self.ps.next_packet() {
+                self.keep_event(pk);
+            }
+            if t0.elapsed() >= wait {
+                break;
+            }
+        }
+        Ok(std::mem::take(&mut self.events))
     }
 
     /// 오류가 없어야 하는 명령. 응답 데이터.
@@ -405,6 +478,89 @@ fn run(job: &Job, sink: Sink) -> Result<String, String> {
     Ok(format!("업데이트 끝 — {s}"))
 }
 
+/// 61 파일 · 게임 명령 (창 없이 시험). 해당 없으면 None.
+fn files_cli(sub: &str, args: &[String]) -> Option<Result<String, String>> {
+    use crate::devfiles as f;
+    if !matches!(sub, "games" | "install" | "game-rm" | "save-get" | "save-put" | "save-del" | "get") {
+        return None;
+    }
+    let run = || -> Result<String, String> {
+        let port = find_data_port(&[p::PID_APP]).ok_or("기기 (앱) 를 찾지 못했다")?;
+        let mut l = Link::open(&port)?;
+        let i = f::dev_info(&mut l)?;
+        let arg = |n: usize| args.get(n).cloned().ok_or_else(|| format!("{sub}: 인자가 모자란다"));
+        match sub {
+            "games" => {
+                let g = f::game_list(&mut l)?;
+                let mut s = format!("{} {} · SD {} KB free · {} games\n", i.model, i.version, i.sd_free_kb, g.len());
+                for g in g {
+                    s += &format!(
+                        "{:8} {:12} {:10} {:>9} B  save {:>6}  {}{}\n",
+                        if g.builtin { "builtin" } else { "sd" },
+                        g.id,
+                        g.version,
+                        g.size,
+                        if g.has_save { g.save_size.to_string() } else { "-".into() },
+                        g.title,
+                        if g.running { "  (running)" } else { "" }
+                    );
+                }
+                Ok(s)
+            }
+            "install" => {
+                let pr = crate::project::Project::open(std::path::Path::new(&arg(0)?))?;
+                let files = f::project_files(&pr);
+                let dir = format!("/games/{}", pr.cart.id);
+                let t0 = Instant::now();
+                let mut last = 0.0f32;
+                let r = f::install(&mut l, &dir, &files, &mut |x, s| {
+                    if x - last >= 0.1 || x >= 1.0 {
+                        last = x;
+                        println!("  {:3.0}% {s}", x * 100.0);
+                    }
+                })?;
+                Ok(format!(
+                    "{dir}: 보냄 {} ({} B), 같음 {}, 지움 {} — {:.1} s",
+                    r.sent,
+                    r.bytes,
+                    r.same,
+                    r.removed,
+                    t0.elapsed().as_secs_f32()
+                ))
+            }
+            "game-rm" => {
+                let id = arg(0)?;
+                f::game_rm(&mut l, &id, args.iter().any(|a| a == "--keep-save"))?;
+                Ok(format!("{id} 지움"))
+            }
+            "save-get" => {
+                let (id, out) = (arg(0)?, arg(1)?);
+                let d = f::save_get(&mut l, &id)?.ok_or("저장이 없다")?;
+                std::fs::write(&out, &d).map_err(|e| e.to_string())?;
+                Ok(format!("{id}: {} B → {out}", d.len()))
+            }
+            "save-put" => {
+                let (id, file) = (arg(0)?, arg(1)?);
+                let d = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+                f::save_put(&mut l, &id, &d)?;
+                Ok(format!("{id}: {} B 보냄", d.len()))
+            }
+            "save-del" => {
+                let id = arg(0)?;
+                f::save_del(&mut l, &id)?;
+                Ok(format!("{id}: 저장 지움"))
+            }
+            _ => {
+                let (path, out) = (arg(0)?, arg(1)?);
+                let d = f::get(&mut l, &path)?;
+                std::fs::write(&out, &d).map_err(|e| e.to_string())?;
+                Ok(format!("{path}: {} B → {out}", d.len()))
+            }
+        }
+    };
+    Some(run())
+}
+
 /// 글꼴 자산 묶음의 버전 · 꼬리표 (mkasset.py 기본과 같게 — 같은 글꼴이면 펌웨어 빌드의 asset.bin 과 같은 바이트).
 pub const ASSET_VER: u32 = 1;
 pub const ASSET_TAG: &str = "fonts";
@@ -458,8 +614,12 @@ pub fn asset_cli(args: &[String]) -> Result<String, String> {
 
 /// `mono42-studio device info | check | update [--fw FILE] [--fonts FILE|builtin] [--full]`.
 pub fn cli(args: &[String]) -> Result<String, String> {
-    let usage = "device info | check | update [--fw mono42-fw-app.bin] [--fonts asset.bin|builtin] [--full]";
+    let usage = "device info | check | update [--fw mono42-fw-app.bin] [--fonts asset.bin|builtin] [--full]\n\
+                 device games | install PROJECT_DIR | game-rm ID [--keep-save] | save-get ID OUT | save-put ID FILE | save-del ID | get PATH OUT";
     let sub = args.first().ok_or(usage)?.as_str();
+    if let Some(r) = files_cli(sub, &args[1..]) {
+        return r;
+    }
     let mut job = Job::default();
     let mut it = args[1..].iter();
     while let Some(a) = it.next() {

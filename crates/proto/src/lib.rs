@@ -27,6 +27,7 @@ pub const MAX_DATA: usize = 4200;
 
 pub const TYPE_CMD: u8 = 0x00;
 pub const TYPE_RESP: u8 = 0x01;
+pub const TYPE_EVENT: u8 = 0x02;
 pub const TYPE_LOG: u8 = 0x03;
 
 pub const CMD_INFO: u16 = 0x0000;
@@ -41,6 +42,59 @@ pub const CMD_FW_UPDATE: u16 = 0x0008; // 앱: 부트로더로 리셋
 pub const CMD_FW_JUMP: u16 = 0x0009; // 부트로더: 앱으로 리셋
 pub const CMD_FW_CRC: u16 = 0x000A; // [offset:4][len:4][target:1] -> [crc:4]
 pub const CMD_RESET: u16 = 0x0021;
+
+// 장치 공통 0x01xx (펌웨어 60, firmware/docs/60-device-protocol.md)
+pub const CMD_DEV_INFO: u16 = 0x0100; // -> DevInfo (172 B 이상)
+pub const CMD_PING: u16 = 0x0101; // -> [flags:2][uptime:4][event_seq:4] — 1 초마다 (3 초 안이면 런처 Studio 아이콘)
+pub const CMD_TIME_SET: u16 = 0x0102; // [epoch:4 UTC][tz_min:i16, 15 분 단위]
+pub const CMD_DEV_EVENT: u16 = 0x0130; // TYPE_EVENT, [code:1] + 내용
+
+// 파일 · 게임 관리 0x02xx (펌웨어 61, firmware/docs/61-file-transfer.md). 글자는 0 으로 끝나는 UTF-8
+pub const CMD_LS: u16 = 0x0200; // [start:2][path] -> [start:2][count:2][more:1] + 칸
+pub const CMD_CRC: u16 = 0x0201; // [path] -> [size:4][crc:4]
+pub const CMD_PUT_BEGIN: u16 = 0x0202; // [size:4][crc:4][path] (4 MB 까지)
+pub const CMD_PUT_DATA: u16 = 0x0203; // [offset:4][data] -> [got:4]
+pub const CMD_PUT_END: u16 = 0x0204; // -> [size:4][crc:4][ms:4]
+pub const CMD_PUT_ABORT: u16 = 0x0205;
+pub const CMD_GET_BEGIN: u16 = 0x0206; // [path] -> [size:4][crc:4]
+pub const CMD_GET_DATA: u16 = 0x0207; // [offset:4][len:2] -> data
+pub const CMD_RM: u16 = 0x0208; // [flags:1 b0 폴더째][path]
+pub const CMD_MKDIR: u16 = 0x0209; // [path]
+pub const CMD_GAME_LIST: u16 = 0x0210; // [start:2] -> GameList
+pub const CMD_GAME_RM: u16 = 0x0211; // [flags:1 b0 저장 남김][id]
+pub const CMD_GAME_SCAN: u16 = 0x0212;
+pub const CMD_SAVE_GET: u16 = 0x0218; // [offset:4][id] -> [total:4] + 조각
+pub const CMD_SAVE_PUT: u16 = 0x0219; // [total:4][offset:4][id_len:1][id][data] -> [got:4] (16 KB 까지)
+pub const CMD_SAVE_DEL: u16 = 0x021A; // [id]
+
+// 게임 0x03xx (펌웨어 62, firmware/docs/62-game-commands.md)
+pub const CMD_RUN: u16 = 0x0300; // [id] — 다른 게임이 돌면 GAME_RUNNING (먼저 STOP)
+pub const CMD_STOP: u16 = 0x0301; // 끝날 때까지 (최대 3 초)
+pub const CMD_SHOT: u16 = 0x0302; // [offset:2][len:2] -> [total:2][offset:2] + data (offset 0 이면 새로 찍음)
+pub const CMD_KEY: u16 = 0x0303; // [mask:1][ms:2]
+pub const CMD_STAT: u16 = 0x0304; // -> 68 B
+pub const CMD_STAT_EVENT: u16 = 0x0305; // [period_ms:2]
+
+
+/// PUT 한 파일 최대 (기기 PSRAM 에 모은다).
+pub const PUT_MAX: usize = 4 * 1024 * 1024;
+/// SAVE_PUT 최대.
+pub const SAVE_MAX: usize = 16 * 1024;
+
+pub const DEV_FLAG_BOOTLOADER: u16 = 1 << 0;
+pub const DEV_FLAG_FW_UPDATE: u16 = 1 << 1;
+pub const DEV_FLAG_FILES: u16 = 1 << 2;
+pub const DEV_FLAG_GAME: u16 = 1 << 3;
+pub const DEV_FLAG_SD_READY: u16 = 1 << 4;
+pub const DEV_FLAG_GAME_RUNNING: u16 = 1 << 5;
+pub const DEV_FLAG_CHARGING: u16 = 1 << 6;
+pub const DEV_FLAG_HOST: u16 = 1 << 7;
+
+pub const ERR_PARAM_RANGE: u16 = 0x0052;
+pub const ERR_NO_SD: u16 = 0x0060;
+pub const ERR_NOT_FOUND: u16 = 0x0061;
+pub const ERR_BUILTIN: u16 = 0x0064;
+pub const ERR_GAME_RUNNING: u16 = 0x0065;
 
 pub const TARGET_FW: u8 = 0; // 앱 (TAG 4 KB + 이미지)
 pub const TARGET_BOOT: u8 = 1; // 읽기만
@@ -83,6 +137,19 @@ pub fn err_name(err: u16) -> &'static str {
         0x0020 => "CMD_MAX_LENGTH",
         0x0021 => "CMD_CHECKSUM",
         0x0023 => "CMD_NO_CMD",
+        0x0052 => "PARAM_RANGE",
+        0x0060 => "NO_SD",
+        0x0061 => "NOT_FOUND",
+        0x0062 => "EXISTS",
+        0x0063 => "NO_SPACE",
+        0x0064 => "BUILTIN",
+        0x0065 => "GAME_RUNNING",
+        0x0066 => "CRC",
+        0x0067 => "IO",
+        0x0068 => "BAD_ARG",
+        0x0069 => "NO_MEM",
+        0x006A => "NOT_EMPTY",
+        0x006B => "NO_SESSION",
         _ => "?",
     }
 }
@@ -168,6 +235,236 @@ impl Parser {
 
 fn u32_at(d: &[u8], i: usize) -> u32 {
     u32::from_le_bytes([d[i], d[i + 1], d[i + 2], d[i + 3]])
+}
+
+fn u16_at(d: &[u8], i: usize) -> u16 {
+    u16::from_le_bytes([d[i], d[i + 1]])
+}
+
+/// 0 으로 끝나는 글자 (경로 · id 요청용).
+pub fn zstr(s: &str) -> Vec<u8> {
+    let mut v = s.as_bytes().to_vec();
+    v.push(0);
+    v
+}
+
+/// DEV_INFO 응답 (펌웨어 60, 172 B — 더 길면 앞부분만).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DevInfo {
+    pub proto: u16,
+    pub flags: u16,
+    pub uid: [u8; 8],
+    pub model: String,
+    pub version: String,
+    pub runtime_rev: String,
+    pub api: u16,
+    pub screen_w: u16,
+    pub screen_h: u16,
+    pub fps: u8,
+    /// % , 0xFF = 모름
+    pub battery: u8,
+    pub game_count: u16,
+    pub game_builtin: u16,
+    pub sd_total_kb: u32,
+    pub sd_free_kb: u32,
+    pub cur_game: String,
+    pub uptime_ms: u32,
+    pub max_data: u16,
+    pub lua_heap_kb: u16,
+    pub lua_sram_kb: u16,
+    pub lfs_total_kb: u32,
+    pub lfs_free_kb: u32,
+    pub asset_ver: u32,
+    pub asset_crc: u32,
+}
+
+impl DevInfo {
+    pub const SIZE: usize = 172;
+
+    pub fn parse(d: &[u8]) -> Result<Self, String> {
+        if d.len() < Self::SIZE {
+            return Err(alloc::format!("DEV_INFO 가 짧다 ({} B)", d.len()));
+        }
+        let mut uid = [0u8; 8];
+        uid.copy_from_slice(&d[4..12]);
+        Ok(DevInfo {
+            proto: u16_at(d, 0),
+            flags: u16_at(d, 2),
+            uid,
+            model: cstr(&d[12..44]),
+            version: cstr(&d[44..76]),
+            runtime_rev: cstr(&d[76..92]),
+            api: u16_at(d, 92),
+            screen_w: u16_at(d, 94),
+            screen_h: u16_at(d, 96),
+            fps: d[98],
+            battery: d[99],
+            game_count: u16_at(d, 100),
+            game_builtin: u16_at(d, 102),
+            sd_total_kb: u32_at(d, 104),
+            sd_free_kb: u32_at(d, 108),
+            cur_game: cstr(&d[112..144]),
+            uptime_ms: u32_at(d, 144),
+            max_data: u16_at(d, 148),
+            lua_heap_kb: u16_at(d, 150),
+            lua_sram_kb: u16_at(d, 152),
+            lfs_total_kb: u32_at(d, 156),
+            lfs_free_kb: u32_at(d, 160),
+            asset_ver: u32_at(d, 164),
+            asset_crc: u32_at(d, 168),
+        })
+    }
+
+    pub fn has(&self, flag: u16) -> bool {
+        self.flags & flag != 0
+    }
+
+    pub fn uid_hex(&self) -> String {
+        self.uid.iter().map(|b| alloc::format!("{b:02X}")).collect()
+    }
+}
+
+/// PING 응답.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Ping {
+    pub flags: u16,
+    pub uptime_ms: u32,
+    pub event_seq: u32,
+}
+
+impl Ping {
+    pub fn parse(d: &[u8]) -> Result<Self, String> {
+        if d.len() < 10 {
+            return Err("PING 응답이 짧다".into());
+        }
+        Ok(Ping { flags: u16_at(d, 0), uptime_ms: u32_at(d, 2), event_seq: u32_at(d, 6) })
+    }
+}
+
+/// DEV_EVENT (TYPE_EVENT, cmd 0x0130).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    GameStart { id: String },
+    /// reason 0 나가기 · 1 Lua 오류 · 2 멈춤
+    GameEnd { id: String, reason: u8, error: String },
+    SdIn,
+    SdOut,
+    ListChanged { gen: u32, count: u16 },
+    GameLog(String),
+    /// 6 GAME_STAT (STAT 응답과 같은 68 B)
+    GameStat(Vec<u8>),
+    Unknown(u8),
+}
+
+impl Event {
+    pub fn parse(d: &[u8]) -> Option<Self> {
+        let (&code, rest) = d.split_first()?;
+        let id = |r: &[u8]| cstr(&r[..r.len().min(32)]);
+        Some(match code {
+            0 => Event::GameStart { id: id(rest) },
+            1 => Event::GameEnd {
+                id: id(rest),
+                reason: rest.get(32).copied().unwrap_or(0),
+                error: rest.get(33..).map(|e| String::from_utf8_lossy(e).trim_end_matches('\0').into()).unwrap_or_default(),
+            },
+            2 => Event::SdIn,
+            3 => Event::SdOut,
+            4 if rest.len() >= 6 => Event::ListChanged { gen: u32_at(rest, 0), count: u16_at(rest, 4) },
+            5 => Event::GameLog(String::from_utf8_lossy(rest).trim_end_matches('\0').into()),
+            6 => Event::GameStat(rest.to_vec()),
+            c => Event::Unknown(c),
+        })
+    }
+}
+
+/// LS 칸.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LsEntry {
+    pub dir: bool,
+    pub size: u32,
+    pub name: String,
+}
+
+/// LS 응답 → (start, 칸들, 더 있음).
+pub fn parse_ls(d: &[u8]) -> Result<(u16, Vec<LsEntry>, bool), String> {
+    if d.len() < 5 {
+        return Err("LS 응답이 짧다".into());
+    }
+    let (start, count, more) = (u16_at(d, 0), u16_at(d, 2), d[4] != 0);
+    let mut i = 5;
+    let mut out = Vec::new();
+    for _ in 0..count {
+        if i + 10 > d.len() {
+            return Err("LS 칸이 잘렸다".into());
+        }
+        let (attr, size, nlen) = (d[i], u32_at(d, i + 1), d[i + 9] as usize);
+        i += 10;
+        let name = d.get(i..i + nlen).ok_or("LS 이름이 잘렸다")?;
+        out.push(LsEntry { dir: attr & 1 != 0, size, name: String::from_utf8_lossy(name).trim_end_matches('\0').into() });
+        i += nlen;
+    }
+    Ok((start, out, more))
+}
+
+/// GAME_LIST 칸.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameEntry {
+    /// 펌웨어에 박힌 내장 게임 (지울 수 없음, 저장은 lfs)
+    pub builtin: bool,
+    pub has_save: bool,
+    pub running: bool,
+    pub size: u32,
+    pub save_size: u32,
+    pub id: String,
+    pub title: String,
+    pub version: String,
+    /// SD 폴더 (`/games/<dir>`) — 내장은 빈 글자일 수 있다
+    pub dir: String,
+}
+
+/// GAME_LIST 한 쪽.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameList {
+    pub gen: u32,
+    pub total: u16,
+    pub start: u16,
+    pub games: Vec<GameEntry>,
+}
+
+impl GameList {
+    pub fn parse(d: &[u8]) -> Result<Self, String> {
+        if d.len() < 10 {
+            return Err("GAME_LIST 응답이 짧다".into());
+        }
+        let (gen, total, start, count) = (u32_at(d, 0), u16_at(d, 4), u16_at(d, 6), u16_at(d, 8));
+        let mut i = 10;
+        let mut games = Vec::new();
+        let text = |i: &mut usize| -> Result<String, String> {
+            let n = *d.get(*i).ok_or("GAME_LIST 글자가 잘렸다")? as usize;
+            let s = d.get(*i + 1..*i + 1 + n).ok_or("GAME_LIST 글자가 잘렸다")?;
+            *i += 1 + n;
+            Ok(String::from_utf8_lossy(s).trim_end_matches('\0').into())
+        };
+        for _ in 0..count {
+            if i + 10 > d.len() {
+                return Err("GAME_LIST 칸이 잘렸다".into());
+            }
+            let (whr, fl, size, save_size) = (d[i], d[i + 1], u32_at(d, i + 2), u32_at(d, i + 6));
+            i += 10;
+            games.push(GameEntry {
+                builtin: whr == 0,
+                has_save: fl & 1 != 0,
+                running: fl & 2 != 0,
+                size,
+                save_size,
+                id: text(&mut i)?,
+                title: text(&mut i)?,
+                version: text(&mut i)?,
+                dir: text(&mut i)?,
+            });
+        }
+        Ok(GameList { gen, total, start, games })
+    }
 }
 
 fn cstr(d: &[u8]) -> String {
@@ -549,5 +846,61 @@ mod tests {
         assert!(build_asset(&[("a", &[]), ("a", &[])], 1, "x").is_err());
         assert!(build_asset(&[("123456789012345678901234", &[])], 1, "x").is_err());
     }
+
+    #[test]
+    fn dev_info_ping_event_lists() {
+        let mut d = vec![0u8; 176];
+        d[0] = 1;
+        d[2] = (DEV_FLAG_FILES | DEV_FLAG_SD_READY) as u8;
+        d[12..18].copy_from_slice(b"MONO42");
+        d[44..54].copy_from_slice(b"V261219R2\0");
+        d[98] = 27;
+        d[99] = 0xFF;
+        d[112..117].copy_from_slice(b"timer");
+        d[148..150].copy_from_slice(&1024u16.to_le_bytes());
+        d[168..172].copy_from_slice(&0x60FC74FAu32.to_le_bytes());
+        let i = DevInfo::parse(&d).unwrap();
+        assert_eq!((i.model.as_str(), i.version.as_str(), i.cur_game.as_str(), i.fps), ("MONO42", "V261219R2", "timer", 27));
+        assert!(i.has(DEV_FLAG_FILES) && !i.has(DEV_FLAG_GAME));
+        assert_eq!((i.max_data, i.asset_crc), (1024, 0x60FC74FA));
+        assert!(DevInfo::parse(&d[..100]).is_err());
+
+        let p = Ping::parse(&[0x80, 0, 1, 0, 0, 0, 7, 0, 0, 0]).unwrap();
+        assert_eq!((p.flags, p.uptime_ms, p.event_seq), (0x80, 1, 7));
+
+        let mut e = vec![1u8];
+        let mut id = [0u8; 32];
+        id[..5].copy_from_slice(b"cube1");
+        e.extend_from_slice(&id);
+        e.push(1);
+        e.extend_from_slice(b"main.lua:3: boom");
+        assert_eq!(Event::parse(&e), Some(Event::GameEnd { id: "cube1".into(), reason: 1, error: "main.lua:3: boom".into() }));
+        assert_eq!(Event::parse(&[4, 3, 0, 0, 0, 11, 0]), Some(Event::ListChanged { gen: 3, count: 11 }));
+
+        // LS: 칸 하나 (폴더 "games")
+        let mut l = vec![0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 5];
+        l.extend_from_slice(b"games");
+        let (st, en, more) = parse_ls(&l).unwrap();
+        assert_eq!((st, more), (0, false));
+        assert_eq!(en, vec![LsEntry { dir: true, size: 0, name: "games".into() }]);
+
+        // GAME_LIST: SD 게임 하나, 저장 있음
+        let mut g = Vec::new();
+        g.extend_from_slice(&5u32.to_le_bytes());
+        g.extend_from_slice(&[1, 0, 0, 0, 1, 0]);
+        g.extend_from_slice(&[1, 1]);
+        g.extend_from_slice(&1000u32.to_le_bytes());
+        g.extend_from_slice(&60u32.to_le_bytes());
+        for t in ["molly", "몰리", "0.1.0", "molly"] {
+            g.push(t.len() as u8);
+            g.extend_from_slice(t.as_bytes());
+        }
+        let gl = GameList::parse(&g).unwrap();
+        assert_eq!((gl.gen, gl.total, gl.games.len()), (5, 1, 1));
+        let m = &gl.games[0];
+        assert!(!m.builtin && m.has_save && !m.running);
+        assert_eq!((m.id.as_str(), m.title.as_str(), m.size, m.save_size), ("molly", "몰리", 1000, 60));
+    }
 }
+
 
