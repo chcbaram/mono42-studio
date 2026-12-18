@@ -7,5 +7,6 @@
   "fps": 27,
   "entry": "main.lua",
   "template": "blank",
-  "cover": "cover.pbm"
+  "cover": "cover.pbm",
+  "builtin": true
 }

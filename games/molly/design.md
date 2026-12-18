@@ -17,6 +17,10 @@
 | 음악 | `songs.lua`: 「징글벨」 (J. Pierpont 1857, 후렴 16 마디, 4/4) · 「We Wish You a Merry Christmas」 (영국 민요, 8 마디, 3/4). 둘 다 저작권이 끝난 곡, 음은 직접 적음. 파트 1 멜로디 (bell / epiano) · 2 베이스 · 10 드럼, 8분음표 = `fps() * 0.24` 프레임 (27 fps 면 6), 반복 |
 | 효과음 · 진동 | 점프 (tri 미끄러짐), 착지 (noise), 인사 (도미솔도), 선물 (네모 둘 · 튈 때 noise). 진동은 높이 뛴 착지 40 ms · 선물 튈 때 30 ms 만 |
 
+## 배포
+
+**기본 펌웨어에 넣지 않는다** (사용자 결정, 2026-12-18) — `cart.json` 의 `"builtin": false`. 펌웨어 빌드는 `tools/builtin-games.py` 로 builtin 게임만 넣으니 여기에 들지 않고, 원하는 사람만 받아서 기기 게임 영역에 올린다 (Studio 기기 업데이트 · 게임 올리기가 생기면 그 경로로). Studio File ▸ Examples 에는 있다.
+
 ## 파일 구조
 
 | 파일 | 내용 |

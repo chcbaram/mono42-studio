@@ -71,6 +71,7 @@ struct InfoDlg {
     author: String,
     version: String,
     fps: u32,
+    builtin: bool,
     err: Option<String>,
     place: bool,
 }
@@ -1135,6 +1136,7 @@ impl App {
             author: c.author.clone(),
             version: c.version.clone(),
             fps: c.fps,
+            builtin: c.builtin,
             err: None,
             place: true,
         });
@@ -1150,7 +1152,7 @@ impl App {
             (c, None) => (format!("{c} (200×150)"), Tone::Dim),
             (_, Some(e)) => (e, Tone::Err),
         };
-        theme::window_centered(ctx, "Game info", &mut open, [460.0, 260.0], d.place, [true, false], |ui| {
+        theme::window_centered(ctx, "Game info", &mut open, [460.0, 290.0], d.place, [true, false], |ui| {
             ui.label(theme::text(ui, "cart.json — 기기 런처에 보이는 정보", Tone::Dim));
             ui.add_space(6.0);
             egui::Grid::new("game_info").num_columns(2).show(ui, |ui| {
@@ -1168,6 +1170,11 @@ impl App {
                 ui.end_row();
                 theme::field(ui, "cover");
                 ui.label(theme::text(ui, &cover.0, cover.1)).on_hover_text("cover.pbm — tools/png2cover.py (docs/13-cover.md)");
+                ui.end_row();
+                theme::field(ui, "builtin");
+                ui.checkbox(&mut d.builtin, "Include in default firmware").on_hover_text(
+                    "켜면 펌웨어 빌드가 이 게임을 기본 내장 (tools/builtin-games.py). 끄면 원하는 사람만 받아서 기기에 올린다",
+                );
                 ui.end_row();
             });
             if let Some(e) = &d.err {
@@ -1187,7 +1194,7 @@ impl App {
         open &= !cancel;
         if save {
             self.save_current();
-            match self.project.update_cart(&d.title, &d.author, &d.version, d.fps) {
+            match self.project.update_cart(&d.title, &d.author, &d.version, d.fps, d.builtin) {
                 Ok(()) => {
                     self.watch = self.project.snapshot();
                     if self.open_file == project::CART {
@@ -1572,6 +1579,10 @@ impl App {
                     .on_hover_text("Project > Game info… 에서 고친다");
                 ui.end_row();
             }
+            theme::field(ui, "builtin");
+            ui.label(theme::text(ui, if self.project.cart.builtin { "yes — default firmware" } else { "no — download only" }, Tone::Dim))
+                .on_hover_text("cart.json 의 builtin (Project > Game info… 에서 고친다)");
+            ui.end_row();
             theme::field(ui, "folder");
             match &self.project.dir {
                 // 한 줄로: 홈은 ~, 넘치면 앞 폴더를 …/ 로 접는다 (프로젝트 폴더 이름은 늘 보이게). 전체는 마우스를 올리면

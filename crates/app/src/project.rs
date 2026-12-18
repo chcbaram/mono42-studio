@@ -44,6 +44,9 @@ pub struct Cart {
     /// 기기 런처 표지 (카트 폴더 안 PBM P4 200×150, `tools/png2cover.py`, docs/13-cover.md). 없으면 기기가 게임 화면을 찍어 만든다.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub cover: String,
+    /// 기본 펌웨어에 내장할 게임인가 (없으면 false = 원하는 사람만 받아서 올림). 펌웨어 빌드가 `tools/builtin-games.py` 로 읽는다.
+    #[serde(default)]
+    pub builtin: bool,
 }
 
 fn default_version() -> String {
@@ -471,7 +474,7 @@ impl Project {
     }
 
     /// 게임 정보 (Project > Game info) 를 cart.json 에 쓴다. 그 칸만 바꾸고 나머지 (모르는 칸 포함) 는 그대로.
-    pub fn update_cart(&mut self, title: &str, author: &str, version: &str, fps: u32) -> Result<(), String> {
+    pub fn update_cart(&mut self, title: &str, author: &str, version: &str, fps: u32, builtin: bool) -> Result<(), String> {
         let (title, author, version) = (title.trim(), author.trim(), version.trim());
         if title.is_empty() {
             return Err("title 이 비어 있음".into());
@@ -489,6 +492,7 @@ impl Project {
         o.insert("author".into(), author.into());
         o.insert("version".into(), version.into());
         o.insert("fps".into(), fps.into());
+        o.insert("builtin".into(), builtin.into());
         let mut out = serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?;
         out.push(b'\n');
         self.write(CART, &out).map_err(|e| format!("{CART}: {e}"))?;
@@ -670,11 +674,14 @@ mod tests {
         assert_eq!(p.cart.template, "collect");
         assert_eq!(p.cart.author, DEFAULT_AUTHOR);
         let mut p = p;
-        p.update_cart(" 별 로봇 ", "누군가", "0.2.0", 30).unwrap();
+        assert!(!p.cart.builtin, "새 프로젝트는 내장 아님");
+        p.update_cart(" 별 로봇 ", "누군가", "0.2.0", 30, true).unwrap();
         assert_eq!((p.cart.title.as_str(), p.cart.author.as_str(), p.cart.version.as_str(), p.cart.fps), ("별 로봇", "누군가", "0.2.0", 30));
-        assert_eq!(Project::open(&d).unwrap().cart.author, "누군가", "파일에 썼다");
-        assert!(p.update_cart("", "a", "1", 27).is_err());
-        assert!(p.update_cart("t", "a", "1", 0).is_err());
+        assert!(p.cart.builtin);
+        let back = Project::open(&d).unwrap().cart;
+        assert_eq!((back.author.as_str(), back.builtin), ("누군가", true), "파일에 썼다");
+        assert!(p.update_cart("", "a", "1", 27, false).is_err());
+        assert!(p.update_cart("t", "a", "1", 0, false).is_err());
         assert_eq!(p.cart.id, d.file_name().map(|n| slug(&n.to_string_lossy())).unwrap());
         assert_eq!(p.list(), vec!["CLAUDE.md", "cart.json", "design.md", "main.lua", "story.lua"]);
         assert!(p.read_string("story.lua").unwrap().contains("title = \"별 줍는 로봇\""));

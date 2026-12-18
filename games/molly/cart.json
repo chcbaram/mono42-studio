@@ -6,5 +6,6 @@
   "api": 1,
   "fps": 27,
   "entry": "main.lua",
-  "template": "blank"
+  "template": "blank",
+  "builtin": false
 }

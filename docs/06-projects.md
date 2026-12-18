@@ -29,8 +29,9 @@ robo-star/
 | `entry` | `main.lua` | 처음 불러올 파일 |
 | `template` | `""` | 만들 때 쓴 틀 |
 | `cover` | 없음 | 기기 런처 표지 `cover.pbm` (13 문서) |
+| `builtin` | `false` | **기본 펌웨어에 내장할 게임인가**. `true` 면 펌웨어 빌드가 넣고, `false` 면 원하는 사람만 받아서 기기에 올린다. 펌웨어는 `tools/builtin-games.py` (JSON: 게임마다 id · title · version · author · fps · entry · cover · files) 로 읽는다 — files 는 기기에 필요한 것만 (Lua · 표지 · 소리, `*.md` · `*.py` · `save.m42` · Studio 가 만드는 파일 · 숨은 파일 빼고). 지금 내장: cube · blocks · bricks · bugtap · tiltball · timer · piano (2026-12-18) |
 
-**Project ▸ Game info…** (2026-12-18): title · author · version · fps 를 고치는 창 (cover 는 상태만 보임). 저장하면 cart.json 의 그 칸만 바꾸고 (모르는 칸은 그대로), 편집기에 cart.json 이 열려 있으면 다시 읽고 다시 실행한다. 편집기에서 cart.json 을 직접 고쳐도 된다.
+**Project ▸ Game info…** (2026-12-18): title · author · version · fps · builtin (Include in default firmware) 을 고치는 창 (cover 는 상태만 보임). 왼쪽 PROJECT 칸에 BUILTIN 줄 (yes — default firmware / no — download only). 저장하면 cart.json 의 그 칸만 바꾸고 (모르는 칸은 그대로), 편집기에 cart.json 이 열려 있으면 다시 읽고 다시 실행한다. 편집기에서 cart.json 을 직접 고쳐도 된다.
 
 ## 틀 (템플릿) — 비슷한 흐름에 나만의 캐릭터 · 스토리
 
