@@ -87,6 +87,29 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 
 2026-12-19 사용자 요청으로 로드맵에 넣음 — **아직 만들지 않는다** (사용자: 대기). 펌웨어 60 (장치 프로토콜) · 61 (파일 주고받기) · 62 (RUN / STOP / SHOT / LOG) 뒤, 펌웨어 63 (studio 쪽 연결) 과 같이.
 
+**펌웨어 60 (장치 프로토콜) 됨** — mono42 886dc49, V261219R49. 정본 mono42 `firmware/docs/60-device-protocol.md` 2 · 3절 (참조 구현 `tools/cmdproto.py` · `tools/dev.py`). Studio 가 붙일 때 알아 둘 것:
+- 대역 0x00xx 부트 · 0x01xx 장치 · 0x02xx 파일 (61) · 0x03xx 게임 (62). 부트로더는 DEV_INFO 없음 (INFO.mode 로 구분)
+- DEV_INFO 0x0100 → 172 B (뒤에 더하기만, 길면 앞부분만 읽기): 버전 · 플래그 · 화면 · fps · 배터리 · 게임 수 · SD / lfs 용량 · 도는 게임 · Lua 힙 한도 · SRAM 몫 · 자산 ver · crc
+- **PING 0x0101 을 1 초마다** — 받은 뒤 3 초 동안 런처 상단 Studio 아이콘 (DTR 은 더 이상 보지 않는다). 응답의 event_seq 가 건너뛰면 DEV_INFO 다시
+- DEV_EVENT 0x0130 (TYPE EVENT): GAME_START · GAME_END (이유 · 오류 글자) · SD_IN · SD_OUT · LIST_CHANGED · GAME_LOG (62)
+- Studio 가 CDC 1 을 늘 열면 펌웨어 PC 도구는 포트를 못 연다 → Studio 에 Release port 를 둔다
+
+**펌웨어 61 (파일 주고받기) 됨** — mono42 31ffacb, V261219R2 (버전은 날짜마다 R1 부터). 정본 mono42 `firmware/docs/61-file-transfer.md` 2절 표, 참조 구현 `tools/files.py` (install 흐름 3절). DEV_INFO flags b2 FILES = 1 이면 있음.
+
+| 번호 | 명령 | 요점 |
+|---|---|---|
+| 0x0200 | LS | [start][path] → 항목 (dir · size · 날짜 · 이름), 이어 받기 |
+| 0x0201 | CRC | [path] → size · crc32 — 바뀐 파일만 보내기 |
+| 0x0202 ~ 0x0205 | PUT_BEGIN · DATA · END · ABORT | 한 파일 4 MB 까지. PSRAM 에 모았다가 END 에서 crc 맞으면 원자적 저장, 폴더 자동. 끊기면 버림 |
+| 0x0206 · 0x0207 | GET_BEGIN · GET_DATA | |
+| 0x0208 · 0x0209 | RM (폴더째 선택) · MKDIR | `/` · `/games` 는 막음 |
+| 0x0210 | GAME_LIST | gen · 게임마다 내장 / SD · 저장 있음 · 도는 중 · 크기 · 저장 크기 · id · title · version · 폴더. gen 이 바뀌면 처음부터 |
+| 0x0211 · 0x0212 | GAME_RM (저장 남김 선택) · GAME_SCAN | |
+| 0x0218 ~ 0x021A | SAVE_GET · SAVE_PUT · SAVE_DEL | id 로 — 내장 (lfs) · SD 를 기기가 가린다 |
+| 0x0102 | TIME_SET | epoch u32 UTC · 시간대 분 i16 (15 분 단위) |
+
+오류 0x0060 ~ 0x006B: NO_SD · NOT_FOUND · EXISTS · NO_SPACE · BUILTIN · GAME_RUNNING · CRC · IO · BAD_ARG · NO_MEM · NOT_EMPTY · NO_SESSION. 실측: games/baram 105 파일 11.8 MB 설치 39 초 (약 300 KB/s), 다시 보내면 CRC 견주기만 3.9 초.
+
 **Studio — Device ▸ Device games… 창**
 
 | 칸 | 내용 |
@@ -104,6 +127,10 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 - `rm` — 게임 폴더 지우기 (안의 파일까지), 저장을 남길지 선택
 - 게임 목록 응답 — 폴더마다 cart.json 의 id · 제목 · 버전, 전체 크기, 저장 있음, 내장 여부
 - 내장 게임 폴더 지우기는 막기 (저장만 지울 수 있음 — 플래시 lfs `save/<id>.m42`)
+- 보내다 끊김 정리 · 설치 중 감추기 · 기기 시계 (2026-12-19 부탁, 펌웨어 61 에 넣기로 — 번호는 가안, 최종 형식은 61 끝에):
+  - PUT 은 기기 PSRAM 에 모았다가 PUT_END 에서 crc 가 맞을 때만 원자적으로 씀 (`.tmp` → 이름 바꾸기) — SD 에 반쪽 파일이 남지 않음. PUT_ABORT (가안 0x0205), 10 초 조용하거나 CDC 1 이 닫히면 기기가 버림
+  - `cart.json` 이 없는 폴더는 게임이 아님 → **Studio 는 `cart.json` 을 맨 마지막에 보낸다**. `/games` 가 바뀌면 1 초 뒤 기기가 다시 읽고 LIST_CHANGED. 도는 게임 폴더 쓰기 · 지우기는 GAME_RUNNING 오류
+  - TIME_SET 0x0102: epoch 초 u32 (UTC) + 시간대 분 i16 — Studio 가 연결할 때 PC 시각으로
 
 펌웨어 세션이 61 로드맵에 rm · 게임 목록 응답 · 내장 보호 · 저장 받기를 적었다 (5e1df64, 형식은 61 때 같이). 플래시 배치 (5e1df64): 자산 0x620000 2 MB · 게임 영역 0x820000 ~ 0xF80000 (7.3 MB) · lfs 0xF80000 ~ 512 KB. Studio 는 배치를 박아 두지 않고 INFO 에서 받는다
 
