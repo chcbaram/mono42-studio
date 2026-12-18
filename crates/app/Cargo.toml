@@ -12,6 +12,8 @@ rust-version.workspace = true
 mono42-runtime-sys.workspace = true
 mono42-assets.workspace = true
 mono42-mcp.workspace = true
+mono42-proto.workspace = true
+serialport = "4.10"
 eframe = { version = "0.37", features = ["persistence"] }
 png = "0.18"
 serde = { version = "1", features = ["derive"] }

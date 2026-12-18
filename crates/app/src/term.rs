@@ -137,8 +137,9 @@ struct Shared {
 pub struct Term {
     shared: Arc<Mutex<Shared>>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
-    master: Box<dyn MasterPty + Send>,
-    child: Box<dyn portable_pty::Child + Send + Sync>,
+    /// pty (Claude Code) 면 있음. 기기 CLI (시리얼) 면 None.
+    master: Option<Box<dyn MasterPty + Send>>,
+    child: Option<Box<dyn portable_pty::Child + Send + Sync>>,
     size: (u16, u16),
     pub dir: PathBuf,
     /// 조합 중인 한글 (IME preedit).
@@ -206,44 +207,44 @@ impl Term {
         let pair = pty.openpty(size).map_err(|e| format!("pty: {e}"))?;
         let child = pair.slave.spawn_command(command(dir, prompt)?).map_err(|e| format!("spawn: {e}"))?;
         drop(pair.slave);
-        let mut reader = pair.master.try_clone_reader().map_err(|e| format!("pty reader: {e}"))?;
+        let reader = pair.master.try_clone_reader().map_err(|e| format!("pty reader: {e}"))?;
         let writer: Arc<Mutex<Box<dyn Write + Send>>> =
             Arc::new(Mutex::new(pair.master.take_writer().map_err(|e| format!("pty writer: {e}"))?));
         let shared = Arc::new(Mutex::new(Shared {
             parser: vt100::Parser::new_with_callbacks(nz(rows), nz(cols), SCROLLBACK, Replies::default()),
             exited: false,
         }));
-        let (sh, wr) = (shared.clone(), writer.clone());
-        std::thread::Builder::new()
-            .name("term-reader".into())
-            .spawn(move || {
-                let mut buf = [0u8; 16 * 1024];
-                loop {
-                    let n = match reader.read(&mut buf) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => n,
-                    };
-                    let reply = {
-                        let mut s = sh.lock().unwrap_or_else(|e| e.into_inner());
-                        s.parser.process(&buf[..n]);
-                        std::mem::take(&mut s.parser.callbacks_mut().out)
-                    };
-                    if !reply.is_empty() {
-                        let _ = wr.lock().unwrap_or_else(|e| e.into_inner()).write_all(&reply);
-                    }
-                    ctx.request_repaint();
-                }
-                sh.lock().unwrap_or_else(|e| e.into_inner()).exited = true;
-                ctx.request_repaint();
-            })
-            .map_err(|e| e.to_string())?;
+        start_reader(&shared, &writer, Box::new(reader), ctx, false)?;
         Ok(Self {
             shared,
             writer,
-            master: pair.master,
-            child,
+            master: Some(pair.master),
+            child: Some(child),
             size: (rows, cols),
             dir: dir.to_path_buf(),
+            preedit: String::new(),
+            sel: None,
+            drop_hover: false,
+        })
+    }
+
+    /// 기기 CLI: 시리얼 포트 (MONO42 CDC 0) 를 터미널 화면에 붙인다. 포트가 사라지면 (리셋 · 뽑음) `exited`.
+    pub fn open_serial(port: &str, ctx: egui::Context, rows: u16, cols: u16) -> Result<Self, String> {
+        let sp = serialport::new(port, 115_200).timeout(std::time::Duration::from_millis(50)).open().map_err(|e| format!("{port}: {e}"))?;
+        let reader = sp.try_clone().map_err(|e| format!("{port}: {e}"))?;
+        let writer: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(Box::new(sp)));
+        let shared = Arc::new(Mutex::new(Shared {
+            parser: vt100::Parser::new_with_callbacks(nz(rows), nz(cols), SCROLLBACK, Replies::default()),
+            exited: false,
+        }));
+        start_reader(&shared, &writer, Box::new(reader), ctx, true)?;
+        Ok(Self {
+            shared,
+            writer,
+            master: None,
+            child: None,
+            size: (rows, cols),
+            dir: PathBuf::from(port),
             preedit: String::new(),
             sel: None,
             drop_hover: false,
@@ -258,7 +259,7 @@ impl Term {
 
     /// 프로그램이 끝났나.
     pub fn exited(&mut self) -> bool {
-        self.shared.lock().unwrap_or_else(|e| e.into_inner()).exited || matches!(self.child.try_wait(), Ok(Some(_)))
+        self.shared.lock().unwrap_or_else(|e| e.into_inner()).exited || self.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(Some(_))))
     }
 
     pub fn title(&self) -> String {
@@ -276,7 +277,9 @@ impl Term {
             return;
         }
         self.size = (rows, cols);
-        let _ = self.master.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
+        if let Some(m) = &self.master {
+            let _ = m.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
+        }
         self.shared.lock().unwrap_or_else(|e| e.into_inner()).parser.screen_mut().set_size(nz(rows), nz(cols));
         self.sel = None;
     }
@@ -551,9 +554,68 @@ impl Term {
     }
 }
 
+/// 읽는 스레드: 받은 바이트를 화면 (vt100) 에 넣고, 터미널이 보낼 답 (커서 위치 등) 은 바로 쓴다.
+/// 시리얼은 기다리다 시간이 다 되면 TimedOut 을 주므로 그것은 끝이 아니다.
+/// `lf_cr`: 줄바꿈 (LF) 만 오면 줄 앞으로도 (기기 CLI 는 "\n" 만 보낸다 — 터미널 앱의 "LF 에 CR 붙이기")
+fn start_reader(
+    shared: &Arc<Mutex<Shared>>,
+    writer: &Arc<Mutex<Box<dyn Write + Send>>>,
+    mut reader: Box<dyn Read + Send>,
+    ctx: egui::Context,
+    lf_cr: bool,
+) -> Result<(), String> {
+    let (sh, wr) = (shared.clone(), writer.clone());
+    std::thread::Builder::new()
+        .name("term-reader".into())
+        .spawn(move || {
+            let mut buf = [0u8; 16 * 1024];
+            let mut last_cr = false;
+            loop {
+                let n = match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => n,
+                    Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) => continue,
+                    Err(_) => break,
+                };
+                let fixed;
+                let bytes = if lf_cr && buf[..n].contains(&b'\n') {
+                    let mut v = Vec::with_capacity(n + 16);
+                    let mut prev = last_cr;
+                    for &b in &buf[..n] {
+                        if b == b'\n' && !prev {
+                            v.push(b'\r');
+                        }
+                        prev = b == b'\r';
+                        v.push(b);
+                    }
+                    fixed = v;
+                    &fixed[..]
+                } else {
+                    &buf[..n]
+                };
+                last_cr = buf[n - 1] == b'\r';
+                let reply = {
+                    let mut s = sh.lock().unwrap_or_else(|e| e.into_inner());
+                    s.parser.process(bytes);
+                    std::mem::take(&mut s.parser.callbacks_mut().out)
+                };
+                if !reply.is_empty() {
+                    let _ = wr.lock().unwrap_or_else(|e| e.into_inner()).write_all(&reply);
+                }
+                ctx.request_repaint();
+            }
+            sh.lock().unwrap_or_else(|e| e.into_inner()).exited = true;
+            ctx.request_repaint();
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 impl Drop for Term {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        if let Some(c) = &mut self.child {
+            let _ = c.kill();
+        }
     }
 }
 

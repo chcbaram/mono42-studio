@@ -14,7 +14,7 @@ rust-version = "1.85"
 mono42-runtime-sys = { path = "crates/runtime-sys" }
 mono42-assets = { path = "crates/assets" }
 mono42-mcp = { path = "crates/mcp" }
-# app 이 쓰기 시작하면 추가: mono42-proto (crates/proto)
+mono42-proto = { path = "crates/proto" }
 
 [profile.release]
 lto = "thin"

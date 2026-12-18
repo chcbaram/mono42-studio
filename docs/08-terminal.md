@@ -75,6 +75,10 @@ Studio ──(portable-pty: macOS·Linux pty / Windows ConPTY)──► /bin/bas
 
 개발용: `MONO42_TERM_POS=bottom|right` 로 자리, `MONO42_TERM_START=1` 이면 Studio 가 켜질 때 터미널을 켠다, `MONO42_TERM_CMD="..."` 이면 claude 대신 그 명령 (`bash -c`).
 
+## 시리얼 (DEVICE CLI 탭)
+
+같은 `Term` 이 셸 대신 시리얼 포트도 받는다 (`Term::open_serial`, 115200, 읽기 50 ms 마다 시간 넘김은 끝이 아님). 기기 CLI 는 줄바꿈을 LF 로만 보내서 읽는 쪽이 CR 을 붙인다. 아래 패널 DEVICE CLI 탭이 쓴다 — [14-device-update.md](14-device-update.md).
+
 ## 시험
 
 | 시험 | 내용 |

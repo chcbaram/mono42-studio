@@ -34,7 +34,7 @@ mono42-studio/
 │  ├─ runtime-sys/         /runtime 의 C 소스 + Lua 를 cc 로 빌드해 링크, 안전한 감싸기 `Vm`, 내장 글꼴 등록
 │  ├─ assets/              에셋 변환 (의존성 없음): BDF 읽기 · .m42f 쓰기 · 글자 범위 (05 문서)
 │  ├─ mcp/                 MCP 프로토콜 (JSON-RPC 2.0 stdio, 의존성 serde_json 만). 도구는 app 이 준다 (07 문서)
-│  └─ proto/               USB CDC 프로토콜 (no_std, 지금은 화면 크기 · CRC32 만)
+│  └─ proto/               USB CDC 패킷 프로토콜 (no_std — 패킷 · 파서 · INFO · 앱 TAG · M42A 머리, 14 문서)
 ├─ runtime/                게임 런타임 C 소스 한 벌 — 펌웨어와 시뮬레이터가 같이 쓴다 (02 문서)
 │  ├─ include/m42.h        공개 헤더
 │  ├─ src/                 엔진 (그리기 · 글자 · 스프라이트 · 버튼 · 기록 · 맵 · 대화창 · 저장 · Lua 바인딩)
@@ -68,7 +68,7 @@ mono42-studio (app) ──► mono42-assets  (font 하위 명령)
                     ──► mono42-runtime-sys ──► runtime/ (C) + runtime/lua/src (Lua)
                          (cc 로 정적 라이브러리 두 개: m42lua · mono42runtime)
                     ──► mono42-mcp     (mcp 하위 명령)
-mono42-proto  아직 app 이 쓰지 않음 (USB 단계에서 연결)
+mono42-proto  app 의 기기 업데이트 (device.rs) 가 씀
 ```
 
 - `runtime-sys/build.rs` 는 `runtime/lua/src/*.c` 와 `runtime/src/*.c` 를 **폴더째 모두** 빌드한다.
@@ -80,7 +80,7 @@ mono42-proto  아직 app 이 쓰지 않음 (USB 단계에서 연결)
 | 할 일 | 명령 |
 |---|---|
 | 앱 실행 | `cargo run` (빠르게: `cargo run --release`) |
-| 전체 시험 | `cargo test` — runtime-sys 26개 (그리기 · 한글 · 스프라이트 · 버튼 · 오류 · 무한 반복 · 힙 한도 · 난수 · 회색 · 글꼴 · require · 저장 · 맵 · 대화창 · 소리 · 악기 · MIDI · 터치 · 진동 · 기울기 · 시각), assets 4개 (BDF · .m42f · 글자 범위), app 40개 (… · MCP 도구 · 찾기 · 문법 색 · 터미널 · RPG 킷 · games/baram · 예제 아홉 · 입력 기록 문법), mcp 3개 (프로토콜 · base64), proto 2개 |
+| 전체 시험 | `cargo test` — runtime-sys 26개 (그리기 · 한글 · 스프라이트 · 버튼 · 오류 · 무한 반복 · 힙 한도 · 난수 · 회색 · 글꼴 · require · 저장 · 맵 · 대화창 · 소리 · 악기 · MIDI · 터치 · 진동 · 기울기 · 시각), assets 4개 (BDF · .m42f · 글자 범위), app 40개 (… · MCP 도구 · 찾기 · 문법 색 · 터미널 · RPG 킷 · games/baram · 예제 아홉 · 입력 기록 문법), mcp 3개 (프로토콜 · base64), proto 6개 |
 | 정적 검사 | `cargo clippy --all-targets` (경고 0 유지) |
 | 서식 | `cargo fmt` |
 | 기기용 컴파일 확인 | `tools/arm-check.sh` — arm-none-eabi-gcc, Cortex-M33, 펌웨어와 같은 `-Wall`. 링크는 안 함 |

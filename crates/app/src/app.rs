@@ -16,6 +16,8 @@ const KEY_THEME: &str = "theme";
 const KEY_FONT: &str = "font_px";
 const KEY_RLCD: &str = "rlcd_view";
 const KEY_FRAME: &str = "device_frame";
+const KEY_FW_BIN: &str = "device_fw_bin";
+const KEY_ASSET_BIN: &str = "device_asset_bin";
 const KEY_SOUND: &str = "sound";
 const KEY_PROJECT: &str = "project_dir";
 const KEY_ROOT: &str = "projects_root";
@@ -130,6 +132,10 @@ pub struct App {
     new_dlg: Option<NewDlg>,
     tpl_dlg: Option<TplDlg>,
     info_dlg: Option<InfoDlg>,
+    /// Device > Device update… 창과 마지막에 고른 파일 (펌웨어 묶음 · 글꼴 자산).
+    update_dlg: Option<crate::update_ui::UpdateDlg>,
+    fw_bin: String,
+    asset_bin: String,
     sim: Sim,
     sim_tex: Option<TextureHandle>,
     about: bool,
@@ -141,6 +147,12 @@ pub struct App {
     /// Studio 안 터미널 (아래 패널 TERMINAL 탭) 과 그 탭을 보고 있는지.
     term: Option<crate::term::Term>,
     bottom_term: bool,
+    /// 아래 패널 DEVICE CLI 탭 (기기 USB CDC 0 = CLI 를 터미널 화면에) 과 그 탭을 보고 있는지.
+    dev_cli: Option<crate::term::Term>,
+    bottom_dev: bool,
+    dev_cli_err: Option<String>,
+    /// 끊긴 뒤 (기기 리셋 · 업데이트) 다시 붙어 보는 때.
+    dev_cli_retry: Instant,
     /// 터미널 자리: 오른쪽 끝 패널 (VS Code 의 Claude Code 처럼) / 아래 패널 탭. View > Terminal position.
     term_right: bool,
     /// 오른쪽 터미널 패널을 보이나.
@@ -203,6 +215,9 @@ impl App {
             new_dlg: None,
             tpl_dlg: None,
             info_dlg: None,
+            update_dlg: None,
+            fw_bin: get(KEY_FW_BIN).unwrap_or_default(),
+            asset_bin: get(KEY_ASSET_BIN).unwrap_or_default(),
             sim: Sim::new(),
             sim_tex: None,
             about: false,
@@ -210,6 +225,10 @@ impl App {
             ask: None,
             term: None,
             bottom_term: false,
+            dev_cli: None,
+            bottom_dev: false,
+            dev_cli_err: None,
+            dev_cli_retry: Instant::now(),
             // MONO42_TERM_POS=bottom|right 는 개발 · 캡처용
             term_right: std::env::var("MONO42_TERM_POS")
                 .ok()
@@ -235,6 +254,21 @@ impl App {
         // 개발 · 캡처용: MONO42_DIALOG=info 면 Game info 창을 바로 연다
         if std::env::var("MONO42_DIALOG").as_deref() == Ok("info") {
             app.info_dialog();
+        }
+        if std::env::var("MONO42_DIALOG").as_deref() == Ok("cli") {
+            app.bottom_dev = true;
+            app.show_console = true;
+            app.connect_dev_cli(&cc.egui_ctx);
+        }
+        if std::env::var("MONO42_DIALOG").as_deref() == Ok("update") {
+            // MONO42_FW_BIN · MONO42_ASSET_BIN 으로 파일을 미리 채운다 (캡처용)
+            if let Ok(f) = std::env::var("MONO42_FW_BIN") {
+                app.fw_bin = f;
+            }
+            if let Ok(f) = std::env::var("MONO42_ASSET_BIN") {
+                app.asset_bin = f;
+            }
+            app.update_dlg = Some(crate::update_ui::UpdateDlg::new(app.fw_bin.clone(), app.asset_bin.clone(), &cc.egui_ctx));
         }
         if let Some(e) = open_err {
             app.sim.note(format!("지난 프로젝트를 열지 못함: {e}"), true);
@@ -1005,29 +1039,100 @@ impl App {
         }
     }
 
-    /// 아래 패널 머리: CONSOLE | TERMINAL 탭, 터미널이면 켜기 · 끄기.
-    /// 아래 패널 머리: 다른 패널과 같은 구역 제목 막대. 터미널이 아래에 있으면 막대 안에 CONSOLE | TERMINAL 탭.
+    /// 아래 패널 머리: 다른 패널과 같은 구역 제목 막대 안에 CONSOLE | TERMINAL | DEVICE CLI 탭
+    /// (터미널이 오른쪽에 있으면 CONSOLE | DEVICE CLI). 탭마다 오른쪽에 켜기 · 끄기.
     fn bottom_tabs(&mut self, ui: &mut egui::Ui) {
-        if self.term_right {
-            theme::section(ui, "Console");
-            return;
-        }
         let bar = theme::section(ui, "");
         let mut start = false;
+        let mut connect = false;
+        let tabs: &[(u8, &str)] =
+            if self.term_right { &[(0, "CONSOLE"), (2, "DEVICE CLI")] } else { &[(0, "CONSOLE"), (1, "TERMINAL"), (2, "DEVICE CLI")] };
+        let cur = if self.bottom_dev { 2 } else if self.bottom_term { 1 } else { 0 };
         in_bar(ui, bar, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            for (term, name) in [(false, "CONSOLE"), (true, "TERMINAL")] {
-                let on = self.bottom_term == term;
+            for &(k, name) in tabs {
+                let on = cur == k;
                 let t = theme::text(ui, name, if on { Tone::Head } else { Tone::Dim });
                 if ui.add(egui::Button::new(t).frame(on).selected(on)).clicked() {
-                    self.bottom_term = term;
+                    self.bottom_term = k == 1;
+                    self.bottom_dev = k == 2;
                 }
             }
         });
-        if self.bottom_term {
+        if self.bottom_dev {
+            in_bar(ui, bar, egui::Layout::right_to_left(egui::Align::Center), |ui| connect = self.dev_cli_controls(ui));
+        } else if self.bottom_term {
             in_bar(ui, bar, egui::Layout::right_to_left(egui::Align::Center), |ui| start = self.term_controls(ui));
         }
         if start {
             self.start_term(ui.ctx(), None);
+        }
+        if connect {
+            self.connect_dev_cli(ui.ctx());
+        }
+    }
+
+    /// DEVICE CLI 머리 오른쪽: Disconnect · Connect / Reconnect · 상태 · 포트. 붙기를 눌렀으면 true.
+    /// 끊겼으면 (기기 리셋 · 업데이트로 포트가 사라짐) 1 초마다 다시 붙어 본다.
+    fn dev_cli_controls(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut connect = false;
+        let exited = self.dev_cli.as_mut().is_some_and(|t| t.exited());
+        if exited && self.dev_cli_retry.elapsed() > Duration::from_secs(1) {
+            self.dev_cli_retry = Instant::now();
+            if crate::device::find_cli_port().is_some() {
+                connect = true;
+            }
+            ui.ctx().request_repaint_after(Duration::from_secs(1));
+        }
+        if self.dev_cli.is_some() && ui.button("Disconnect").clicked() {
+            self.dev_cli = None;
+        }
+        let l = if self.dev_cli.is_some() { "Reconnect" } else { "Connect" };
+        if ui.button(l).clicked() {
+            connect = true;
+        }
+        if let Some(t) = &self.dev_cli {
+            let (st, tone) = if exited { ("끊김 — 기다리는 중", Tone::Warn) } else { ("● 연결됨", Tone::Ok) };
+            ui.add(egui::Label::new(theme::text(ui, st, tone)).selectable(false));
+            ui.add(egui::Label::new(theme::text(ui, t.dir.display().to_string(), Tone::Dim)).truncate().selectable(false));
+        } else if let Some(e) = &self.dev_cli_err {
+            ui.add(egui::Label::new(theme::text(ui, e, Tone::Err)).truncate().selectable(false));
+        }
+        connect
+    }
+
+    fn connect_dev_cli(&mut self, ctx: &egui::Context) {
+        self.dev_cli = None;
+        let Some(port) = crate::device::find_cli_port() else {
+            self.dev_cli_err = Some("기기를 찾지 못했다 (USB CAFE:4D42 / 4D43)".into());
+            return;
+        };
+        match crate::term::Term::open_serial(&port, ctx.clone(), 24, 80) {
+            Ok(t) => {
+                self.dev_cli = Some(t);
+                self.dev_cli_err = None;
+                ctx.memory_mut(|m| m.request_focus(dev_cli_id()));
+                // 프롬프트가 보이게 빈 줄 하나 (MONO42_CLI_SEND = 붙자마자 보낼 명령, 캡처용)
+                if let Some(t) = &self.dev_cli {
+                    t.write(b"\r");
+                    if let Ok(c) = std::env::var("MONO42_CLI_SEND") {
+                        t.write(format!("{c}\r").as_bytes());
+                    }
+                }
+            }
+            Err(e) => self.dev_cli_err = Some(format!("{e} — 다른 프로그램 (baram-term 등) 이 쥐고 있으면 놓는다")),
+        }
+    }
+
+    fn dev_cli_body(&mut self, ui: &mut egui::Ui) {
+        match &mut self.dev_cli {
+            Some(t) => t.ui(ui, dev_cli_id()),
+            None => {
+                theme::inset(ui, |ui| {
+                    let msg = "Connect 를 누르면 기기 CLI (USB CDC 0) 에 붙는다. 터미널을 눌러 키보드를 잡는다. \
+                               업데이트 (CDC 1) 와는 다른 포트라 같이 써도 된다. baram-term 이 이 포트를 쥐고 있으면 먼저 놓는다.";
+                    ui.add(egui::Label::new(theme::text(ui, msg, Tone::Dim)).wrap());
+                });
+            }
         }
     }
 
@@ -1404,6 +1509,10 @@ impl App {
                 }
             });
             theme::menu_top(ui, "Device", false, false, |ui, m| {
+                if ui.button(m.item("Device update…")).clicked() && self.update_dlg.is_none() {
+                    self.update_dlg = Some(crate::update_ui::UpdateDlg::new(self.fw_bin.clone(), self.asset_bin.clone(), ui.ctx()));
+                }
+                theme::menu_sep(ui);
                 let _ = ui.button(m.item("Connect…"));
                 let _ = ui.button(m.item("Push && run"));
                 let _ = ui.button(m.item("Screenshot"));
@@ -1890,11 +1999,19 @@ impl App {
             if self.term_right {
                 self.bottom_term = false;
             }
-            let (id, h) = if self.bottom_term { ("bottom_term", 380.0) } else { ("console", 160.0) };
+            let (id, h) = if self.bottom_dev {
+                ("bottom_dev", 300.0)
+            } else if self.bottom_term {
+                ("bottom_term", 380.0)
+            } else {
+                ("console", 160.0)
+            };
             egui::Panel::bottom(id).resizable(true).default_size(h).frame(theme::panel_frame(ui)).show(ui, |ui| {
                 self.bottom_tabs(ui);
                 ui.add_space(2.0);
-                if self.bottom_term {
+                if self.bottom_dev {
+                    self.dev_cli_body(ui);
+                } else if self.bottom_term {
                     self.term_body(ui);
                 } else {
                     let mut go = None;
@@ -2071,6 +2188,10 @@ fn term_id() -> egui::Id {
     egui::Id::unique("studio_terminal")
 }
 
+fn dev_cli_id() -> egui::Id {
+    egui::Id::unique("studio_device_cli")
+}
+
 fn editor_id() -> egui::Id {
     egui::Id::unique("editor")
 }
@@ -2081,6 +2202,8 @@ impl eframe::App for App {
         storage.set_string(KEY_FONT, self.font_px.to_string());
         storage.set_string(KEY_RLCD, if self.rlcd_view { "1" } else { "0" }.to_string());
         storage.set_string(KEY_FRAME, if self.device_frame { "1" } else { "0" }.to_string());
+        storage.set_string(KEY_FW_BIN, self.fw_bin.clone());
+        storage.set_string(KEY_ASSET_BIN, self.asset_bin.clone());
         storage.set_string(KEY_SOUND, if self.sound_on { "1" } else { "0" }.to_string());
         // MONO42_PROJECT 로 연 시험용 프로젝트는 "지난 프로젝트" 로 남기지 않는다
         if std::env::var_os("MONO42_PROJECT").is_none() {
@@ -2208,6 +2331,14 @@ impl eframe::App for App {
         self.new_dialog_ui(&ctx);
         self.template_dialog_ui(&ctx);
         self.info_dialog_ui(&ctx);
+        if let Some(d) = &mut self.update_dlg {
+            let open = d.ui(&ctx);
+            self.fw_bin = d.fw.path.clone();
+            self.asset_bin = d.asset.path.clone();
+            if !open {
+                self.update_dlg = None;
+            }
+        }
         self.pads.window_ui(&ctx);
     }
 }

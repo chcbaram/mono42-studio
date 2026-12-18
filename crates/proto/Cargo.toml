@@ -1,6 +1,6 @@
 [package]
 name = "mono42-proto"
-description = "MONO42 USB CDC CLI protocol (ls / put / get / run / stop / shot / log)"
+description = "MONO42 USB cmd packet protocol (CDC 1: INFO / VERSION / FW_* update, shared with the firmware bootloader)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

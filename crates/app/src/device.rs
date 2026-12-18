@@ -1,0 +1,451 @@
+//! 기기 연결 (USB CDC 1 = DATA 채널, cmd 패킷) 과 업데이트 (펌웨어 · 자산 = 글꼴).
+//!
+//! 흐름은 펌웨어 `firmware/mono42-fw/tools/download.py` 와 같다 (docs/14-device-update.md):
+//! 1. 64 KB 블록마다 FW_CRC 로 견준다 (앱이 돌고 있으면 앱에서). 모두 같으면 리셋 없이 끝.
+//! 2. 앱이면 FW_UPDATE → 부트로더 (CAFE:4D43) 로 다시 나타나길 기다려 붙는다.
+//! 3. 대상마다 FW_BEGIN → 바뀐 블록만 FW_ERASE · FW_WRITE (4 KB, 0xFF 뿐인 조각은 건너뜀, FW 의 TAG 조각은 맨 끝) → FW_END 의 CRC 확인.
+//! 4. FW_JUMP → 앱 (4D42) 이 다시 보이면 버전 확인.
+//!
+//! 일은 따로 스레드에서 하고, 화면에는 `Msg` 로 알린다.
+
+use mono42_proto as p;
+use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
+
+/// 화면으로 보내는 소식.
+#[derive(Debug, Clone)]
+pub enum Msg {
+    Log(String),
+    /// 진행 (0 ~ 1) 과 지금 하는 일
+    Progress(f32, String),
+    /// 기기 상태 (INFO · VERSION)
+    Board(Board),
+    /// 끝: Ok(요약) / Err(까닭)
+    Done(Result<String, String>),
+}
+
+#[derive(Debug, Clone)]
+pub struct Board {
+    pub port: String,
+    pub info: p::Info,
+    pub version: p::Version,
+}
+
+/// 보낼 것.
+#[derive(Debug, Clone, Default)]
+pub struct Job {
+    /// 펌웨어 묶음 (TAG 4 KB + 이미지, mono42-fw-app.bin)
+    pub app: Option<Vec<u8>>,
+    /// 자산 (M42A, 글꼴)
+    pub asset: Option<Vec<u8>>,
+    /// 견주지 않고 모두 쓴다
+    pub full: bool,
+    /// 견주기만 (쓰지 않는다)
+    pub check_only: bool,
+}
+
+/// MONO42 의 CDC 1 (DATA) 포트. 같은 보드의 두 포트 중 번호가 큰 쪽 (macOS 는 인터페이스 이름을 주지 않는다).
+pub fn find_data_port(pids: &[u16]) -> Option<String> {
+    board_ports(pids).get(1).cloned()
+}
+
+/// MONO42 의 CDC 0 (CLI) 포트: 같은 보드의 두 포트 중 번호가 작은 쪽. 앱 · 부트로더 둘 다.
+pub fn find_cli_port() -> Option<String> {
+    let ports = board_ports(&[p::PID_APP, p::PID_BOOT]);
+    if ports.len() >= 2 {
+        ports.first().cloned()
+    } else {
+        None
+    }
+}
+
+fn board_ports(pids: &[u16]) -> Vec<String> {
+    let mut ports: Vec<String> = serialport::available_ports()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|pi| matches!(&pi.port_type, serialport::SerialPortType::UsbPort(u) if u.vid == p::VID && pids.contains(&u.pid)))
+        .map(|pi| pi.port_name)
+        // macOS 는 같은 포트가 /dev/tty.* 와 /dev/cu.* 로 둘 — cu 만
+        .filter(|n| !n.starts_with("/dev/tty."))
+        .collect();
+    ports.sort();
+    ports.dedup();
+    ports
+}
+
+fn wait_port(pids: &[u16], timeout: Duration) -> Option<String> {
+    let t0 = Instant::now();
+    while t0.elapsed() < timeout {
+        if let Some(port) = find_data_port(pids) {
+            return Some(port);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    None
+}
+
+/// 열린 cmd 채널 하나.
+pub struct Link {
+    pub port_name: String,
+    port: Box<dyn serialport::SerialPort>,
+    ps: p::Parser,
+}
+
+impl Link {
+    /// 포트를 연다 (다시 나타난 직후엔 잠깐 못 열 수 있어 몇 초 다시 해 본다).
+    pub fn open(name: &str) -> Result<Self, String> {
+        let t0 = Instant::now();
+        loop {
+            match serialport::new(name, 115_200).timeout(Duration::from_millis(20)).open() {
+                Ok(port) => return Ok(Link { port_name: name.into(), port, ps: p::Parser::default() }),
+                Err(e) if t0.elapsed() > Duration::from_secs(5) => return Err(format!("{name}: {e}")),
+                Err(_) => std::thread::sleep(Duration::from_millis(200)),
+            }
+        }
+    }
+
+    /// 명령 하나를 보내고 같은 cmd 의 응답을 기다린다 (LOG 패킷은 건너뜀).
+    pub fn request(&mut self, cmd: u16, data: &[u8], timeout: Duration) -> Result<p::Packet, String> {
+        use std::io::{Read, Write};
+        self.port.write_all(&p::build(cmd, data)).map_err(|e| format!("보내기: {e}"))?;
+        let _ = self.port.flush();
+        let t0 = Instant::now();
+        let mut buf = [0u8; 4096];
+        while t0.elapsed() < timeout {
+            match self.port.read(&mut buf) {
+                Ok(n) if n > 0 => self.ps.push(&buf[..n]),
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
+                Err(e) => return Err(format!("받기: {e}")),
+            }
+            while let Some(pk) = self.ps.next_packet() {
+                if pk.typ == p::TYPE_RESP && pk.cmd == cmd {
+                    return Ok(pk);
+                }
+            }
+        }
+        Err(format!("cmd 0x{cmd:04X} 응답 없음"))
+    }
+
+    /// 오류가 없어야 하는 명령. 응답 데이터.
+    pub fn ok(&mut self, cmd: u16, data: &[u8], timeout: Duration, what: &str) -> Result<Vec<u8>, String> {
+        let r = self.request(cmd, data, timeout)?;
+        if r.err != 0 {
+            return Err(format!("{what} 실패: err 0x{:04X} ({})", r.err, p::err_name(r.err)));
+        }
+        Ok(r.data)
+    }
+
+    pub fn board(&mut self) -> Result<Board, String> {
+        let info = p::Info::parse(&self.ok(p::CMD_INFO, &[], Duration::from_secs(2), "INFO")?)?;
+        let version = p::Version::parse(&self.ok(p::CMD_VERSION, &[], Duration::from_secs(2), "VERSION")?)?;
+        Ok(Board { port: self.port_name.clone(), info, version })
+    }
+}
+
+const SEC: Duration = Duration::from_secs(1);
+
+/// 기기 상태만 읽는다.
+pub fn probe_now() -> Result<Board, String> {
+    let port = find_data_port(&[p::PID_APP, p::PID_BOOT]).ok_or("기기를 찾지 못했다 (USB CAFE:4D42 / 4D43)")?;
+    Link::open(&port)?.board()
+}
+
+fn chan_sink(tx: &Sender<Msg>, ctx: &eframe::egui::Context) -> impl Fn(Msg) {
+    let (tx, ctx) = (tx.clone(), ctx.clone());
+    move |m| {
+        let _ = tx.send(m);
+        ctx.request_repaint();
+    }
+}
+
+/// 기기 상태만 읽는다 (스레드).
+pub fn probe(tx: Sender<Msg>, ctx: eframe::egui::Context) {
+    std::thread::spawn(move || {
+        let sink = chan_sink(&tx, &ctx);
+        let r = probe_now().map(|b| {
+            let s = format!("{} {} [{}]", b.info.name, b.info.version, if b.info.is_boot() { "BOOT" } else { "APP" });
+            sink(Msg::Board(b));
+            s
+        });
+        sink(Msg::Done(r));
+    });
+}
+
+/// 업데이트 (또는 견주기만) 를 스레드에서.
+pub fn update(job: Job, tx: Sender<Msg>, ctx: eframe::egui::Context) {
+    std::thread::spawn(move || {
+        let sink = chan_sink(&tx, &ctx);
+        let r = update_now(&job, &sink);
+        sink(Msg::Done(r));
+    });
+}
+
+/// 업데이트 (또는 견주기만). 끝나면 요약 (걸린 시간 포함).
+pub fn update_now(job: &Job, sink: Sink) -> Result<String, String> {
+    let t0 = Instant::now();
+    run(job, sink).map(|s| format!("{s} ({:.1} s)", t0.elapsed().as_secs_f32()))
+}
+
+/// 소식을 받는 곳 (창이면 채널 + 다시 그리기, 명령이면 출력).
+pub type Sink<'a> = &'a dyn Fn(Msg);
+
+struct Ctx<'a> {
+    sink: Sink<'a>,
+}
+
+impl Ctx<'_> {
+    fn log(&self, s: impl Into<String>) {
+        (self.sink)(Msg::Log(s.into()));
+    }
+    fn progress(&self, f: f32, s: impl Into<String>) {
+        (self.sink)(Msg::Progress(f, s.into()));
+    }
+    fn board(&self, b: Board) {
+        (self.sink)(Msg::Board(b));
+    }
+}
+
+struct Target<'a> {
+    name: &'static str,
+    target: u8,
+    image: &'a [u8],
+}
+
+/// 바뀐 64 KB 블록 (오프셋). 상대가 FW_CRC 를 모르면 None (옛 앱).
+fn changed_blocks(l: &mut Link, t: &Target, full: bool) -> Result<Option<Vec<usize>>, String> {
+    let mut out = Vec::new();
+    for off in (0..t.image.len()).step_by(p::BLOCK) {
+        let part = &t.image[off..(off + p::BLOCK).min(t.image.len())];
+        if !full {
+            let mut d = Vec::with_capacity(9);
+            d.extend_from_slice(&(off as u32).to_le_bytes());
+            d.extend_from_slice(&(part.len() as u32).to_le_bytes());
+            d.push(t.target);
+            let r = l.request(p::CMD_FW_CRC, &d, 5 * SEC)?;
+            if r.err == p::ERR_CMD_NO_CMD {
+                return Ok(None);
+            }
+            if r.err != 0 {
+                return Err(format!("CRC 실패: err 0x{:04X} ({})", r.err, p::err_name(r.err)));
+            }
+            if r.data.len() >= 4 && u32::from_le_bytes([r.data[0], r.data[1], r.data[2], r.data[3]]) == p::crc32(part) {
+                continue;
+            }
+        }
+        out.push(off);
+    }
+    Ok(Some(out))
+}
+
+fn write_target(l: &mut Link, t: &Target, blocks: &[usize], c: &Ctx, base: f32, span: f32) -> Result<(), String> {
+    let mut d = (t.image.len() as u32).to_le_bytes().to_vec();
+    d.push(t.target);
+    l.ok(p::CMD_FW_BEGIN, &d, 5 * SEC, "BEGIN")?;
+    let is_fw = t.target == p::TARGET_FW;
+    let mut tag: Option<usize> = None;
+    let mut sent = 0usize;
+    for (bi, &off) in blocks.iter().enumerate() {
+        let mut e = (off as u32).to_le_bytes().to_vec();
+        e.extend_from_slice(&(p::BLOCK as u32).to_le_bytes());
+        l.ok(p::CMD_FW_ERASE, &e, 10 * SEC, "ERASE")?;
+        let end = (off + p::BLOCK).min(t.image.len());
+        for ch in (off..end).step_by(p::CHUNK) {
+            let data = &t.image[ch..(ch + p::CHUNK).min(end)];
+            if is_fw && ch < p::TAG_SIZE {
+                tag = Some(ch); // TAG 는 맨 끝에
+                continue;
+            }
+            if data.iter().all(|&b| b == 0xFF) {
+                continue; // 지운 상태 그대로
+            }
+            let mut w = (ch as u32).to_le_bytes().to_vec();
+            w.extend_from_slice(data);
+            l.ok(p::CMD_FW_WRITE, &w, 5 * SEC, "WRITE")?;
+            sent += data.len();
+        }
+        c.progress(base + span * (bi + 1) as f32 / blocks.len() as f32, format!("{} 쓰기 {}/{} 블록", t.name, bi + 1, blocks.len()));
+    }
+    if is_fw {
+        // BEGIN 이 TAG 섹터를 지웠다. 블록 0 이 같아 건너뛰었어도 TAG 는 다시 쓴다
+        let ch = tag.unwrap_or(0);
+        let mut w = (ch as u32).to_le_bytes().to_vec();
+        w.extend_from_slice(&t.image[ch..(ch + p::CHUNK).min(t.image.len())]);
+        l.ok(p::CMD_FW_WRITE, &w, 5 * SEC, "WRITE TAG")?;
+        sent += p::CHUNK;
+    }
+    let r = l.ok(p::CMD_FW_END, &[], 10 * SEC, "END")?;
+    if r.len() < 8 {
+        return Err("END 응답이 짧다".into());
+    }
+    let size = u32::from_le_bytes([r[0], r[1], r[2], r[3]]) as usize;
+    let crc = u32::from_le_bytes([r[4], r[5], r[6], r[7]]);
+    let host = if is_fw {
+        p::crc32(&t.image[p::TAG_SIZE..(p::TAG_SIZE + size).min(t.image.len())])
+    } else {
+        p::crc32(&t.image[..size.min(t.image.len())])
+    };
+    c.log(format!(
+        "{}: {} KB 보냄, 확인 {size} B crc {crc:08X} (PC {host:08X}) {}",
+        t.name,
+        sent / 1024,
+        if crc == host { "OK" } else { "FAIL" }
+    ));
+    if crc != host {
+        return Err(format!("{}: CRC 가 다르다", t.name));
+    }
+    Ok(())
+}
+
+fn run(job: &Job, sink: Sink) -> Result<String, String> {
+    let c = Ctx { sink };
+    let mut targets = Vec::new();
+    if let Some(img) = &job.app {
+        p::AppTag::parse(img)?;
+        targets.push(Target { name: "firmware", target: p::TARGET_FW, image: img });
+    }
+    if let Some(img) = &job.asset {
+        p::AssetHead::parse(img)?;
+        targets.push(Target { name: "fonts", target: p::TARGET_ASSET, image: img });
+    }
+    if targets.is_empty() {
+        return Err("보낼 파일이 없다".into());
+    }
+
+    let port = find_data_port(&[p::PID_APP, p::PID_BOOT]).ok_or("기기를 찾지 못했다 (USB CAFE:4D42 / 4D43)")?;
+    let mut l = Link::open(&port)?;
+    let b = l.board()?;
+    c.log(format!("연결: {port}  {} {} [{}]", b.info.name, b.info.version, if b.info.is_boot() { "BOOT" } else { "APP" }));
+    c.board(b.clone());
+
+    // 1. 견주기 (앱이 돌고 있으면 앱에서)
+    c.progress(0.02, "견주는 중");
+    let mut todo: Option<Vec<(usize, Vec<usize>)>> = Some(Vec::new());
+    for (i, t) in targets.iter().enumerate() {
+        match changed_blocks(&mut l, t, job.full)? {
+            None => {
+                todo = None;
+                break;
+            }
+            Some(bl) => {
+                c.log(format!("{}: 바뀐 블록 {}/{}", t.name, bl.len(), t.image.len().div_ceil(p::BLOCK)));
+                if !bl.is_empty() {
+                    todo.as_mut().unwrap().push((i, bl));
+                }
+            }
+        }
+    }
+    if todo.as_ref().is_some_and(|t| t.is_empty()) {
+        c.progress(1.0, "바뀐 것이 없다");
+        return Ok("기기와 같다 — 보낼 것 없음".into());
+    }
+    if job.check_only {
+        c.progress(1.0, "견주기 끝");
+        return Ok(match &todo {
+            Some(t) => format!("바뀐 것: {}", t.iter().map(|(i, bl)| format!("{} {} 블록", targets[*i].name, bl.len())).collect::<Vec<_>>().join(" · ")),
+            None => "앱이 블록 견주기를 모른다 — 업데이트하면 부트로더에서 견준다".into(),
+        });
+    }
+
+    // 2. 부트로더로
+    if !b.info.is_boot() {
+        c.progress(0.05, "부트로더로 바꾸는 중");
+        l.ok(p::CMD_FW_UPDATE, &[], 2 * SEC, "FW_UPDATE")?;
+        drop(l);
+        std::thread::sleep(Duration::from_millis(300));
+        let port = wait_port(&[p::PID_BOOT], Duration::from_secs(20)).ok_or("부트로더 포트 (CAFE:4D43) 가 나타나지 않았다")?;
+        l = Link::open(&port)?;
+        let bb = l.board()?;
+        if !bb.info.is_boot() {
+            return Err("부트로더로 넘어가지 않았다".into());
+        }
+        c.log(format!("부트로더: {} {}", bb.info.name, bb.info.version));
+        c.board(bb);
+    }
+    let todo = match todo {
+        Some(t) => t,
+        None => {
+            let mut t = Vec::new();
+            for (i, tg) in targets.iter().enumerate() {
+                let bl = changed_blocks(&mut l, tg, job.full)?.unwrap_or_default();
+                if !bl.is_empty() {
+                    t.push((i, bl));
+                }
+            }
+            t
+        }
+    };
+
+    // 3. 쓰기
+    let total: usize = todo.iter().map(|(_, bl)| bl.len()).sum::<usize>().max(1);
+    let mut done = 0usize;
+    for (i, bl) in &todo {
+        let base = 0.08 + 0.82 * done as f32 / total as f32;
+        let span = 0.82 * bl.len() as f32 / total as f32;
+        write_target(&mut l, &targets[*i], bl, &c, base, span)?;
+        done += bl.len();
+    }
+
+    // 4. 앱으로
+    c.progress(0.92, "앱으로 돌아가는 중");
+    l.ok(p::CMD_FW_JUMP, &[], 2 * SEC, "JUMP")?;
+    drop(l);
+    std::thread::sleep(Duration::from_millis(300));
+    let port = wait_port(&[p::PID_APP], Duration::from_secs(20)).ok_or("앱 포트 (CAFE:4D42) 가 나타나지 않았다")?;
+    let mut l = Link::open(&port)?;
+    let b = l.board()?;
+    let s = format!("{} {}", b.info.name, b.info.version);
+    c.log(format!("앱: {s}"));
+    c.board(b);
+    c.progress(1.0, "끝");
+    Ok(format!("업데이트 끝 — {s}"))
+}
+
+/// `mono42-studio device info | check | update [--fw FILE] [--fonts FILE] [--full]`.
+pub fn cli(args: &[String]) -> Result<String, String> {
+    let usage = "device info | check | update [--fw mono42-fw-app.bin] [--fonts asset.bin] [--full]";
+    let sub = args.first().ok_or(usage)?.as_str();
+    let mut job = Job::default();
+    let mut it = args[1..].iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--fw" => job.app = Some(std::fs::read(it.next().ok_or(usage)?).map_err(|e| format!("--fw: {e}"))?),
+            "--fonts" => job.asset = Some(std::fs::read(it.next().ok_or(usage)?).map_err(|e| format!("--fonts: {e}"))?),
+            "--full" => job.full = true,
+            _ => return Err(usage.into()),
+        }
+    }
+    let print = |m: Msg| match m {
+        Msg::Log(s) => println!("{s}"),
+        Msg::Progress(f, s) => println!("  {:3.0}% {s}", f * 100.0),
+        _ => {}
+    };
+    match sub {
+        "info" => {
+            let b = probe_now()?;
+            let i = &b.info;
+            Ok(format!(
+                "port {}\n{} {} [{}] cmd_ver {}\nfirmware {} · {} B · crc {:08X}\nboot 0x{:08X} {} KB · app 0x{:08X} max {} KB · fonts 0x{:08X} {} KB",
+                b.port,
+                i.name,
+                i.version,
+                if i.is_boot() { "BOOT" } else { "APP" },
+                i.cmd_ver,
+                if b.version.img_type == 0 { "none".to_string() } else { b.version.version.clone() },
+                b.version.fw_size,
+                b.version.fw_crc,
+                i.boot_addr,
+                i.boot_size / 1024,
+                i.firm_addr,
+                i.max_fw_size / 1024,
+                i.data_addr,
+                i.data_size / 1024
+            ))
+        }
+        "check" | "update" => {
+            job.check_only = sub == "check";
+            update_now(&job, &print)
+        }
+        _ => Err(usage.into()),
+    }
+}

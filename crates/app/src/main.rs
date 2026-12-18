@@ -7,6 +7,7 @@ mod app;
 mod audio;
 mod cli;
 mod dev;
+mod device;
 mod devspeed;
 mod find;
 mod gamepad;
@@ -21,6 +22,7 @@ mod sim;
 mod term;
 mod terminal;
 mod theme;
+mod update_ui;
 
 /// Windows GUI 프로그램은 콘솔이 없다: 터미널에서 실행했으면 그 콘솔에 붙인다 (`icon` 의 출력이 보이게).
 #[cfg(windows)]
@@ -71,6 +73,18 @@ fn main() -> eframe::Result {
             if let Err(e) = mcp_tools::serve() {
                 eprintln!("mcp: {e}");
                 std::process::exit(1);
+            }
+            return Ok(());
+        }
+        // `mono42-studio device info | check | update [--fw FILE] [--fonts FILE] [--full]`: USB 로 기기에 보내기 (docs/14-device-update.md)
+        Some("device") => {
+            attach_console();
+            match device::cli(&args[2..]) {
+                Ok(msg) => println!("{msg}"),
+                Err(e) => {
+                    eprintln!("device: {e}");
+                    std::process::exit(1);
+                }
             }
             return Ok(());
         }
