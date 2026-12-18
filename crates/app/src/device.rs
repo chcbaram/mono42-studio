@@ -97,7 +97,11 @@ impl Link {
         let t0 = Instant::now();
         loop {
             match serialport::new(name, 115_200).timeout(Duration::from_millis(20)).open() {
-                Ok(port) => return Ok(Link { port_name: name.into(), port, ps: p::Parser::default() }),
+                Ok(mut port) => {
+                    // 기기 런처가 CDC 1 의 DTR 로 Studio 연결 아이콘을 켠다 (펌웨어 53)
+                    let _ = port.write_data_terminal_ready(true);
+                    return Ok(Link { port_name: name.into(), port, ps: p::Parser::default() });
+                }
                 Err(e) if t0.elapsed() > Duration::from_secs(5) => return Err(format!("{name}: {e}")),
                 Err(_) => std::thread::sleep(Duration::from_millis(200)),
             }
@@ -401,16 +405,74 @@ fn run(job: &Job, sink: Sink) -> Result<String, String> {
     Ok(format!("업데이트 끝 — {s}"))
 }
 
-/// `mono42-studio device info | check | update [--fw FILE] [--fonts FILE] [--full]`.
+/// 글꼴 자산 묶음의 버전 · 꼬리표 (mkasset.py 기본과 같게 — 같은 글꼴이면 펌웨어 빌드의 asset.bin 과 같은 바이트).
+pub const ASSET_VER: u32 = 1;
+pub const ASSET_TAG: &str = "fonts";
+
+/// Studio 에 든 글꼴 (`runtime/fonts`, 시뮬레이터가 쓰는 것과 같은 파일) 로 M42A 를 만든다.
+/// 펌웨어는 이 이름들 (galmuri9 · galmuri11 · galmuri11b · neodgm) 을 자산에서 찾는다.
+pub fn builtin_asset() -> Result<Vec<u8>, String> {
+    p::build_asset(mono42_runtime_sys::BUILTIN_FONTS, ASSET_VER, ASSET_TAG)
+}
+
+/// 묶음 한 줄 설명: "M42A fonts · 4 items · 1556 KB · ver 1 · crc …".
+pub fn asset_desc(b: &[u8]) -> Result<String, String> {
+    let h = p::AssetHead::parse(b)?;
+    Ok(format!("M42A {} · {} items · {} KB · ver {} · crc {:08X}", h.tag, h.count, b.len() / 1024, h.ver, h.crc))
+}
+
+/// `mono42-studio asset OUT.bin [FONT.m42f ...] [--ver N] [--tag T]` — 항목 이름은 파일 이름에서 확장자를 뺀 것.
+pub fn asset_cli(args: &[String]) -> Result<String, String> {
+    let usage = "asset OUT.bin [FONT.m42f ...] [--ver N] [--tag TEXT]   (파일이 없으면 Studio 내장 글꼴)";
+    let mut out = None;
+    let mut files = Vec::new();
+    let (mut ver, mut tag) = (ASSET_VER, ASSET_TAG.to_string());
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--ver" => ver = it.next().and_then(|v| v.parse().ok()).ok_or(usage)?,
+            "--tag" => tag = it.next().ok_or(usage)?.clone(),
+            _ if out.is_none() => out = Some(a.clone()),
+            _ => files.push(a.clone()),
+        }
+    }
+    let out = out.ok_or(usage)?;
+    let b = if files.is_empty() && ver == ASSET_VER && tag == ASSET_TAG {
+        builtin_asset()?
+    } else if files.is_empty() {
+        p::build_asset(mono42_runtime_sys::BUILTIN_FONTS, ver, &tag)?
+    } else {
+        let mut items = Vec::new();
+        for f in &files {
+            let path = std::path::Path::new(f);
+            let name = path.file_stem().and_then(|s| s.to_str()).ok_or(format!("{f}: 이름"))?.to_string();
+            items.push((name, std::fs::read(path).map_err(|e| format!("{f}: {e}"))?));
+        }
+        let refs: Vec<(&str, &[u8])> = items.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+        p::build_asset(&refs, ver, &tag)?
+    };
+    std::fs::write(&out, &b).map_err(|e| format!("{out}: {e}"))?;
+    let names: Vec<String> = p::asset_items(&b).into_iter().map(|(n, l)| format!("{n} {l}")).collect();
+    Ok(format!("{} -> {out}\n  {}", asset_desc(&b)?, names.join("\n  ")))
+}
+
+/// `mono42-studio device info | check | update [--fw FILE] [--fonts FILE|builtin] [--full]`.
 pub fn cli(args: &[String]) -> Result<String, String> {
-    let usage = "device info | check | update [--fw mono42-fw-app.bin] [--fonts asset.bin] [--full]";
+    let usage = "device info | check | update [--fw mono42-fw-app.bin] [--fonts asset.bin|builtin] [--full]";
     let sub = args.first().ok_or(usage)?.as_str();
     let mut job = Job::default();
     let mut it = args[1..].iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--fw" => job.app = Some(std::fs::read(it.next().ok_or(usage)?).map_err(|e| format!("--fw: {e}"))?),
-            "--fonts" => job.asset = Some(std::fs::read(it.next().ok_or(usage)?).map_err(|e| format!("--fonts: {e}"))?),
+            "--fonts" => {
+                let f = it.next().ok_or(usage)?;
+                job.asset = Some(if f == "builtin" {
+                    builtin_asset()?
+                } else {
+                    std::fs::read(f).map_err(|e| format!("--fonts: {e}"))?
+                });
+            }
             "--full" => job.full = true,
             _ => return Err(usage.into()),
         }

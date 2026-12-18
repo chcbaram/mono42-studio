@@ -18,6 +18,8 @@ const KEY_RLCD: &str = "rlcd_view";
 const KEY_FRAME: &str = "device_frame";
 const KEY_FW_BIN: &str = "device_fw_bin";
 const KEY_ASSET_BIN: &str = "device_asset_bin";
+/// 글꼴 자산을 파일에서 (true) 또는 Studio 내장 글꼴로 만들어 (false, 기본).
+const KEY_ASSET_FILE: &str = "device_asset_file";
 const KEY_SOUND: &str = "sound";
 const KEY_PROJECT: &str = "project_dir";
 const KEY_ROOT: &str = "projects_root";
@@ -136,6 +138,7 @@ pub struct App {
     update_dlg: Option<crate::update_ui::UpdateDlg>,
     fw_bin: String,
     asset_bin: String,
+    asset_file: bool,
     sim: Sim,
     sim_tex: Option<TextureHandle>,
     about: bool,
@@ -218,6 +221,7 @@ impl App {
             update_dlg: None,
             fw_bin: get(KEY_FW_BIN).unwrap_or_default(),
             asset_bin: get(KEY_ASSET_BIN).unwrap_or_default(),
+            asset_file: get(KEY_ASSET_FILE).is_some_and(|v| v == "1"),
             sim: Sim::new(),
             sim_tex: None,
             about: false,
@@ -267,8 +271,9 @@ impl App {
             }
             if let Ok(f) = std::env::var("MONO42_ASSET_BIN") {
                 app.asset_bin = f;
+                app.asset_file = true;
             }
-            app.update_dlg = Some(crate::update_ui::UpdateDlg::new(app.fw_bin.clone(), app.asset_bin.clone(), &cc.egui_ctx));
+            app.update_dlg = Some(crate::update_ui::UpdateDlg::new(app.fw_bin.clone(), app.asset_bin.clone(), app.asset_file, &cc.egui_ctx));
         }
         if let Some(e) = open_err {
             app.sim.note(format!("지난 프로젝트를 열지 못함: {e}"), true);
@@ -1510,7 +1515,7 @@ impl App {
             });
             theme::menu_top(ui, "Device", false, false, |ui, m| {
                 if ui.button(m.item("Device update…")).clicked() && self.update_dlg.is_none() {
-                    self.update_dlg = Some(crate::update_ui::UpdateDlg::new(self.fw_bin.clone(), self.asset_bin.clone(), ui.ctx()));
+                    self.update_dlg = Some(crate::update_ui::UpdateDlg::new(self.fw_bin.clone(), self.asset_bin.clone(), self.asset_file, ui.ctx()));
                 }
                 theme::menu_sep(ui);
                 let _ = ui.button(m.item("Connect…"));
@@ -2204,6 +2209,7 @@ impl eframe::App for App {
         storage.set_string(KEY_FRAME, if self.device_frame { "1" } else { "0" }.to_string());
         storage.set_string(KEY_FW_BIN, self.fw_bin.clone());
         storage.set_string(KEY_ASSET_BIN, self.asset_bin.clone());
+        storage.set_string(KEY_ASSET_FILE, if self.asset_file { "1" } else { "0" }.into());
         storage.set_string(KEY_SOUND, if self.sound_on { "1" } else { "0" }.to_string());
         // MONO42_PROJECT 로 연 시험용 프로젝트는 "지난 프로젝트" 로 남기지 않는다
         if std::env::var_os("MONO42_PROJECT").is_none() {
@@ -2335,6 +2341,7 @@ impl eframe::App for App {
             let open = d.ui(&ctx);
             self.fw_bin = d.fw.path.clone();
             self.asset_bin = d.asset.path.clone();
+            self.asset_file = d.asset_file;
             if !open {
                 self.update_dlg = None;
             }

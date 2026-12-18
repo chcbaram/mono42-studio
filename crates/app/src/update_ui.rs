@@ -35,9 +35,7 @@ impl Pick {
             Err(e) => Err(e.to_string()),
             Ok(d) => {
                 let r = if asset {
-                    p::AssetHead::parse(&d).map(|h| {
-                        format!("M42A {} · {} items · {} KB · ver {}", h.tag, h.count, d.len() / 1024, h.ver)
-                    })
+                    device::asset_desc(&d)
                 } else {
                     p::AppTag::parse(&d).map(|t| format!("{} · {} KB · crc {:08X}", t.version, t.size / 1024, t.crc))
                 };
@@ -61,6 +59,12 @@ impl Pick {
 pub struct UpdateDlg {
     pub fw: Pick,
     pub asset: Pick,
+    /// 글꼴: 파일 (true) 또는 Studio 내장 글꼴로 만든 묶음 (false).
+    pub asset_file: bool,
+    /// 내장 글꼴 쪽: 보낼지 · 만든 묶음 (창을 열 때 한 번).
+    builtin_on: bool,
+    builtin: Result<Vec<u8>, String>,
+    saved: Option<Result<String, String>>,
     full: bool,
     board: Option<Board>,
     rx: Option<Receiver<Msg>>,
@@ -71,10 +75,14 @@ pub struct UpdateDlg {
 }
 
 impl UpdateDlg {
-    pub fn new(fw: String, asset: String, ctx: &egui::Context) -> Self {
+    pub fn new(fw: String, asset: String, asset_file: bool, ctx: &egui::Context) -> Self {
         let mut d = UpdateDlg {
             fw: Pick::new(fw),
             asset: Pick::new(asset),
+            asset_file,
+            builtin_on: true,
+            builtin: device::builtin_asset(),
+            saved: None,
             full: false,
             board: None,
             rx: None,
@@ -99,13 +107,33 @@ impl UpdateDlg {
     }
 
     fn start(&mut self, ctx: &egui::Context, check_only: bool) {
-        let job = Job { app: self.fw.ready(), asset: self.asset.ready(), full: self.full, check_only };
+        let job = Job { app: self.fw.ready(), asset: self.asset_ready(), full: self.full, check_only };
         let (tx, rx) = channel();
         self.log.clear();
         self.result = None;
         self.progress = (0.0, String::new());
         device::update(job, tx, ctx.clone());
         self.rx = Some(rx);
+    }
+
+    /// 보낼 글꼴 자산 (켜져 있고 읽을 수 있으면).
+    fn asset_ready(&self) -> Option<Vec<u8>> {
+        if self.asset_file {
+            self.asset.ready()
+        } else if self.builtin_on {
+            self.builtin.as_ref().ok().cloned()
+        } else {
+            None
+        }
+    }
+
+    /// 내장 글꼴 묶음을 파일로 (펌웨어 빌드의 asset.bin 과 같은 바이트).
+    fn save_builtin(&mut self) {
+        let Ok(b) = &self.builtin else { return };
+        let fd = rfd::FileDialog::new().add_filter("bin", &["bin"]).set_file_name("asset.bin");
+        if let Some(f) = fd.save_file() {
+            self.saved = Some(std::fs::write(&f, b).map(|_| format!("saved {}", f.display())).map_err(|e| e.to_string()));
+        }
     }
 
     fn poll(&mut self) {
@@ -138,7 +166,7 @@ impl UpdateDlg {
         let mut open = true;
         let mut close = false;
         let busy = self.busy();
-        theme::window_centered(ctx, "Device update", &mut open, [600.0, 470.0], self.place, [true, false], |ui| {
+        theme::window_centered(ctx, "Device update", &mut open, [600.0, 500.0], self.place, [true, false], |ui| {
             ui.label(theme::text(ui, "USB 로 기기에 펌웨어 · 글꼴을 보낸다 — 64 KB 블록마다 견줘 바뀐 것만", Tone::Dim));
             ui.add_space(6.0);
             egui::Grid::new("dev_update").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
@@ -170,38 +198,57 @@ impl UpdateDlg {
                     ui.label(theme::text(ui, format!("{s}   ({})", b.port), Tone::Dim));
                     ui.end_row();
                 }
-                for (asset, label) in [(false, "send fw"), (true, "send fonts")] {
-                    let pick = if asset { &mut self.asset } else { &mut self.fw };
-                    theme::field(ui, label);
-                    ui.vertical(|ui| {
+                theme::field(ui, "send fw");
+                pick_row(ui, &mut self.fw, busy);
+                ui.end_row();
+                theme::field(ui, "send fonts");
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_enabled_ui(!busy, |ui| {
+                            ui.radio_value(&mut self.asset_file, false, "Built-in fonts (Studio)");
+                            ui.radio_value(&mut self.asset_file, true, "File");
+                        });
+                    });
+                    if self.asset_file {
+                        pick_row(ui, &mut self.asset, busy);
+                    } else {
+                        let mut save = false;
                         ui.horizontal(|ui| {
-                            ui.add_enabled(!busy, egui::Checkbox::without_text(&mut pick.on));
-                            let w = (ui.available_width() - 90.0).max(120.0);
-                            ui.add_enabled(!busy, egui::TextEdit::singleline(&mut pick.path).desired_width(w));
-                            if ui.add_enabled(!busy, egui::Button::new("Browse…")).clicked() {
-                                let mut fd = rfd::FileDialog::new().add_filter("bin", &["bin"]);
-                                if let Some(d) = std::path::Path::new(&pick.path).parent().filter(|d| d.is_dir()) {
-                                    fd = fd.set_directory(d);
+                            ui.add_enabled(!busy, egui::Checkbox::without_text(&mut self.builtin_on));
+                            match &self.builtin {
+                                Ok(b) => {
+                                    let names: Vec<String> = p::asset_items(b).into_iter().map(|(n, _)| n).collect();
+                                    ui.label(names.join(" · "));
+                                    save = ui
+                                        .add_enabled(!busy, egui::Button::new("Save as…"))
+                                        .on_hover_text("만든 묶음을 asset.bin 으로 (펌웨어 빌드와 같은 바이트)")
+                                        .clicked();
                                 }
-                                if let Some(f) = fd.pick_file() {
-                                    pick.path = f.display().to_string();
-                                    pick.on = true;
+                                Err(e) => {
+                                    ui.label(theme::text(ui, e, Tone::Err));
                                 }
                             }
                         });
-                        match &pick.desc {
-                            Ok(s) => ui.label(theme::text(ui, s, Tone::Dim)),
-                            Err(e) => ui.label(theme::text(ui, e, Tone::Err)),
+                        if let Ok(b) = &self.builtin {
+                            ui.label(theme::text(ui, device::asset_desc(b).unwrap_or_default(), Tone::Dim));
+                        }
+                        match &self.saved {
+                            Some(Ok(s)) => ui.label(theme::text(ui, s, Tone::Ok)),
+                            Some(Err(e)) => ui.label(theme::text(ui, e, Tone::Err)),
+                            None => ui.label(theme::text(ui, "runtime/fonts — 시뮬레이터와 같은 글꼴로 만든다", Tone::Dim)),
                         };
-                    });
-                    ui.end_row();
-                }
+                        if save {
+                            self.save_builtin();
+                        }
+                    }
+                });
+                ui.end_row();
                 theme::field(ui, "options");
                 ui.add_enabled(!busy, egui::Checkbox::new(&mut self.full, "Write all blocks (don't compare)"));
                 ui.end_row();
             });
             ui.add_space(6.0);
-            let can = !busy && (self.fw.ready().is_some() || self.asset.ready().is_some());
+            let can = !busy && (self.fw.ready().is_some() || self.asset_ready().is_some());
             ui.horizontal(|ui| {
                 if ui.add_enabled(can, egui::Button::new("Check")).on_hover_text("기기와 견주기만 (쓰지 않는다)").clicked() {
                     self.start(ctx, true);
@@ -239,4 +286,29 @@ impl UpdateDlg {
         }
         open && !close
     }
+}
+
+/// 파일 한 줄: 켜기 · 경로 · Browse… 와 그 아래 설명 (또는 오류).
+fn pick_row(ui: &mut egui::Ui, pick: &mut Pick, busy: bool) {
+    ui.vertical(|ui| {
+        ui.horizontal(|ui| {
+            ui.add_enabled(!busy, egui::Checkbox::without_text(&mut pick.on));
+            let w = (ui.available_width() - 90.0).max(120.0);
+            ui.add_enabled(!busy, egui::TextEdit::singleline(&mut pick.path).desired_width(w));
+            if ui.add_enabled(!busy, egui::Button::new("Browse…")).clicked() {
+                let mut fd = rfd::FileDialog::new().add_filter("bin", &["bin"]);
+                if let Some(d) = std::path::Path::new(&pick.path).parent().filter(|d| d.is_dir()) {
+                    fd = fd.set_directory(d);
+                }
+                if let Some(f) = fd.pick_file() {
+                    pick.path = f.display().to_string();
+                    pick.on = true;
+                }
+            }
+        });
+        match &pick.desc {
+            Ok(s) => ui.label(theme::text(ui, s, Tone::Dim)),
+            Err(e) => ui.label(theme::text(ui, e, Tone::Err)),
+        };
+    });
 }

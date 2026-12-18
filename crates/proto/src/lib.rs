@@ -328,6 +328,73 @@ impl AssetHead {
     }
 }
 
+/// 자산 영역 크기 (플래시 0x620000 부터 2 MB) — 묶음이 이보다 크면 안 된다.
+pub const ASSET_AREA: usize = 0x20_0000;
+/// 묶음 형식 번호 (mkasset.py FMT).
+pub const ASSET_FMT: u32 = 1;
+
+/// M42A 묶음을 만든다. 펌웨어 `tools/mkasset.py` 와 같은 바이트:
+/// 항목은 이름순, 표 count × 32 B (name[24] NUL 끝 0 채움 · ofs (묶음 처음부터) · len),
+/// 데이터는 항목마다 4 B 정렬 (빈 곳 0), 끝도 4 B 로 채움. tag 는 23 B 까지.
+pub fn build_asset(items: &[(&str, &[u8])], ver: u32, tag: &str) -> Result<Vec<u8>, String> {
+    let mut items: Vec<(&str, &[u8])> = items.to_vec();
+    items.sort_by(|a, b| a.0.cmp(b.0).then(a.1.cmp(b.1)));
+    for w in items.windows(2) {
+        if w[0].0 == w[1].0 {
+            return Err(alloc::format!("이름이 겹친다: {}", w[0].0));
+        }
+    }
+    let count = items.len();
+    let mut table = Vec::with_capacity(32 * count);
+    let mut data = Vec::new();
+    let mut ofs = AssetHead::SIZE + 32 * count;
+    for (name, blob) in &items {
+        if name.len() >= 24 {
+            return Err(alloc::format!("이름이 길다 (23 B 까지): {name}"));
+        }
+        let pad = ofs.wrapping_neg() % 4;
+        data.resize(data.len() + pad, 0);
+        ofs += pad;
+        let mut n = [0u8; 24];
+        n[..name.len()].copy_from_slice(name.as_bytes());
+        table.extend_from_slice(&n);
+        table.extend_from_slice(&(ofs as u32).to_le_bytes());
+        table.extend_from_slice(&(blob.len() as u32).to_le_bytes());
+        data.extend_from_slice(blob);
+        ofs += blob.len();
+    }
+    data.resize(data.len() + ofs.wrapping_neg() % 4, 0);
+    let size = AssetHead::SIZE + table.len() + data.len();
+    if size > ASSET_AREA {
+        return Err(alloc::format!("자산 {size} B 가 영역 {ASSET_AREA} B 보다 크다"));
+    }
+    let mut out = Vec::with_capacity(size);
+    out.extend_from_slice(ASSET_MAGIC);
+    let mut tg = [0u8; 24];
+    let tb = tag.as_bytes();
+    let tn = tb.len().min(23);
+    tg[..tn].copy_from_slice(&tb[..tn]);
+    let mut body = table;
+    body.extend_from_slice(&data);
+    for v in [ASSET_FMT, count as u32, size as u32, crc32(&body), ver] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&tg);
+    out.extend_from_slice(&body);
+    Ok(out)
+}
+
+/// 묶음의 항목 (이름 · 크기) — 머리는 `AssetHead::parse` 로 먼저 확인한 것.
+pub fn asset_items(bundle: &[u8]) -> Vec<(String, u32)> {
+    let count = u32_at(bundle, 8) as usize;
+    (0..count)
+        .filter_map(|i| {
+            let o = AssetHead::SIZE + 32 * i;
+            (o + 32 <= bundle.len()).then(|| (cstr(&bundle[o..o + 24]), u32_at(bundle, o + 28)))
+        })
+        .collect()
+}
+
 const fn crc_table() -> [u32; 256] {
     let mut t = [0u32; 256];
     let mut i = 0;
@@ -465,4 +532,22 @@ mod tests {
         a[60] ^= 1;
         assert!(AssetHead::parse(&a).is_err());
     }
+
+    #[test]
+    fn build_asset_matches_mkasset() {
+        // python3 mkasset.py 로 만든 것과 같은 바이트: 이름순 · 4 B 정렬 · tag 23 B
+        let b = build_asset(&[("zz", &[1, 2, 3]), ("aa", &[9; 5])], 7, "fonts").unwrap();
+        let h = AssetHead::parse(&b).unwrap();
+        assert_eq!((h.fmt, h.count, h.ver, h.tag.as_str()), (1, 2, 7, "fonts"));
+        assert_eq!(h.size as usize, b.len());
+        assert_eq!(b.len(), 48 + 64 + 8 + 4);
+        assert_eq!(asset_items(&b), vec![("aa".into(), 5), ("zz".into(), 3)]);
+        assert_eq!(u32_at(&b, 48 + 24), 112); // aa ofs
+        assert_eq!(u32_at(&b, 80 + 24), 120); // zz ofs (117 → 4 B 정렬)
+        assert_eq!(&b[112..117], &[9; 5]);
+        assert_eq!(&b[117..120], &[0; 3]);
+        assert!(build_asset(&[("a", &[]), ("a", &[])], 1, "x").is_err());
+        assert!(build_asset(&[("123456789012345678901234", &[])], 1, "x").is_err());
+    }
 }
+

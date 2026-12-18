@@ -7,9 +7,9 @@ Studio 에서 USB 로 기기 펌웨어와 글꼴 자산을 올리고 (Device ▸
 | 단계 | 내용 | 상태 |
 |---|---|---|
 | 1 | 로컬 빌드 폴더의 파일을 골라 올림: 펌웨어 `mono42-fw-app.bin` (앱 TAG 포함), 글꼴 자산 (펌웨어 도구가 만든 M42A) | **됨** (2026-12-19) |
-| 2 | 글꼴 자산을 Studio 가 직접 만듦 (`mkasset.py` 와 같은 M42A, Rust) — 글꼴을 고르고 바로 받기 | 할 일 |
+| 2 | 글꼴 자산을 Studio 가 직접 만듦 (`mkasset.py` 와 같은 M42A, Rust) — 아래 「글꼴 자산 만들기」 | **됨** (2026-12-19) |
 | 3 | GitHub 릴리스에서 펌웨어 받기 | 할 일 |
-| 4 | 게임 올리기 (펌웨어에 게임 영역이 생기면, `builtin` 이 아닌 게임 — 06 문서) | 할 일 |
+| 4 | 게임 올리기: 펌웨어 53 (카트 실행기) 부터 SD `/games/<폴더>/cart.json` 게임이 내장 뒤에 붙어 돈다 (읽는 키 id · title · version · author · entry · cover, 저장 `save.m42` 도 SD). 정식 파일 주고받기는 펌웨어 61 (CDC 1 패킷) — 그때 붙인다. 기기가 남기는 `.cover.pbm` (점 파일) 은 주고받기에서 건너뛴다 | 할 일 |
 
 ## USB 포트
 
@@ -20,7 +20,7 @@ Studio 에서 USB 로 기기 펌웨어와 글꼴 자산을 올리고 (Device ▸
 | CAFE:4D42 | 앱 (게임기 펌웨어) — 패킷 데이터 최대 1024 B |
 | CAFE:4D43 | 부트로더 — 패킷 데이터 최대 4100 B |
 
-`crates/app/src/device.rs` 의 `board_ports` 가 VID/PID 로 거르고 (`/dev/tty.*` 는 빼고) 정렬한다. `find_data_port` = 두 번째, `find_cli_port` = 첫 번째.
+DATA 포트를 열 때 DTR 을 켠다 — 기기 런처 상단 바의 Studio 연결 아이콘이 이것을 본다 (펌웨어 53). `crates/app/src/device.rs` 의 `board_ports` 가 VID/PID 로 거르고 (`/dev/tty.*` 는 빼고) 정렬한다. `find_data_port` = 두 번째, `find_cli_port` = 첫 번째.
 
 ## 패킷 (`crates/proto`)
 
@@ -55,18 +55,33 @@ Studio 에서 USB 로 기기 펌웨어와 글꼴 자산을 올리고 (Device ▸
 ![](images/device-update.png)
 
 - DEVICE: 붙은 기기 (앱 / 부트로더) · 펌웨어 버전 · 포트, Refresh
-- 보낼 파일 두 줄 (펌웨어 · 글꼴): 켜기 · 경로 · Browse… · 파일 설명 (버전 · 크기 · CRC, 틀리면 빨강). 경로는 저장된다 (`device_fw_bin` · `device_asset_bin`)
+- SEND FW: 켜기 · 경로 · Browse… · 파일 설명 (버전 · 크기 · CRC, 틀리면 빨강)
+- SEND FONTS: **Built-in fonts (Studio)** (기본 — Studio 에 든 글꼴로 만든 묶음, 항목 이름 · 크기 · CRC, Save as… 로 asset.bin 저장) 또는 **File** (펌웨어 도구가 만든 asset.bin 등)
+- 경로 · 글꼴 출처는 저장된다 (`device_fw_bin` · `device_asset_bin` · `device_asset_file`)
 - Check (견주기만) · Update · Close, 진행 막대 · 결과 · 기록. 하는 중에는 닫히지 않는다
 
 ## 명령줄
 
 ```sh
 mono42-studio device info
-mono42-studio device check  --fw build/mono42-fw-app.bin --fonts asset.bin
+mono42-studio device check  --fw build/mono42-fw-app.bin --fonts builtin   # builtin = Studio 내장 글꼴로 만든 묶음
 mono42-studio device update --fw build/mono42-fw-app.bin --fonts asset.bin [--full]
 ```
 
 창과 같은 코드 (`device::run`) 를 쓴다.
+
+## 글꼴 자산 만들기
+
+Studio 는 시뮬레이터가 쓰는 글꼴 (`runtime/fonts/*.m42f`, `mono42_runtime_sys::BUILTIN_FONTS`) 을 몸에 담고 있다. 이것으로 M42A 를 만든다 (`mono42_proto::build_asset`, 앱 `device::builtin_asset`).
+
+- 바이트가 펌웨어 `tools/mkasset.py` 와 같다: 이름순, 표 32 B (name[24] · ofs · len), 항목 4 B 정렬, ver 1 · tag "fonts". 확인 (2026-12-19): 내장 글꼴 4 개 묶음이 `mkasset.py` 결과 · 펌웨어 빌드의 `build/asset/asset.bin` 과 `cmp` 로 같음 (1,594,168 B, crc 60FC74FA), 기기와 견주면 0/25 블록
+- 펌웨어는 자산에서 이름으로 찾는다 (`galmuri9` · `galmuri11` · `galmuri11b` · `neodgm`) — 그래서 내장 묶음은 네 개 모두 넣는다. 새 글꼴을 펌웨어가 쓰게 하려면 펌웨어의 이름 목록도 같이 바꿔야 한다
+- 글꼴을 바꾸는 순서: BDF → `.m42f` (`mono42-studio font`, 05 문서) → `runtime/fonts` → Studio 빌드 → Device update (Built-in fonts). 펌웨어를 다시 빌드하지 않아도 된다
+
+```sh
+mono42-studio asset OUT.bin                                   # 내장 글꼴 → asset.bin (mkasset 과 같은 바이트)
+mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일로 (이름 = 파일 이름에서 확장자 뺀 것)
+```
 
 ## DEVICE CLI 탭
 

@@ -88,6 +88,18 @@ fn main() -> eframe::Result {
             }
             return Ok(());
         }
+        // `mono42-studio asset OUT.bin [FONT.m42f ...] [--ver N] [--tag T]`: 글꼴 자산 M42A 만들기 (파일이 없으면 내장 글꼴)
+        Some("asset") => {
+            attach_console();
+            match device::asset_cli(&args[2..]) {
+                Ok(msg) => println!("{msg}"),
+                Err(e) => {
+                    eprintln!("asset: {e}");
+                    std::process::exit(1);
+                }
+            }
+            return Ok(());
+        }
         Some("run") => {
             attach_console();
             match cli::run_cmd(&args[2..]) {

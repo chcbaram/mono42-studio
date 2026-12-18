@@ -101,6 +101,10 @@ mono42-studio font IN.bdf OUT.m42f [--set ko|ascii|all] [--chars FILE...]
 
 코드: `crates/assets` (`bdf.rs` BDF 읽기 · `m42f.rs` 쓰기 · `ranges.rs` 글자 고르기). 시험 4개.
 
+## 기기로 보내기
+
+기기는 글꼴을 플래시 자산 영역 (M42A 묶음) 에서 읽는다. Studio 가 내장 글꼴로 묶음을 만들어 Device ▸ Device update… (Built-in fonts) 로 보낸다 — `mono42-studio asset OUT.bin` 으로 파일도 만든다. [14-device-update.md](14-device-update.md) 「글꼴 자산 만들기」.
+
 ## 런타임 · 호스트
 
 | 함수 (`m42.h`) | 설명 |
