@@ -9,7 +9,7 @@ Studio 에서 USB 로 기기 펌웨어와 글꼴 자산을 올리고 (Device ▸
 | 1 | 로컬 빌드 폴더의 파일을 골라 올림: 펌웨어 `mono42-fw-app.bin` (앱 TAG 포함), 글꼴 자산 (펌웨어 도구가 만든 M42A) | **됨** (2026-12-19) |
 | 2 | 글꼴 자산을 Studio 가 직접 만듦 (`mkasset.py` 와 같은 M42A, Rust) — 아래 「글꼴 자산 만들기」 | **됨** (2026-12-19) |
 | 3 | GitHub 릴리스에서 펌웨어 받기 | 할 일 |
-| 4 | 게임 올리기: 펌웨어 53 (카트 실행기) 부터 SD `/games/<폴더>/cart.json` 게임이 내장 뒤에 붙어 돈다 (읽는 키 id · title · version · author · entry · cover, 저장 `save.m42` 도 SD). 정식 파일 주고받기는 펌웨어 61 (CDC 1 패킷) — 그때 붙인다. 기기가 남기는 `.cover.pbm` (점 파일) 은 주고받기에서 건너뛴다 | 할 일 |
+| 4 | 게임 올리기 · 기기 게임 관리 (아래 「기기 게임 관리 (계획)」): 펌웨어 53 (카트 실행기) 부터 SD `/games/<폴더>/cart.json` 게임이 내장 뒤에 붙어 돈다 (읽는 키 id · title · version · author · entry · cover, 저장 `save.m42` 도 SD). 정식 파일 주고받기는 펌웨어 61 (CDC 1 패킷) — 그때 붙인다. 기기가 남기는 `.cover.pbm` (점 파일) 은 주고받기에서 건너뛴다 | 할 일 |
 
 ## USB 포트
 
@@ -82,6 +82,28 @@ Studio 는 시뮬레이터가 쓰는 글꼴 (`runtime/fonts/*.m42f`, `mono42_run
 mono42-studio asset OUT.bin                                   # 내장 글꼴 → asset.bin (mkasset 과 같은 바이트)
 mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일로 (이름 = 파일 이름에서 확장자 뺀 것)
 ```
+
+## 기기 게임 관리 (계획)
+
+2026-12-19 사용자 요청으로 로드맵에 넣음 — **아직 만들지 않는다** (사용자: 대기). 펌웨어 60 (장치 프로토콜) · 61 (파일 주고받기) · 62 (RUN / STOP / SHOT / LOG) 뒤, 펌웨어 63 (studio 쪽 연결) 과 같이.
+
+**Studio — Device ▸ Device games… 창**
+
+| 칸 | 내용 |
+|---|---|
+| 목록 | 기기 게임: 내장 / SD, id · 제목 · 버전 · 크기 · 저장 (`save.m42`) 있음 |
+| 견주기 | 열린 프로젝트 · 예제와 버전을 견줘 「기기가 옛 버전」 표시 |
+| Install | 지금 프로젝트 (또는 예제) 를 SD `/games/<id>/` 로 — 기기에 필요한 파일만 (`tools/builtin-games.py` 와 같은 거르기: `*.md` · CLAUDE.md · `.mcp.json` · 점 파일 · `save.m42` 빼기) |
+| Update | 바뀐 파일만 다시 보냄 (CRC 견주기) |
+| Delete | SD 게임 폴더 지우기 (저장도 같이 지울지 묻는다). 내장 게임은 지울 수 없음 |
+| Delete save · Get save | 저장만 지우기 · PC 로 가져오기 (내장 게임도) |
+
+기기가 남기는 `.cover.pbm` 은 목록 · 주고받기에서 건너뛴다. 한 번에 하나의 기기 (기기 고르기 · 계속 연결은 같은 단계).
+
+**펌웨어 61 에 더해 달라고 한 것** (펌웨어 세션에 부탁, 2026-12-19)
+- `rm` — 게임 폴더 지우기 (안의 파일까지), 저장을 남길지 선택
+- 게임 목록 응답 — 폴더마다 cart.json 의 id · 제목 · 버전, 전체 크기, 저장 있음, 내장 여부
+- 내장 게임 폴더 지우기는 막기 (`/games/<id>/save.m42` 만 지울 수 있음)
 
 ## DEVICE CLI 탭
 
