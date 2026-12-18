@@ -138,7 +138,7 @@ API 표는 시험(`claude_md_lists_every_api_function`)이 런타임 API 목록�
 | Studio 시뮬레이터 | 프로젝트 폴더의 `save.m42` 에서 이어 하고, 바뀌면 거기에 쓴다 (1초에 한 번까지, F5 · 프로젝트 바꾸기 · 끝내기 때 남은 것). PROJECT 목록에 보이고 편집기로 열어 고칠 수 있다 |
 | Run > **Clear save data** | `save.m42` 를 지우고 처음부터 (새 게임) |
 | `run` 명령 · MCP `sim_run` · `sim_explore` | **늘 빈 저장**, 파일을 쓰지 않는다 (같은 입력 → 같은 결과) |
-| 기기 | SD `/games/<id>/save.m42` (04 문서) |
+| 기기 | SD 게임: SD `/games/<폴더>/save.m42`. 내장 게임: 플래시 lfs `save/<id>.m42` (머리 12 B — magic "M4SV" · 길이 · crc, 뒤에 내용. 펌웨어 5e1df64, 2026-12-19) |
 
 - 내장 `collect` 틀은 다 모은 횟수를 `clears` 로 저장해 엔딩에 "N번째 완료" 를 보인다.
 - 자세한 흐름은 [09-game-lifecycle.md](09-game-lifecycle.md).
