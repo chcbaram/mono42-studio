@@ -531,6 +531,52 @@ mod tests {
     }
 
     #[test]
+    fn far_lines_are_clipped_not_walked() {
+        // 화면 밖 먼 끝점 선 (투영 꼭짓점이 카메라 면 가까이에서 수백만 px) 을 점마다 따라가지 않는다 — 펌웨어 보고 (molly frame too long)
+        let mut vm = Vm::lock();
+        let far = "line(-3e6,10,3e6,20) line(-1e12,0,1e12,299) line(200,150,5e7,-4e7) line(0/0,0,10,10) \
+                   poly({-2e6,-1e6, 3e6,150, 200,4e6}, 1) poly({1e300,1e300, -1e300,5, 50,50}, 1)";
+        vm.load(&format!("function draw() cls() {far} end"), "t.lua").unwrap();
+        let t0 = std::time::Instant::now();
+        vm.frame(0).unwrap();
+        assert!(t0.elapsed().as_millis() < 200, "far lines took {:?}", t0.elapsed());
+        // 화면을 가로지른 선은 보인다: line(-3e6,10,3e6,20) 은 가운데 (x 200) 에서 y 15 근처
+        let fb = vm.framebuffer();
+        let bit = |x: usize, y: usize| (fb[y * FB_STRIDE + x / 8] >> (7 - x % 8)) & 1;
+        assert!((13..=17).any(|y| bit(200, y) == 1), "crossing line missing");
+        assert!((0..SCREEN_W).all(|x| (0..SCREEN_H).any(|y| bit(x, y) == 1)));
+
+        // 가까운 선 (끝점이 화면에서 4096 px 안) 은 예전과 점 하나까지 같다: 직접 Bresenham 으로 견줌
+        vm.load("function draw() cls() line(-3000,-50,3500,330) line(410,-20,-30,310) end", "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        let got = vm.framebuffer().to_vec();
+        let mut want = vec![0u8; FB_BYTES];
+        for (mut x0, mut y0, x1, y1) in [(-3000i32, -50i32, 3500i32, 330i32), (410, -20, -30, 310)] {
+            let (dx, sx) = ((x1 - x0).abs(), if x0 < x1 { 1 } else { -1 });
+            let (dy, sy) = (-(y1 - y0).abs(), if y0 < y1 { 1 } else { -1 });
+            let mut err = dx + dy;
+            loop {
+                if (0..SCREEN_W as i32).contains(&x0) && (0..SCREEN_H as i32).contains(&y0) {
+                    want[y0 as usize * FB_STRIDE + x0 as usize / 8] |= 0x80 >> (x0 % 8);
+                }
+                if x0 == x1 && y0 == y1 {
+                    break;
+                }
+                let e2 = 2 * err;
+                if e2 >= dy {
+                    err += dy;
+                    x0 += sx;
+                }
+                if e2 <= dx {
+                    err += dx;
+                    y0 += sy;
+                }
+            }
+        }
+        assert!(got == want, "near lines changed");
+    }
+
+    #[test]
     fn screen_load_rect_only_touches_rect() {
         // 사각형 안만 (밀어서) 되살리고 밖은 그대로
         let mut vm = Vm::lock();

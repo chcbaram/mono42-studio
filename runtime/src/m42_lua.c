@@ -211,9 +211,15 @@ static int check_btn(lua_State *l, int i)
   return luaL_argerror(l, i, "button: up down left right a b start select");
 }
 
+/* 좌표 · 크기: int 로 바꿀 수 없는 값 (NaN · ±10 억 밖) 은 정의되지 않은 동작이라 먼저 묶는다
+   (먼 끝점 선은 m42_line 이 화면 둘레로 자른다). */
 static int geti(lua_State *l, int i)
 {
-  return (int)luaL_checknumber(l, i);
+  double v = luaL_checknumber(l, i);
+  if (v != v) return 0;
+  if (v > 1e9) return 1000000000;
+  if (v < -1e9) return -1000000000;
+  return (int)v;
 }
 
 /* ── 그리기 ── */

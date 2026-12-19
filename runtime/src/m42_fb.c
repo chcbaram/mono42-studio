@@ -288,7 +288,78 @@ static void hline(int x0, int x1, int y, int c)
   m42_fb_span(x0, x1, y, m42_fb_pat(c, y, m42_pat_ox, m42_pat_oy));
 }
 
+/* 끝점이 그리기 사각형에서 이만큼 넘게 나가면 점을 따라가기 전에 선을 자른다.
+   그 안쪽 선은 예전 그대로 (Bresenham 을 끝점부터 — 화면 안 점이 한 점도 바뀌지 않는다). */
+#define LINE_FAR 4096
+/* 잘라 낸 선의 새 끝점은 사각형보다 이만큼 바깥 (들어오는 기울기가 화면 안에서 어긋나지 않게) */
+#define LINE_MARGIN 64
+
+static int line_far(double x, double y)
+{
+  return x < clx0 - LINE_FAR || x > clx1 + LINE_FAR || y < cly0 - LINE_FAR || y > cly1 + LINE_FAR;
+}
+
+/* Liang–Barsky: 선을 [xa, xb] × [ya, yb] 로 자른다. 남는 것이 없으면 0. */
+static int clip_line(double *x0, double *y0, double *x1, double *y1, double xa, double ya, double xb, double yb)
+{
+  double dx = *x1 - *x0, dy = *y1 - *y0, t0 = 0.0, t1 = 1.0;
+  double p[4] = { -dx, dx, -dy, dy };
+  double q[4] = { *x0 - xa, xb - *x0, *y0 - ya, yb - *y0 };
+  for (int i = 0; i < 4; i++)
+  {
+    if (p[i] == 0.0)
+    {
+      if (q[i] < 0.0) return 0;
+      continue;
+    }
+    double r = q[i] / p[i];
+    if (p[i] < 0.0)
+    {
+      if (r > t1) return 0;
+      if (r > t0) t0 = r;
+    }
+    else
+    {
+      if (r < t0) return 0;
+      if (r < t1) t1 = r;
+    }
+  }
+  double ox = *x0, oy = *y0;
+  *x0 = ox + t0 * dx;
+  *y0 = oy + t0 * dy;
+  *x1 = ox + t1 * dx;
+  *y1 = oy + t1 * dy;
+  return 1;
+}
+
+static void line_core(int x0, int y0, int x1, int y1, int c);
+
+/* 실수 끝점 선 (poly 외곽선): 가까우면 예전처럼 (int) 로 자르고, 멀면 사각형 둘레로 먼저 자른다.
+   투영 꼭짓점이 카메라 면 가까이에서 수백만 px 가 되면 점마다 따라가다 한 프레임을 넘기고,
+   int 로 바꿀 수 없는 값은 정의되지 않은 동작이라서. */
+static void line_d(double x0, double y0, double x1, double y1, int c)
+{
+  if (x0 != x0 || y0 != y0 || x1 != x1 || y1 != y1) return; /* NaN */
+  if (!line_far(x0, y0) && !line_far(x1, y1))
+  {
+    line_core((int)x0, (int)y0, (int)x1, (int)y1, c);
+    return;
+  }
+  if (!clip_line(&x0, &y0, &x1, &y1, clx0 - LINE_MARGIN, cly0 - LINE_MARGIN, clx1 + LINE_MARGIN, cly1 + LINE_MARGIN)) return;
+  line_core((int)floor(x0 + 0.5), (int)floor(y0 + 0.5), (int)floor(x1 + 0.5), (int)floor(y1 + 0.5), c);
+}
+
 void m42_line(int x0, int y0, int x1, int y1, int c)
+{
+  if (line_far(x0, y0) || line_far(x1, y1))
+  {
+    line_d(x0, y0, x1, y1, c);
+    return;
+  }
+  line_core(x0, y0, x1, y1, c);
+}
+
+static void line_core(int x0, int y0, int x1, int y1, int c)
 {
   /* 그리기 사각형 밖이면 점을 하나씩 따라가지 않는다 (찍힐 점이 없다) */
   if ((x0 < x1 ? x1 : x0) < clx0 || (x0 < x1 ? x0 : x1) > clx1 || (y0 < y1 ? y1 : y0) < cly0 || (y0 < y1 ? y0 : y1) > cly1)
@@ -524,7 +595,7 @@ void m42_poly(const double *xy, int n, int c, int fill)
     for (int i = 0; i < n; i++)
     {
       int j = (i + 1) % n;
-      m42_line((int)xy[2 * i], (int)xy[2 * i + 1], (int)xy[2 * j], (int)xy[2 * j + 1], c);
+      line_d(xy[2 * i], xy[2 * i + 1], xy[2 * j], xy[2 * j + 1], c);
     }
     return;
   }
