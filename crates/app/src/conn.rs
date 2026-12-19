@@ -462,7 +462,8 @@ fn release(l: &mut Link, touch: Option<Option<(i16, i16)>>, tilt: Option<Option<
 
 /// 포트를 열고 DEV_INFO 를 받는다.
 fn open(port: &str) -> Result<(Link, p::DevInfo), String> {
-    let mut l = Link::open(port).map_err(|e| format!("{e} — 다른 프로그램 (download.py · files.py 등) 이 쥐고 있으면 놓는다"))?;
+    let mut l = Link::open_within(port, Duration::from_millis(300))
+        .map_err(|e| format!("port busy — {e} (다른 Studio 창 · download.py · files.py 등이 쥐고 있으면 놓는다)"))?;
     let r = l.request(p::CMD_DEV_INFO, &[], Duration::from_secs(2))?;
     if r.err == p::ERR_CMD_NO_CMD {
         return Err("기기 펌웨어가 장치 프로토콜 (펌웨어 60) 전이다 — Device update 로 올린다".into());

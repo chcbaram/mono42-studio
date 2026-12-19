@@ -1691,7 +1691,7 @@ impl App {
                 (Status::Connected, Some(i)) => format!("{} {}  [USB {}]", i.model, i.version, short(&port)),
                 (Status::Looking, _) => "looking…".to_string(),
                 (Status::Paused, _) => "paused (Device update)".to_string(),
-                (Status::Error(_), _) => "error — see tooltip".to_string(),
+                (Status::Error(e), _) => e.clone(),
                 _ => "not connected".to_string(),
             };
             let mut cb = egui::ComboBox::from_id_salt("devsel").width(320.0).selected_text(sel);
@@ -1731,11 +1731,25 @@ impl App {
             } else {
                 "바뀐 파일만 기기로 보내고 실행 (F6 은 보내기만)"
             };
-            if ui.add_enabled_ui(game_ok && files_ok && idle && has_id, |ui| theme::fixed_button(ui, "▶ Run", &["▶ Run"])).inner.on_hover_text(run_tip).clicked() {
-                self.device_push(true);
-            }
-            if ui.add_enabled_ui(game_ok && idle, |ui| theme::fixed_button(ui, "■ Stop", &["■ Stop"])).inner.on_hover_text("기기에서 도는 게임 멈추기").clicked() {
-                self.conn.job("stop", Box::new(|l, _| crate::devfiles::stop(l).map(|_| crate::conn::JobOut { msg: "멈춤".into(), ..Default::default() })));
+            // Run / Stop 한 단추: 기기에서 게임이 안 돌면 「▶ Run」 (보내고 실행), 돌고 있으면 켜진 모양 「■ Stop」 (멈춤).
+            // 도는 게임은 DEV_INFO · GAME_START / END 알림으로 안다. 폭은 두 글자 중 긴 쪽
+            let running = info.as_ref().map(|i| i.cur_game.clone()).filter(|g| connected && !g.is_empty());
+            let labels = ["▶ Run", "■ Stop"];
+            let (can, tip) = match &running {
+                Some(g) => (game_ok && idle, format!("기기에서 {g} 실행 중 — 눌러 멈춤")),
+                None => (game_ok && files_ok && idle && has_id, run_tip.to_string()),
+            };
+            let (icon, text, color) = if running.is_some() {
+                ("■", "Stop", theme::tone(ui, Tone::Err))
+            } else {
+                ("▶", "Run", theme::tone(ui, Tone::Ok))
+            };
+            if ui.add_enabled_ui(can, |ui| theme::fixed_toggle_icon(ui, icon, color, text, &labels, running.is_some())).inner.on_hover_text(tip).clicked() {
+                if running.is_some() {
+                    self.conn.job("stop", Box::new(|l, _| crate::devfiles::stop(l).map(|_| crate::conn::JobOut { msg: "멈춤".into(), ..Default::default() })));
+                } else {
+                    self.device_push(true);
+                }
             }
             if ui.add_enabled_ui(files_ok && idle && has_id && !builtin, |ui| theme::fixed_button(ui, "⇪ Push", &["⇪ Push"])).inner.on_hover_text("바뀐 파일만 기기 SD /games/<id> 로 (F6)").clicked() {
                 self.device_push(false);

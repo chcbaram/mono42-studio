@@ -136,6 +136,11 @@ pub struct Link {
 impl Link {
     /// 포트를 연다 (다시 나타난 직후엔 잠깐 못 열 수 있어 몇 초 다시 해 본다).
     pub fn open(name: &str) -> Result<Self, String> {
+        Self::open_within(name, Duration::from_secs(5))
+    }
+
+    /// `open` 인데 다시 해 보는 시간을 정한다 (0 이면 한 번만 — 연결 스레드가 막힌 포트를 바로 알리게).
+    pub fn open_within(name: &str, wait: Duration) -> Result<Self, String> {
         let t0 = Instant::now();
         loop {
             match serialport::new(name, 115_200).timeout(Duration::from_millis(20)).open() {
@@ -144,7 +149,7 @@ impl Link {
                     let _ = port.write_data_terminal_ready(true);
                     return Ok(Link { port_name: name.into(), port, ps: p::Parser::default(), events: Vec::new() });
                 }
-                Err(e) if t0.elapsed() > Duration::from_secs(5) => return Err(format!("{name}: {e}")),
+                Err(e) if t0.elapsed() >= wait => return Err(format!("{name}: {e}")),
                 Err(_) => std::thread::sleep(Duration::from_millis(200)),
             }
         }

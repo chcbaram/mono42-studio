@@ -825,6 +825,33 @@ pub fn series(ui: &egui::Ui, i: usize) -> Color32 {
 
 /// 글자가 바뀌는 버튼 (Pause ↔ Resume 같은). 가장 긴 글자의 폭으로 고정해서 바뀔 때 옆 것들이 밀리지 않게.
 pub fn fixed_button(ui: &mut egui::Ui, text: &str, all: &[&str]) -> egui::Response {
+    fixed_toggle(ui, text, all, false)
+}
+
+/// [`fixed_toggle`] 인데 앞 아이콘만 색을 입힌다 (Run 의 ▶ 초록 · Stop 의 ■ 빨강). 폭은 `all` (아이콘 포함 글자) 중 가장 긴 것.
+pub fn fixed_toggle_icon(ui: &mut egui::Ui, icon: &str, color: Color32, text: &str, all: &[&str], on: bool) -> egui::Response {
+    let full = format!("{icon} {text}");
+    let w = all
+        .iter()
+        .chain(std::iter::once(&full.as_str()))
+        .map(|s| {
+            egui::WidgetText::from(*s)
+                .into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button)
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max);
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let normal = if on { ui.visuals().selection.stroke.color } else { ui.visuals().widgets.inactive.fg_stroke.color };
+    let mut job = egui::text::LayoutJob::default();
+    job.append(icon, 0.0, egui::TextFormat::simple(font.clone(), color));
+    job.append(&format!(" {text}"), 0.0, egui::TextFormat::simple(font, normal));
+    let pad = ui.spacing().button_padding.x * 2.0;
+    ui.add(egui::Button::new(job).selected(on).min_size(egui::vec2(w + pad, 0.0)))
+}
+
+/// [`fixed_button`] 인데 켜진 모양 (`selected`) 으로도 — 실행 중 같은 상태를 보이는 단추. 폭은 `all` 중 가장 긴 글자.
+pub fn fixed_toggle(ui: &mut egui::Ui, text: &str, all: &[&str], on: bool) -> egui::Response {
     let w = all
         .iter()
         .chain(std::iter::once(&text))
@@ -836,7 +863,7 @@ pub fn fixed_button(ui: &mut egui::Ui, text: &str, all: &[&str]) -> egui::Respon
         })
         .fold(0.0, f32::max);
     let pad = ui.spacing().button_padding.x * 2.0;
-    ui.add(egui::Button::new(text).min_size(egui::vec2(w + pad, 0.0)))
+    ui.add(egui::Button::new(text).selected(on).min_size(egui::vec2(w + pad, 0.0)))
 }
 
 /// 지우는 단추 (Remove 등): `fixed_button` 과 같되 가리키면 글자가 Err 색. 평소에는 조용하고, 누르기 직전에만
