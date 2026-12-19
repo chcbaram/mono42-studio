@@ -559,12 +559,13 @@ fn files_cli(sub: &str, args: &[String]) -> Option<Result<String, String>> {
             }
             "hw" => {
                 let mut s = format!(
-                    "{} {} · model {} · board rev {} ({}) · flags 0x{:08X} [{}]\n",
+                    "{} {} · model {} · board rev {} ({}) · serial {} · flags 0x{:08X} [{}]\n",
                     i.model,
                     i.version,
                     i.model_id,
                     i.hw_rev,
                     p::hw_rev_src_name(i.hw_rev_src),
+                    if i.serial.is_empty() { "-" } else { &i.serial },
                     i.flags,
                     crate::info_ui::features(&i).join(" ")
                 );

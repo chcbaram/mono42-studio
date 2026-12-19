@@ -197,13 +197,15 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 
 | 겹 | 어디서 | Studio |
 |---|---|---|
-| 모델 · 판 | DEV_INFO 뒤 4 B (174 → 178 B, proto 2 그대로): `model_id` u16 (MONO42 = 1) · `hw_rev` u8 (0 모름) · `hw_rev_src` u8 (0 빌드 · 1 ID 핀 · 2 OTP). 174 B 옛 응답이면 0 | 표시만 |
+| 모델 · 판 | DEV_INFO 뒤 4 B (174 → 178 B, proto 2 그대로): `model_id` u16 (MONO42 = 1) · `hw_rev` u8 (0 모름) · `hw_rev_src` u8 (0 기본값 — 공장 기록 없음 · 1 ID 핀 · 2 OTP · 3 factory). 174 B 옛 응답이면 0. 202 B 부터 + `serial` char[24] (펌웨어 69dd42e · V261219R31, 66 7절 공장 설정 — 플래시 맨 끝 4 KB 에 생산 · 처음 굽기 때 모델 · 판 · 일련번호, 없으면 보드 헤더 기본값) | 표시만 |
 | 기능 | flags b12 `HW_INFO` · b13 `BLE` · b14 `WIFI` (자리) | **메뉴 · 단추를 켜고 끄는 판단은 flags 로만** — 모델 이름 · 번호로 나누지 않는다 |
 | 부품 | `DEV_HW` 0x0103 (요청 DATA 없음, `HW_INFO` 일 때만): 머리 40 B + 항목 `[kind][len][chip u16 · state · rev · attr u32 · 이름 NUL]` | 표 — 모르는 kind 는 `kind N` 으로, 늘어난 본문 · 잘린 항목은 len 으로 건너뜀 (`proto::DevHw`) |
 
-창: DEVICE · MODEL (id) · BOARD REV (어디서 읽었나) · SERIAL · RUNTIME (rev · API · 화면 · fps · Lua 힙) · FEATURES (켜진 flags 이름, 마우스를 대면 값) · PARTS (부품 · 칩 이름 · 상태 ok 녹색 / fail 빨강 / unknown 노랑 / none 흐림 · attr — MHz, 폭 × 높이, 터치 점, Hz, PSRAM · 플래시 크기). 연결 · Refresh 때 DEV_INFO · 게임 목록 · STORE_INFO 와 같이 다시 읽는다 (`conn::Shared::hw`). 한 칩이 여러 기능이면 (ESP32 = ble · wifi) 같은 chip 이 두 줄로 온다.
+창: DEVICE · MODEL (id) · BOARD REV (어디서 읽었나) · SERIAL (공장 일련번호, 없으면 none) · CHIP UID · RUNTIME (rev · API · 화면 · fps · Lua 힙) · FEATURES (켜진 flags 이름, 마우스를 대면 값) · PARTS (부품 · 칩 이름 · 상태 ok 녹색 / fail 빨강 / unknown 노랑 / none 흐림 · attr — MHz, 폭 × 높이, 터치 점, Hz, PSRAM · 플래시 크기). 연결 · Refresh 때 DEV_INFO · 게임 목록 · STORE_INFO 와 같이 다시 읽는다 (`conn::Shared::hw`). 한 칩이 여러 기능이면 (ESP32 = ble · wifi) 같은 chip 이 두 줄로 온다.
 
-실측 (V261219R30, 보드 4FA650B94175F3E0): model 1 · board rev 1 (build) · flags 0x00001F3E, 부품 12 — 11 ok, ble (nRF52840) unknown.
+실측 (V261219R30, 보드 4FA650B94175F3E0): model 1 · board rev 1 (기본값) · flags 0x00001F3E, 부품 12 — 11 ok, ble (nRF52840) unknown. V261219R31: 시험 공장 기록이 있어 board rev 1 (factory) · serial TEST-0001.
+
+공장 설정 쓰기 `DEV_HW_SET` 0x0104 (36 B: magic "M42F" · model_id · hw_rev · rsv · serial 24 · epoch, model_id 0 = 지우기) 는 생산 도구용이라 **Studio 는 상수만 두고 쓰지 않는다** — 넣는다면 확인 단계를 두고 사용자와 정한다.
 
 ![](images/device-info.png)
 

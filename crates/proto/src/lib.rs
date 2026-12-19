@@ -47,6 +47,7 @@ pub const CMD_RESET: u16 = 0x0021;
 pub const CMD_DEV_INFO: u16 = 0x0100; // -> DevInfo (172 B 이상)
 pub const CMD_PING: u16 = 0x0101; // -> [flags:2][uptime:4][event_seq:4] — 1 초마다 (3 초 안이면 런처 Studio 아이콘)
 pub const CMD_TIME_SET: u16 = 0x0102; // [epoch:4 UTC][tz_min:i16, 15 분 단위]
+pub const CMD_DEV_HW_SET: u16 = 0x0104; // [magic "M42F" u32][model_id u16][hw_rev u8][rsv][serial 24][epoch u32] 36 B — 공장 설정 쓰기 (생산 도구용, Studio 는 안 씀)
 pub const CMD_DEV_HW: u16 = 0x0103; // -> DevHw (머리 40 B + 부품 항목, 펌웨어 66)
 pub const CMD_DEV_EVENT: u16 = 0x0130; // TYPE_EVENT, [code:1] + 내용
 
@@ -309,6 +310,8 @@ pub struct DevInfo {
     pub model_id: u16,
     pub hw_rev: u8,
     pub hw_rev_src: u8,
+    /// 공장 설정의 일련번호 (펌웨어 66 7절, 202 B 응답) — 없으면 빈 글
+    pub serial: String,
 }
 
 impl DevInfo {
@@ -357,6 +360,7 @@ impl DevInfo {
             model_id: if d.len() >= 174 + o { u16_at(d, 172 + o) } else { 0 },
             hw_rev: d.get(174 + o).copied().unwrap_or(0),
             hw_rev_src: d.get(175 + o).copied().unwrap_or(0),
+            serial: d.get(176 + o..200 + o).map(cstr).unwrap_or_default(),
         })
     }
 
@@ -657,9 +661,10 @@ impl DevPart {
 /// 판을 어디서 읽었나 (hw_rev_src)
 pub fn hw_rev_src_name(s: u8) -> &'static str {
     match s {
-        0 => "build",
+        0 => "default",
         1 => "ID pins",
         2 => "OTP",
+        3 => "factory",
         _ => "?",
     }
 }
@@ -1239,7 +1244,14 @@ mod tests {
         let mut d3 = d2.clone();
         d3.extend_from_slice(&[1, 0, 1, 0]);
         let i = DevInfo::parse(&d3).unwrap();
-        assert_eq!((i.model_id, i.hw_rev, i.hw_rev_src, i.asset_crc), (1, 1, 0, 0x60FC74FA));
+        assert_eq!((i.model_id, i.hw_rev, i.hw_rev_src, i.asset_crc, i.serial.as_str()), (1, 1, 0, 0x60FC74FA, ""));
+        // 66 7절: 202 B, 뒤에 serial[24] (공장 설정)
+        d3[177] = 3;
+        let mut sn = [0u8; 24];
+        sn[..9].copy_from_slice(b"TEST-0001");
+        d3.extend_from_slice(&sn);
+        let i = DevInfo::parse(&d3).unwrap();
+        assert_eq!((i.hw_rev_src, i.serial.as_str(), hw_rev_src_name(i.hw_rev_src)), (3, "TEST-0001", "factory"));
         d2[0] = 3;
         assert!(DevInfo::parse(&d2).unwrap_err().contains("Studio 를 업데이트"));
 

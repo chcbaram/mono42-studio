@@ -91,6 +91,14 @@ impl InfoDlg {
                 });
                 ui.end_row();
                 theme::field(ui, "serial");
+                ui.label(if i.serial.is_empty() {
+                    theme::text(ui, "none (no factory record)", Tone::Dim)
+                } else {
+                    theme::text(ui, &i.serial, Tone::Normal)
+                })
+                .on_hover_text("공장 설정 (플래시 끝 4 KB) 에 생산 때 써 둔 일련번호 — 펌웨어 66 7절");
+                ui.end_row();
+                theme::field(ui, "chip uid");
                 ui.label(i.uid_hex());
                 ui.end_row();
                 theme::field(ui, "runtime");
