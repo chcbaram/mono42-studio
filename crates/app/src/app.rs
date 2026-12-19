@@ -2281,7 +2281,17 @@ impl App {
     fn right_panel(&mut self, ui: &mut egui::Ui) {
         let mirrored = self.mirror_fb.is_some();
         let title = if mirrored { format!("Simulator — device {:.0} fps", self.mirror_fps) } else { "Simulator".into() };
-        theme::section(ui, &title);
+        // 소리가 꺼져 있으면 제목 막대 오른쪽에 「SOUND OFF」 (누르면 켬 — Run ▸ Sound 와 같음)
+        let badge = if self.audio.device.is_none() {
+            Some(("NO AUDIO", Tone::Dim, "소리 장치를 찾지 못했다 — 맥의 출력 장치를 확인하고 Studio 를 다시 연다"))
+        } else if !self.sound_on {
+            Some(("SOUND OFF", Tone::Warn, "시뮬레이터 소리가 꺼져 있다 — 눌러 켠다 (Run ▸ Sound)"))
+        } else {
+            None
+        };
+        if theme::section_badge(ui, &title, badge) && self.audio.device.is_some() {
+            self.sound_on = true;
+        }
         ui.add_space(4.0);
         let img = match &self.mirror_fb {
             Some(fb) => self.mirror_image(fb),
