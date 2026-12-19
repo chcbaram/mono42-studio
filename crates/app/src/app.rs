@@ -22,6 +22,7 @@ const KEY_ASSET_BIN: &str = "device_asset_bin";
 const KEY_ASSET_FILE: &str = "device_asset_file";
 /// 기기 연결 (CDC 1 을 열어 두고 PING) 을 켜 두었나.
 const KEY_DEVICE_CONNECT: &str = "device_connect";
+const KEY_DEVICE_TARGET: &str = "device_target";
 const KEY_SOUND: &str = "sound";
 const KEY_PROJECT: &str = "project_dir";
 const KEY_ROOT: &str = "projects_root";
@@ -151,6 +152,10 @@ pub struct App {
     /// 도구 줄 Touch · Tilt: 시뮬레이터의 터치 · TILT 패드를 기기로 (원격 입력)
     remote_touch: bool,
     remote_tilt: bool,
+    /// 도구 줄 TARGET: 게임을 넣을 곳 (RAM · SD · FLASH, 저장)
+    device_target: crate::devfiles::Target,
+    /// 프로젝트 파일 크기 (TARGET 검사용, 2 초마다 다시 읽음): (읽은 때, 프로젝트 폴더, (경로, 크기))
+    dev_sizes: Option<(std::time::Instant, Option<std::path::PathBuf>, Vec<(String, u64)>)>,
     /// 컨트롤러 모드: 기기 버튼 · 터치 · 기울기로 시뮬레이터를 (기기에서는 GRAB)
     controller: bool,
     /// 받은 기기 입력 (컨트롤러 모드 · 연결일 때만)
@@ -247,6 +252,8 @@ impl App {
             remote_tilt: false,
             controller: false,
             dev_input: None,
+            device_target: get(KEY_DEVICE_TARGET).as_deref().and_then(crate::devfiles::Target::parse).unwrap_or(crate::devfiles::Target::Sd),
+            dev_sizes: None,
             sim: Sim::new(),
             sim_tex: None,
             about: false,
@@ -1736,10 +1743,52 @@ impl App {
             let id = self.project.cart.id.clone();
             let builtin = games.iter().any(|g| g.id == id && g.builtin);
             let has_id = !id.is_empty();
+            // TARGET: 게임을 넣을 곳. SD 는 카드가 없으면 감추고, RAM · FLASH 는 펌웨어가 지원할 때만 (그전엔 흐리게)
+            {
+                use crate::devfiles::Target;
+                theme::field(ui, "target");
+                let only = self.sd_only_reason();
+                let cur = self.device_target;
+                let cur_ok = info.as_ref().is_some_and(|i| cur.supported(i));
+                let shown = if connected && (!cur_ok || (cur != Target::Sd && only.is_some())) { format!("{} ✕", cur.label()) } else { cur.label().to_string() };
+                let r = egui::ComboBox::from_id_salt("devtarget").width(70.0).selected_text(shown).show_ui(ui, |ui| {
+                    for t in Target::ALL {
+                        let sup = info.as_ref().is_some_and(|i| t.supported(i));
+                        if t == Target::Sd && connected && !sup {
+                            continue; // SD 카드 없음 — 감춤
+                        }
+                        // 막는 까닭: 펌웨어 대기 · 이 게임은 SD 에서만 (둘 다면 둘 다)
+                        let mut why: Vec<String> = Vec::new();
+                        if connected && !sup {
+                            why.push("기기 펌웨어가 아직 지원하지 않는다 (펌웨어에 부탁해 둠)".into());
+                        }
+                        if t != Target::Sd {
+                            why.extend(only.clone());
+                        }
+                        let why = (!why.is_empty()).then(|| why.join("\n"));
+                        let resp = ui.add_enabled(why.is_none(), egui::Button::selectable(cur == t, t.label()));
+                        let resp = match &why {
+                            Some(w) => resp.on_disabled_hover_text(format!("{}\n\n{w}", t.tip())),
+                            None => resp.on_hover_text(t.tip()),
+                        };
+                        if resp.clicked() {
+                            self.device_target = t;
+                        }
+                    }
+                });
+                let tip = match self.target_block(info.as_ref()) {
+                    Some(w) if connected => format!("{}\n\n{w}", cur.tip()),
+                    _ => cur.tip().to_string(),
+                };
+                r.response.on_hover_text(tip);
+            }
+            let block = if builtin { None } else { self.target_block(info.as_ref()) };
             let run_tip = if builtin {
-                "내장 게임 — 펌웨어에 든 판을 실행한다 (내장 게임은 SD 로 덮어쓰지 않음)"
+                "내장 게임 — 펌웨어에 든 판을 실행한다 (내장 게임은 SD 로 덮어쓰지 않음)".to_string()
+            } else if let Some(w) = &block {
+                w.clone()
             } else {
-                "바뀐 파일만 기기로 보내고 실행 (F6 은 보내기만)"
+                format!("바뀐 파일만 기기 {} 로 보내고 실행 (F6 은 보내기만)", self.device_target.label())
             };
             // Run / Stop 한 단추: 기기에서 게임이 안 돌면 「▶ Run」 (보내고 실행), 돌고 있으면 켜진 모양 「■ Stop」 (멈춤).
             // 도는 게임은 DEV_INFO · GAME_START / END 알림으로 안다. 폭은 두 글자 중 긴 쪽
@@ -1747,7 +1796,7 @@ impl App {
             let labels = ["▶ Run", "■ Stop"];
             let (can, tip) = match &running {
                 Some(g) => (game_ok && idle, format!("기기에서 {g} 실행 중 — 눌러 멈춤")),
-                None => (game_ok && files_ok && idle && has_id, run_tip.to_string()),
+                None => (game_ok && files_ok && idle && has_id && block.is_none(), run_tip.clone()),
             };
             let (icon, text, color) = if running.is_some() {
                 ("■", "Stop", theme::tone(ui, Tone::Err))
@@ -1761,7 +1810,17 @@ impl App {
                     self.device_push(true);
                 }
             }
-            if ui.add_enabled_ui(files_ok && idle && has_id && !builtin, |ui| theme::fixed_button(ui, "⇪ Push", &["⇪ Push"])).inner.on_hover_text("바뀐 파일만 기기 SD /games/<id> 로 (F6)").clicked() {
+            let push_block = if self.device_target == crate::devfiles::Target::Ram {
+                Some("RAM 은 실행만 (남지 않음) — Push 는 SD · FLASH 에서".to_string())
+            } else {
+                block.clone()
+            };
+            let push_tip = match (&push_block, builtin) {
+                (_, true) => "내장 게임은 보내지 않는다".to_string(),
+                (Some(w), _) => w.clone(),
+                (None, _) => format!("바뀐 파일만 기기 {} 로 (실행 안 함, F6)", self.device_target.label()),
+            };
+            if ui.add_enabled_ui(files_ok && idle && has_id && !builtin && push_block.is_none(), |ui| theme::fixed_button(ui, "⇪ Push", &["⇪ Push"])).inner.on_hover_text(push_tip).clicked() {
                 self.device_push(false);
             }
             if ui.add_enabled_ui(game_ok && idle, |ui| theme::fixed_button(ui, "Shot", &["Shot"])).inner.on_hover_text("기기 화면을 PNG 로").clicked() {
@@ -1833,6 +1892,35 @@ impl App {
     }
 
     /// 지금 프로젝트를 기기로 (바뀐 파일만), `run` 이면 이어서 실행. 내장 게임은 보내지 않고 실행만.
+    /// 지금 프로젝트가 SD 에서만 되는 까닭 (추가 파일 · 크기). 파일 크기는 2 초마다 다시 읽는다.
+    fn sd_only_reason(&mut self) -> Option<String> {
+        let stale = match &self.dev_sizes {
+            Some((t, d, _)) => t.elapsed().as_secs_f32() > 2.0 || *d != self.project.dir,
+            None => true,
+        };
+        if stale {
+            self.dev_sizes = Some((std::time::Instant::now(), self.project.dir.clone(), crate::devfiles::project_sizes(&self.project)));
+        }
+        crate::devfiles::sd_only(&self.dev_sizes.as_ref().unwrap().2)
+    }
+
+    /// 지금 TARGET 으로 이 프로젝트를 넣을 수 없는 까닭 (없으면 None).
+    fn target_block(&mut self, info: Option<&mono42_proto::DevInfo>) -> Option<String> {
+        use crate::devfiles::Target;
+        let t = self.device_target;
+        let info = info?;
+        if !t.supported(info) {
+            return Some(match t {
+                Target::Sd if !info.has(mono42_proto::DEV_FLAG_SD_READY) => "SD 카드가 없다 — TARGET 을 바꾸거나 카드를 꽂는다".into(),
+                _ => format!("TARGET {} 은 기기 펌웨어가 아직 지원하지 않는다", t.label()),
+            });
+        }
+        if t != Target::Sd {
+            return self.sd_only_reason();
+        }
+        None
+    }
+
     fn device_push(&mut self, run: bool) {
         let id = self.project.cart.id.clone();
         let (builtin, dir) = {
@@ -1840,6 +1928,20 @@ impl App {
             let g = s.games.iter().find(|g| g.id == id);
             (g.is_some_and(|g| g.builtin), g.map(|g| g.dir.clone()).filter(|d| !d.is_empty()).unwrap_or_else(|| id.clone()))
         };
+        // TARGET 으로 넣을 수 없으면 (SD 없음 · 펌웨어 대기 · SD 에서만 되는 게임 · RAM 에 Push) 까닭만 알린다
+        if !builtin {
+            let info = self.conn.lock().info.clone();
+            let why = if !run && self.device_target == crate::devfiles::Target::Ram {
+                Some("RAM 은 실행만 (남지 않음) — Push 는 SD · FLASH 에서".to_string())
+            } else {
+                self.target_block(info.as_ref())
+            };
+            if let Some(w) = why {
+                self.sim.note(format!("[device] {w}"), true);
+                self.conn.lock().last = Some(Err(w));
+                return;
+            }
+        }
         // 편집 중인 파일은 먼저 저장 (기기에는 디스크 내용이 간다)
         if self.dirty() {
             self.save_current();
@@ -2495,6 +2597,7 @@ impl eframe::App for App {
         storage.set_string(KEY_ASSET_BIN, self.asset_bin.clone());
         storage.set_string(KEY_ASSET_FILE, if self.asset_file { "1" } else { "0" }.into());
         storage.set_string(KEY_DEVICE_CONNECT, if self.connect_pref { "1" } else { "0" }.into());
+        storage.set_string(KEY_DEVICE_TARGET, self.device_target.label().into());
         storage.set_string(KEY_SOUND, if self.sound_on { "1" } else { "0" }.to_string());
         // MONO42_PROJECT 로 연 시험용 프로젝트는 "지난 프로젝트" 로 남기지 않는다
         if std::env::var_os("MONO42_PROJECT").is_none() {

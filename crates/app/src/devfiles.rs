@@ -352,6 +352,95 @@ pub fn device_file(rel: &str) -> bool {
     !(matches!(name, "CLAUDE.md" | "save.m42") || low.ends_with(".md") || low.ends_with(".py"))
 }
 
+/// 게임을 넣을 곳 (도구 줄 TARGET). RAM = PSRAM 에 올려 실행만 (목록에 안 나옴, 재부팅하면 사라짐) · SD `/games/<id>` · FLASH 내부 게임 영역.
+/// RAM · FLASH 는 펌웨어 대기 (2026-12-19 부탁) — 펌웨어가 지원 비트를 주면 [`Target::supported`] 를 살린다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Ram,
+    Sd,
+    Flash,
+}
+
+impl Target {
+    pub const ALL: [Target; 3] = [Target::Ram, Target::Sd, Target::Flash];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Target::Ram => "RAM",
+            Target::Sd => "SD",
+            Target::Flash => "FLASH",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.label() == s)
+    }
+
+    /// 펌웨어가 지원하나 (SD 는 카드가 꽂혀 있을 때만).
+    pub fn supported(self, info: &p::DevInfo) -> bool {
+        match self {
+            Target::Sd => info.has(p::DEV_FLAG_FILES) && info.has(p::DEV_FLAG_SD_READY),
+            Target::Ram | Target::Flash => false,
+        }
+    }
+
+    pub fn tip(self) -> &'static str {
+        match self {
+            Target::Ram => "PSRAM 에 올려 바로 실행 — SD · 플래시에 쓰지 않고 목록에도 안 나옴 (재부팅하면 사라짐). Push 는 없음",
+            Target::Sd => "SD 카드 /games/<id> 에 넣는다 (목록에 SD)",
+            Target::Flash => "기기 내부 플래시 게임 영역에 넣는다 (SD 없이, 목록에 FLASH)",
+        }
+    }
+}
+
+/// RAM · FLASH 에 넣을 수 있는 크기 (펌웨어 한도가 오기 전 임시 — PUT 모음 PSRAM 4 MB).
+pub const SMALL_MAX: u64 = p::PUT_MAX as u64;
+
+/// 게임이 SD 에서만 되는 까닭 (없으면 None). 기본 파일 (*.lua · cart.json · cover.pbm) 밖의 **추가 파일** (소리 · 노래 · 데이터 — 게임이
+/// 실행 중에 파일로 읽는 것, 예: baram v/*.wav · jukebox songs/*.mid) 이 있거나 전체가 한도를 넘으면 SD 만.
+/// 펌웨어가 RAM · FLASH 에서 되는 파일 기준을 알려 주면 맞춘다. `files` = (상대 경로, 크기).
+pub fn sd_only(files: &[(String, u64)]) -> Option<String> {
+    let core = |r: &str| {
+        let low = r.to_ascii_lowercase();
+        low.ends_with(".lua") || low == "cart.json" || low == "cover.pbm"
+    };
+    let extra: Vec<&(String, u64)> = files.iter().filter(|(r, _)| !core(r)).collect();
+    let total: u64 = files.iter().map(|(_, n)| n).sum();
+    if !extra.is_empty() {
+        let size: u64 = extra.iter().map(|(_, n)| n).sum();
+        let first = &extra[0].0;
+        let more = if extra.len() > 1 { format!(" 외 {} 개", extra.len() - 1) } else { String::new() };
+        return Some(format!("추가 파일 ({first}{more}, {}) 이 있어 SD 에서만 실행 가능", mb(size)));
+    }
+    if total > SMALL_MAX {
+        return Some(format!("게임이 커서 ({}) SD 에서만 실행 가능", mb(total)));
+    }
+    None
+}
+
+fn mb(n: u64) -> String {
+    if n >= 1 << 20 {
+        format!("{:.1} MB", n as f64 / (1u64 << 20) as f64)
+    } else {
+        format!("{} KB", n.div_ceil(1024))
+    }
+}
+
+/// 프로젝트에서 기기로 갈 파일의 (상대 경로, 크기) — 읽지 않고 크기만.
+pub fn project_sizes(pr: &Project) -> Vec<(String, u64)> {
+    pr.list()
+        .into_iter()
+        .filter(|r| device_file(r))
+        .map(|r| {
+            let n = match &pr.dir {
+                Some(d) => std::fs::metadata(d.join(&r)).map(|m| m.len()).unwrap_or(0),
+                None => pr.read(&r).map_or(0, |d| d.len() as u64),
+            };
+            (r, n)
+        })
+        .collect()
+}
+
 /// 프로젝트에서 기기로 갈 파일 (cart.json 맨 끝).
 pub fn project_files(pr: &Project) -> Vec<(String, Vec<u8>)> {
     let mut files: Vec<(String, Vec<u8>)> =
@@ -410,6 +499,14 @@ pub fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sd_only_rule() {
+        let f = |v: &[(&str, u64)]| v.iter().map(|(a, b)| (a.to_string(), *b)).collect::<Vec<_>>();
+        assert_eq!(sd_only(&f(&[("main.lua", 9000), ("cart.json", 200), ("cover.pbm", 3800)])), None);
+        assert!(sd_only(&f(&[("main.lua", 9000), ("songs/ode.mid", 2000)])).unwrap().contains("songs/ode.mid"));
+        assert!(sd_only(&f(&[("main.lua", 5 << 20)])).unwrap().contains("5.0 MB"));
+    }
 
     #[test]
     fn device_file_filter() {

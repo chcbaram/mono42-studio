@@ -108,6 +108,7 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 | DEVICE ▼ | 막혀 있으면 (다른 Studio 창 · PC 도구가 포트를 쥠) 그 까닭 「port busy — …」. 꽂힌 보드 목록 (USB 일련번호로 두 포트를 묶음, 2 초마다 다시 찾음) — 고르면 그 보드에 붙는다. 부트로더로 떠 있는 보드는 고를 수 없음. 붙으면 `MONO42 V261219R5 [USB cu.usbmodem…]` |
 | Connect / Disconnect | 연결 켜고 끄기 (Device 메뉴와 같음) — 펌웨어 PC 도구를 쓸 때 Disconnect |
 | Scan | 보드 다시 찾기 |
+| TARGET ▼ | 게임을 넣을 곳 (저장): **RAM** (PSRAM 에 올려 실행만 — SD · 플래시에 쓰지 않고 목록에 안 나옴, 재부팅하면 사라짐, Push 없음) · **SD** (`/games/<id>`) · **FLASH** (내부 플래시 게임 영역). SD 카드가 없으면 SD 는 목록에서 빠지고, 골라 둔 채 카드를 빼면 「SD ✕」 · Run / Push 막힘 (까닭은 가리키면). RAM · FLASH 는 펌웨어 대기 (2026-12-19 부탁) — 그전엔 흐리게. **추가 파일이 있는 게임은 SD 에서만**: 기본 파일 (*.lua · cart.json · cover.pbm) 밖의 파일 (예: baram `v/*.wav` 음성, jukebox `songs/*.mid`) 이 있거나 전체가 4 MB 를 넘으면 RAM · FLASH 가 막히고 「추가 파일 (…) 이 있어 SD 에서만 실행 가능」 (`devfiles::sd_only` — 펌웨어가 RAM · FLASH 기준을 알려 주면 맞춘다) |
 | ▶ Run / ■ Stop | **한 단추**. 기기에서 게임이 안 돌면 「▶ Run」: 편집 중인 파일을 저장하고, 바뀐 파일만 기기로 보낸 뒤 (`/games/<id>`) 기기가 목록을 다시 읽으면 RUN (다른 게임이 돌고 있으면 STOP 뒤). 내장 게임 (같은 id) 은 보내지 않고 펌웨어에 든 판을 실행. 게임이 도는 동안 (DEV_INFO 도는 게임 · GAME_START / END 알림) 켜진 모양 「■ Stop」 — 누르면 멈춤 (가리키면 도는 게임 id). 아이콘 색 ▶ 초록 · ■ 빨강, 폭은 그대로 (`theme::fixed_toggle_icon`) |
 | ⇪ Push (F6) | 보내기만 (실행 안 함). 내장 게임은 막음 |
 | Shot | 기기 화면 (LCD 그대로 — 런처 · 일시정지 · 오류 화면도) 을 PNG 로 저장 (저장 창, 이름 `<id>-device-<시각>.png`) |
