@@ -47,6 +47,7 @@ pub const CMD_RESET: u16 = 0x0021;
 pub const CMD_DEV_INFO: u16 = 0x0100; // -> DevInfo (172 B 이상)
 pub const CMD_PING: u16 = 0x0101; // -> [flags:2][uptime:4][event_seq:4] — 1 초마다 (3 초 안이면 런처 Studio 아이콘)
 pub const CMD_TIME_SET: u16 = 0x0102; // [epoch:4 UTC][tz_min:i16, 15 분 단위]
+pub const CMD_DEV_HW: u16 = 0x0103; // -> DevHw (머리 40 B + 부품 항목, 펌웨어 66)
 pub const CMD_DEV_EVENT: u16 = 0x0130; // TYPE_EVENT, [code:1] + 내용
 
 // 파일 · 게임 관리 0x02xx (펌웨어 61, firmware/docs/61-file-transfer.md). 글자는 0 으로 끝나는 UTF-8
@@ -109,6 +110,9 @@ pub const DEV_FLAG_INPUT: u32 = 1 << 8;
 pub const DEV_FLAG_MIRROR: u32 = 1 << 9;
 pub const DEV_FLAG_FLASH_GAMES: u32 = 1 << 10; // 플래시 게임 설치 (/flash/games, 펌웨어 64)
 pub const DEV_FLAG_RAM_RUN: u32 = 1 << 11; // RAM 실행 (/ram/games, 펌웨어 64)
+pub const DEV_FLAG_HW_INFO: u32 = 1 << 12; // DEV_HW · DEV_INFO model_id · hw_rev (펌웨어 66)
+pub const DEV_FLAG_BLE: u32 = 1 << 13; // BLE (자리, 펌웨어 66)
+pub const DEV_FLAG_WIFI: u32 = 1 << 14; // WiFi (자리, 펌웨어 66)
 /// Studio 가 아는 장치 프로토콜 판. 1 = flags u16 (V261219R25 까지), 2 = flags u32 (R26 부터, 뒤 칸 +2 B).
 pub const DEV_PROTO_MAX: u16 = 2;
 
@@ -300,6 +304,11 @@ pub struct DevInfo {
     pub lfs_free_kb: u32,
     pub asset_ver: u32,
     pub asset_crc: u32,
+    /// 모델 번호 (MONO42 = 1, 옛 174 B 응답이면 0) · 기판 판 (0 모름) · 판을 어디서 읽었나 (0 빌드 · 1 ID 핀 · 2 OTP) — 펌웨어 66.
+    /// UI 를 켜고 끄는 판단은 flags 로만 (모델로 나누지 않음).
+    pub model_id: u16,
+    pub hw_rev: u8,
+    pub hw_rev_src: u8,
 }
 
 impl DevInfo {
@@ -345,6 +354,9 @@ impl DevInfo {
             lfs_free_kb: u32_at(d, 160 + o),
             asset_ver: u32_at(d, 164 + o),
             asset_crc: u32_at(d, 168 + o),
+            model_id: if d.len() >= 174 + o { u16_at(d, 172 + o) } else { 0 },
+            hw_rev: d.get(174 + o).copied().unwrap_or(0),
+            hw_rev_src: d.get(175 + o).copied().unwrap_or(0),
         })
     }
 
@@ -552,6 +564,103 @@ impl GameStat {
             log_drop: u16_at(d, 62),
             snd_under: u32_at(d, 64),
         })
+    }
+}
+
+/// DEV_HW 응답 (펌웨어 66): 모델 · 판 + 부품 항목 (기능마다 하나 — 한 칩이 여러 기능이면 같은 chip 이 여러 번).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DevHw {
+    pub ver: u8,
+    pub model_id: u16,
+    pub hw_rev: u8,
+    pub hw_rev_src: u8,
+    pub model: String,
+    pub parts: Vec<DevPart>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DevPart {
+    /// 1 mcu · 2 display · 3 touch · 4 imu · 5 rtc · 6 fuel · 7 audio · 8 vibrator · 9 sd · 10 psram · 11 flash · 12 ble · 13 wifi
+    pub kind: u8,
+    pub chip: u16,
+    /// 0 none · 1 ok · 2 fail · 3 unknown
+    pub state: u8,
+    pub rev: u8,
+    pub attr: u32,
+    pub name: String,
+}
+
+pub const HW_STATE_NONE: u8 = 0;
+pub const HW_STATE_OK: u8 = 1;
+pub const HW_STATE_FAIL: u8 = 2;
+pub const HW_STATE_UNKNOWN: u8 = 3;
+
+impl DevHw {
+    pub const HEAD: usize = 40;
+    const BODY: usize = 8;
+
+    /// 모르는 kind 도 두고, 본문이 늘어나도 len 으로 건너뛴다. 모자란 항목은 버린다.
+    pub fn parse(d: &[u8]) -> Result<Self, String> {
+        if d.len() < Self::HEAD {
+            return Err(alloc::format!("DEV_HW 가 짧다 ({} B)", d.len()));
+        }
+        let count = d[1] as usize;
+        let mut parts = Vec::with_capacity(count);
+        let mut o = Self::HEAD;
+        for _ in 0..count {
+            if o + 2 > d.len() {
+                break;
+            }
+            let (kind, len) = (d[o], d[o + 1] as usize);
+            let body = &d[(o + 2).min(d.len())..(o + 2 + len).min(d.len())];
+            o += 2 + len;
+            if body.len() < Self::BODY {
+                continue;
+            }
+            parts.push(DevPart { kind, chip: u16_at(body, 0), state: body[2], rev: body[3], attr: u32_at(body, 4), name: cstr(&body[Self::BODY..]) });
+        }
+        Ok(DevHw { ver: d[0], model_id: u16_at(d, 2), hw_rev: d[4], hw_rev_src: d[5], model: cstr(&d[6..38]), parts })
+    }
+}
+
+impl DevPart {
+    pub fn kind_name(&self) -> String {
+        const K: [&str; 14] = ["?", "mcu", "display", "touch", "imu", "rtc", "fuel", "audio", "vibrator", "sd", "psram", "flash", "ble", "wifi"];
+        K.get(self.kind as usize).filter(|_| self.kind != 0).map_or_else(|| alloc::format!("kind {}", self.kind), |s| (*s).into())
+    }
+
+    pub fn state_name(&self) -> &'static str {
+        match self.state {
+            HW_STATE_NONE => "none",
+            HW_STATE_OK => "ok",
+            HW_STATE_FAIL => "fail",
+            HW_STATE_UNKNOWN => "unknown",
+            _ => "?",
+        }
+    }
+
+    /// attr 를 kind 에 맞게 읽은 글 (없으면 빈 글)
+    pub fn attr_text(&self) -> String {
+        let a = self.attr;
+        match self.kind {
+            1 if a > 0 => alloc::format!("{a} MHz"),
+            2 if a > 0 => alloc::format!("{} × {}", a & 0xFFFF, a >> 16),
+            3 if a > 0 => alloc::format!("{a} points"),
+            7 if a > 0 => alloc::format!("{a} Hz"),
+            10 | 11 if a >= 1024 => alloc::format!("{} MB", a / 1024),
+            10 | 11 if a > 0 => alloc::format!("{a} KB"),
+            _ => String::new(),
+        }
+    }
+}
+
+/// 판을 어디서 읽었나 (hw_rev_src)
+pub fn hw_rev_src_name(s: u8) -> &'static str {
+    match s {
+        0 => "build",
+        1 => "ID pins",
+        2 => "OTP",
+        _ => "?",
     }
 }
 
@@ -1054,6 +1163,40 @@ mod tests {
     }
 
     #[test]
+    fn dev_hw_parts() {
+        // 펌웨어 66 형식: 머리 40 B + [kind][len][chip u16 · state · rev · attr u32 · 이름 NUL]
+        let mut d = vec![0u8; 40];
+        d[0] = 1;
+        d[2..4].copy_from_slice(&1u16.to_le_bytes());
+        d[4] = 1;
+        d[6..12].copy_from_slice(b"MONO42");
+        let mut part = |kind: u8, chip: u16, state: u8, attr: u32, name: &str, extra: usize| {
+            let mut b = vec![];
+            b.extend_from_slice(&chip.to_le_bytes());
+            b.extend_from_slice(&[state, 0]);
+            b.extend_from_slice(&attr.to_le_bytes());
+            b.extend_from_slice(name.as_bytes());
+            b.push(0);
+            b.extend(core::iter::repeat_n(0xEE, extra)); // 나중에 늘어난 본문
+            d.extend_from_slice(&[kind, b.len() as u8]);
+            d.extend_from_slice(&b);
+        };
+        part(1, 1, HW_STATE_OK, 300, "RP2350B", 0);
+        part(2, 2, HW_STATE_OK, 400 | (300 << 16), "ST7305", 4);
+        part(99, 77, HW_STATE_OK, 0, "future", 0); // 모르는 kind
+        part(12, 12, HW_STATE_UNKNOWN, 0, "nRF52840", 0);
+        part(10, 10, HW_STATE_OK, 8192, "APS6404L", 0);
+        d[1] = 6; // 항목 수가 실제보다 많아도 (잘림) 있는 것까지
+        let h = DevHw::parse(&d).unwrap();
+        assert_eq!((h.ver, h.model_id, h.hw_rev, h.model.as_str(), h.parts.len()), (1, 1, 1, "MONO42", 5));
+        assert_eq!((h.parts[0].kind_name(), h.parts[0].attr_text(), h.parts[0].name.as_str()), ("mcu".into(), "300 MHz".into(), "RP2350B"));
+        assert_eq!((h.parts[1].attr_text(), h.parts[1].name.as_str()), ("400 × 300".into(), "ST7305"));
+        assert_eq!((h.parts[2].kind_name(), h.parts[2].name.as_str()), ("kind 99".into(), "future"));
+        assert_eq!((h.parts[3].state_name(), h.parts[4].attr_text()), ("unknown", "8 MB".into()));
+        assert!(DevHw::parse(&d[..39]).is_err());
+    }
+
+    #[test]
     fn dev_info_ping_event_lists() {
         let mut d = vec![0u8; 176];
         d[0] = 1;
@@ -1090,7 +1233,13 @@ mod tests {
         assert_eq!((i.proto, i.model.as_str(), i.version.as_str(), i.cur_game.as_str(), i.fps), (2, "MONO42", "V261219R26", "molly", 30));
         assert!(i.has(DEV_FLAG_FILES) && i.has(DEV_FLAG_MIRROR) && i.has(DEV_FLAG_RAM_RUN) && !i.has(DEV_FLAG_GAME));
         assert_eq!((i.max_data, i.asset_crc), (1024, 0x60FC74FA));
+        assert_eq!((i.model_id, i.hw_rev), (0, 0), "174 B 옛 응답은 모델 0");
         assert!(DevInfo::parse(&d2[..173]).is_err());
+        // 펌웨어 66: 178 B, 뒤에 model_id · hw_rev · hw_rev_src
+        let mut d3 = d2.clone();
+        d3.extend_from_slice(&[1, 0, 1, 0]);
+        let i = DevInfo::parse(&d3).unwrap();
+        assert_eq!((i.model_id, i.hw_rev, i.hw_rev_src, i.asset_crc), (1, 1, 0, 0x60FC74FA));
         d2[0] = 3;
         assert!(DevInfo::parse(&d2).unwrap_err().contains("Studio 를 업데이트"));
 

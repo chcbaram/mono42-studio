@@ -42,6 +42,11 @@ pub fn dev_info(l: &mut Link) -> Result<p::DevInfo, String> {
     p::DevInfo::parse(&call(l, p::CMD_DEV_INFO, &[], 2 * SEC, "DEV_INFO")?)
 }
 
+/// DEV_HW (펌웨어 66): 모델 · 판 · 부품.
+pub fn dev_hw(l: &mut Link) -> Result<p::DevHw, String> {
+    p::DevHw::parse(&call(l, p::CMD_DEV_HW, &[], 2 * SEC, "DEV_HW")?)
+}
+
 pub fn ping(l: &mut Link) -> Result<p::Ping, String> {
     p::Ping::parse(&call(l, p::CMD_PING, &[], 2 * SEC, "PING")?)
 }

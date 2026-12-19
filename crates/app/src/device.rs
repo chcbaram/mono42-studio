@@ -486,7 +486,7 @@ fn run(job: &Job, sink: Sink) -> Result<String, String> {
 /// 61 파일 · 게임 명령 (창 없이 시험). 해당 없으면 None.
 fn files_cli(sub: &str, args: &[String]) -> Option<Result<String, String>> {
     use crate::devfiles as f;
-    if !matches!(sub, "games" | "install" | "game-rm" | "save-get" | "save-put" | "save-del" | "get" | "store" | "run") {
+    if !matches!(sub, "hw" | "games" | "install" | "game-rm" | "save-get" | "save-put" | "save-del" | "get" | "store" | "run") {
         return None;
     }
     let run = || -> Result<String, String> {
@@ -556,6 +556,26 @@ fn files_cli(sub: &str, args: &[String]) -> Option<Result<String, String>> {
                 let id = arg(0)?;
                 f::game_rm(&mut l, &id, args.iter().any(|a| a == "--keep-save"), to.map(|t| t.place()))?;
                 Ok(format!("{id} 지움"))
+            }
+            "hw" => {
+                let mut s = format!(
+                    "{} {} · model {} · board rev {} ({}) · flags 0x{:08X} [{}]\n",
+                    i.model,
+                    i.version,
+                    i.model_id,
+                    i.hw_rev,
+                    p::hw_rev_src_name(i.hw_rev_src),
+                    i.flags,
+                    crate::info_ui::features(&i).join(" ")
+                );
+                if !i.has(p::DEV_FLAG_HW_INFO) {
+                    return Ok(s + "기기 펌웨어가 DEV_HW (펌웨어 66) 전이다");
+                }
+                let h = f::dev_hw(&mut l)?;
+                for pt in &h.parts {
+                    s += &format!("{:9} {:8} {:14} chip {:<3} {}\n", pt.kind_name(), pt.state_name(), pt.name, pt.chip, pt.attr_text());
+                }
+                Ok(s)
             }
             "store" => {
                 let s = f::store_info(&mut l)?;
@@ -658,7 +678,7 @@ pub fn asset_cli(args: &[String]) -> Result<String, String> {
 /// `mono42-studio device info | check | update [--fw FILE] [--fonts FILE|builtin] [--full]`.
 pub fn cli(args: &[String]) -> Result<String, String> {
     let usage = "device info | check | update [--fw mono42-fw-app.bin] [--fonts asset.bin|builtin] [--full]\n\
-                 device games | store | install PROJECT_DIR [--to sd|flash|ram] | run [ID] [--to …] | game-rm ID [--keep-save] [--to …] | save-get ID OUT | save-put ID FILE | save-del ID | get PATH OUT";
+                 device hw | games | store | install PROJECT_DIR [--to sd|flash|ram] | run [ID] [--to …] | game-rm ID [--keep-save] [--to …] | save-get ID OUT | save-put ID FILE | save-del ID | get PATH OUT";
     let sub = args.first().ok_or(usage)?.as_str();
     if let Some(r) = files_cli(sub, &args[1..]) {
         return r;

@@ -17,6 +17,7 @@ mod find;
 mod gamepad;
 mod highlight;
 mod icon;
+mod info_ui;
 mod link;
 mod perf;
 mod mcp_tools;

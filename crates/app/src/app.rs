@@ -145,6 +145,7 @@ pub struct App {
     /// 기기 연결 (conn.rs) 과 Device games 창.
     conn: crate::conn::Conn,
     games_dlg: Option<crate::games_ui::GamesDlg>,
+    devinfo_dlg: Option<crate::info_ui::InfoDlg>,
     conn_paused: bool,
     /// 저장할 연결 설정 (캡처 실행 `MONO42_DIALOG` 이 바꾼 것은 남기지 않는다)
     connect_pref: bool,
@@ -255,6 +256,7 @@ impl App {
             asset_file: get(KEY_ASSET_FILE).is_some_and(|v| v == "1"),
             conn: crate::conn::Conn::new(&cc.egui_ctx, get(KEY_DEVICE_CONNECT).is_some_and(|v| v == "1")),
             games_dlg: None,
+            devinfo_dlg: None,
             conn_paused: false,
             connect_pref: get(KEY_DEVICE_CONNECT).is_some_and(|v| v == "1"),
             device_do_done: false,
@@ -330,6 +332,10 @@ impl App {
         // 시험용: MONO42_CONTROLLER=1 — 컨트롤러 모드로 시작
         if std::env::var("MONO42_CONTROLLER").is_ok() {
             app.controller = true;
+        }
+        if std::env::var("MONO42_DIALOG").as_deref() == Ok("devinfo") {
+            app.conn.set_enabled(true);
+            app.devinfo_dlg = Some(crate::info_ui::InfoDlg::new(&app.conn));
         }
         if std::env::var("MONO42_DIALOG").as_deref() == Ok("games") {
             app.conn.set_enabled(true);
@@ -1672,6 +1678,12 @@ impl App {
                         self.conn.set_enabled(true);
                     }
                     self.games_dlg = Some(crate::games_ui::GamesDlg::new(&self.conn));
+                }
+                if ui.button(m.item("Device info…")).on_hover_text("모델 · 판 · 기능 · 부품 (펌웨어 66)").clicked() && self.devinfo_dlg.is_none() {
+                    if !self.conn.enabled() {
+                        self.conn.set_enabled(true);
+                    }
+                    self.devinfo_dlg = Some(crate::info_ui::InfoDlg::new(&self.conn));
                 }
                 theme::menu_sep(ui);
                 let on = self.conn.enabled();
@@ -3034,6 +3046,11 @@ impl eframe::App for App {
         if let Some(d) = &mut self.games_dlg {
             if !d.ui(&ctx, &mut self.conn, &self.project) {
                 self.games_dlg = None;
+            }
+        }
+        if let Some(d) = &mut self.devinfo_dlg {
+            if !d.ui(&ctx, &mut self.conn) {
+                self.devinfo_dlg = None;
             }
         }
         self.push_window(&ctx);

@@ -191,9 +191,26 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 
 실측 (V261219R5): molly 다시 설치 (같음 3) 0.0 s, 시험 게임 4 파일 31 KB 0.2 s, 한 파일 고치고 옛 파일 지운 다시 설치 0.1 s, 받은 파일 `cmp` 같음, GAME_RM 뒤 목록에서 빠짐.
 
+### Device ▸ Device info… 창 — 모델 · 판 · 기능 · 부품 (펌웨어 66)
+
+기기가 자기를 세 겹으로 알린다 (정본 `firmware/docs/66-device-identity.md`, 펌웨어 b7c890c · V261219R30). 부품이 바뀐 파생 모델 (예: 무선 모듈 nRF52840 → ESP32 로 BLE + WiFi) 에 Studio 가 맞추기 위한 것이다.
+
+| 겹 | 어디서 | Studio |
+|---|---|---|
+| 모델 · 판 | DEV_INFO 뒤 4 B (174 → 178 B, proto 2 그대로): `model_id` u16 (MONO42 = 1) · `hw_rev` u8 (0 모름) · `hw_rev_src` u8 (0 빌드 · 1 ID 핀 · 2 OTP). 174 B 옛 응답이면 0 | 표시만 |
+| 기능 | flags b12 `HW_INFO` · b13 `BLE` · b14 `WIFI` (자리) | **메뉴 · 단추를 켜고 끄는 판단은 flags 로만** — 모델 이름 · 번호로 나누지 않는다 |
+| 부품 | `DEV_HW` 0x0103 (요청 DATA 없음, `HW_INFO` 일 때만): 머리 40 B + 항목 `[kind][len][chip u16 · state · rev · attr u32 · 이름 NUL]` | 표 — 모르는 kind 는 `kind N` 으로, 늘어난 본문 · 잘린 항목은 len 으로 건너뜀 (`proto::DevHw`) |
+
+창: DEVICE · MODEL (id) · BOARD REV (어디서 읽었나) · SERIAL · RUNTIME (rev · API · 화면 · fps · Lua 힙) · FEATURES (켜진 flags 이름, 마우스를 대면 값) · PARTS (부품 · 칩 이름 · 상태 ok 녹색 / fail 빨강 / unknown 노랑 / none 흐림 · attr — MHz, 폭 × 높이, 터치 점, Hz, PSRAM · 플래시 크기). 연결 · Refresh 때 DEV_INFO · 게임 목록 · STORE_INFO 와 같이 다시 읽는다 (`conn::Shared::hw`). 한 칩이 여러 기능이면 (ESP32 = ble · wifi) 같은 chip 이 두 줄로 온다.
+
+실측 (V261219R30, 보드 4FA650B94175F3E0): model 1 · board rev 1 (build) · flags 0x00001F3E, 부품 12 — 11 ok, ble (nRF52840) unknown.
+
+![](images/device-info.png)
+
 ### 명령줄
 
 ```sh
+mono42-studio device hw                             # 모델 · 판 · flags 이름 · 부품 표 (펌웨어 66)
 mono42-studio device games                          # 기기 게임 목록
 mono42-studio device install PROJECT_DIR            # 바뀐 파일만, cart.json 맨 끝
 mono42-studio device game-rm ID [--keep-save]

@@ -45,6 +45,8 @@ pub struct Shared {
     pub games_err: Option<String>,
     /// 플래시 · RAM 자리 (펌웨어 64 STORE_INFO, 목록과 같이 다시 읽음)
     pub store: Option<p::StoreInfo>,
+    /// 모델 · 판 · 부품 (펌웨어 66 DEV_HW, flags HW_INFO 일 때 — 목록과 같이 다시 읽음)
+    pub hw: Option<p::DevHw>,
     /// 하는 일 (이름, 진행 0 ~ 1, 지금)
     pub job: Option<(String, f32, String)>,
     /// 마지막 일의 결과
@@ -623,11 +625,16 @@ fn refresh(l: &mut Link, set: &dyn Fn(&mut dyn FnMut(&mut Shared))) {
         Ok(i) if i.has(p::DEV_FLAG_FLASH_GAMES) || i.has(p::DEV_FLAG_RAM_RUN) => f::store_info(l).ok(),
         _ => None,
     };
+    let hw = match &info {
+        Ok(i) if i.has(p::DEV_FLAG_HW_INFO) => f::dev_hw(l).ok(),
+        _ => None,
+    };
     set(&mut |s| {
         if let Ok(i) = &info {
             s.info = Some(i.clone());
         }
         s.store = store.clone();
+        s.hw = hw.clone();
         match &games {
             Some(Ok(g)) => {
                 s.games = g.clone();
