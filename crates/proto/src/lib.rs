@@ -76,6 +76,10 @@ pub const CMD_STAT: u16 = 0x0304; // -> 68 B
 pub const CMD_STAT_EVENT: u16 = 0x0305; // [period_ms:2]
 pub const CMD_GAME_TOUCH: u16 = 0x0306; // [mode:1 0 풀기 · 1 누름][x:i16][y:i16][ms:2 (0 = 풀 때까지)]
 pub const CMD_GAME_TILT: u16 = 0x0307; // [mode:1][x:i16][y:i16][z:i16 mg][ms:2]
+pub const CMD_INPUT: u16 = 0x0308; // → Input 14 B (기기 버튼 · 터치 · 기울기, 펌웨어 V261219R12)
+pub const CMD_INPUT_EVENT: u16 = 0x0309; // [period_ms:2 (0 끔, 16 아래는 16)][flags:1 INPUT_GRAB · INPUT_CHANGES] → DEV_EVENT 7
+pub const INPUT_GRAB: u8 = 1 << 0; // 실제 버튼을 기기 런처 · 게임에서 뺀다
+pub const INPUT_CHANGES: u8 = 1 << 1; // 바뀔 때만 (그래도 1 초마다)
 
 
 /// PUT 한 파일 최대 (기기 PSRAM 에 모은다).
@@ -91,6 +95,7 @@ pub const DEV_FLAG_SD_READY: u16 = 1 << 4;
 pub const DEV_FLAG_GAME_RUNNING: u16 = 1 << 5;
 pub const DEV_FLAG_CHARGING: u16 = 1 << 6;
 pub const DEV_FLAG_HOST: u16 = 1 << 7;
+pub const DEV_FLAG_INPUT: u16 = 1 << 8;
 
 pub const ERR_PARAM_RANGE: u16 = 0x0052;
 pub const ERR_NO_SD: u16 = 0x0060;
@@ -355,7 +360,42 @@ pub enum Event {
     GameLog(String),
     /// 6 GAME_STAT (STAT 응답과 같은 68 B)
     GameStat(Vec<u8>),
+    /// 7 INPUT (INPUT_EVENT 를 켰을 때)
+    Input(Input),
     Unknown(u8),
+}
+
+/// 기기 입력 (INPUT 응답 · INPUT 알림, 14 B, 뒤에 더하기만).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Input {
+    pub seq: u16,
+    /// KEY 비트: up down left right a b start select (런타임 `btn(k)` 순서)
+    pub buttons: u8,
+    /// b0 터치 누름 · b1 기울기 OK · b2 grab
+    pub flags: u8,
+    /// 뗐으면 마지막 자리
+    pub touch: (i16, i16),
+    /// mg, 런타임 축 (실제 IMU)
+    pub tilt: (i16, i16, i16),
+}
+
+impl Input {
+    pub fn parse(d: &[u8]) -> Option<Self> {
+        if d.len() < 14 {
+            return None;
+        }
+        let i = |k: usize| i16::from_le_bytes([d[k], d[k + 1]]);
+        Some(Input { seq: u16_at(d, 0), buttons: d[2], flags: d[3], touch: (i(4), i(6)), tilt: (i(8), i(10), i(12)) })
+    }
+    pub fn touching(&self) -> bool {
+        self.flags & 1 != 0
+    }
+    pub fn tilt_ok(&self) -> bool {
+        self.flags & 2 != 0
+    }
+    pub fn grabbed(&self) -> bool {
+        self.flags & 4 != 0
+    }
 }
 
 impl Event {
@@ -374,6 +414,10 @@ impl Event {
             4 if rest.len() >= 6 => Event::ListChanged { gen: u32_at(rest, 0), count: u16_at(rest, 4) },
             5 => Event::GameLog(String::from_utf8_lossy(rest).trim_end_matches('\0').into()),
             6 => Event::GameStat(rest.to_vec()),
+            7 => match Input::parse(rest) {
+                Some(i) => Event::Input(i),
+                None => Event::Unknown(7),
+            },
             c => Event::Unknown(c),
         })
     }
@@ -878,6 +922,14 @@ mod tests {
         e.extend_from_slice(b"main.lua:3: boom");
         assert_eq!(Event::parse(&e), Some(Event::GameEnd { id: "cube1".into(), reason: 1, error: "main.lua:3: boom".into() }));
         assert_eq!(Event::parse(&[4, 3, 0, 0, 0, 11, 0]), Some(Event::ListChanged { gen: 3, count: 11 }));
+        let mut w = vec![7u8, 5, 0, 0b0001_0001, 0b011];
+        for v in [200i16, 150, -500, 300, -812] {
+            w.extend_from_slice(&v.to_le_bytes());
+        }
+        let Some(Event::Input(n)) = Event::parse(&w) else { panic!() };
+        assert_eq!((n.seq, n.buttons, n.touch, n.tilt), (5, 0x11, (200, 150), (-500, 300, -812)));
+        assert!(n.touching() && n.tilt_ok() && !n.grabbed());
+        assert_eq!(Event::parse(&w[..10]), Some(Event::Unknown(7)));
 
         // LS: 칸 하나 (폴더 "games")
         let mut l = vec![0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 5];

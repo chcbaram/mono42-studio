@@ -63,6 +63,10 @@ pub struct Shared {
     /// 연결 스레드가 바뀐 것만, 마지막 값만 보낸다 (기기에서 게임이 새로 시작하면 다시)
     pub remote_touch: Option<(i16, i16)>,
     pub remote_tilt: Option<(i16, i16, i16)>,
+    /// 컨트롤러 모드 (화면이 매 프레임 쓴다): 기기 버튼 · 터치 · 기울기를 받고 (INPUT_EVENT), 기기에서는 GRAB 으로 뺀다
+    pub controller: bool,
+    /// 받은 기기 입력 (컨트롤러 모드일 때만, 끊기면 None)
+    pub input: Option<p::Input>,
 }
 
 impl Shared {
@@ -196,6 +200,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
     // 마지막으로 보낸 원격 값 (None = 아직 모름 → 보낸다)
     let mut sent_touch: Option<Option<(i16, i16)>> = None;
     let mut sent_tilt: Option<Option<(i16, i16, i16)>> = None;
+    let mut sent_ctrl: Option<bool> = None;
     let mut next_scan = Instant::now();
     let scan = |s: &Arc<Mutex<Shared>>| {
         let b = boards();
@@ -215,7 +220,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
             Err(RecvTimeoutError::Disconnected) => {
                 // Studio 를 닫는다: 넣어 둔 터치 · 기울기를 풀고 놓는다
                 if let Some(l) = &mut link {
-                    release(l, sent_touch, sent_tilt);
+                    release(l, sent_touch, sent_tilt, sent_ctrl);
                 }
                 return;
             }
@@ -223,7 +228,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
         match req {
             Some(Req::Shutdown(ack)) => {
                 if let Some(l) = &mut link {
-                    release(l, sent_touch, sent_tilt);
+                    release(l, sent_touch, sent_tilt, sent_ctrl);
                 }
                 let _ = ack.send(());
                 return;
@@ -297,7 +302,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
         }
         if !enabled || paused {
             if let Some(l) = &mut link {
-                release(l, sent_touch, sent_tilt);
+                release(l, sent_touch, sent_tilt, sent_ctrl);
             }
             if link.take().is_some() || !matches!(sh.lock().map(|s| s.status()).ok(), Some(Status::Off | Status::Paused)) {
                 set(&mut |s| {
@@ -342,6 +347,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
                     seq = None;
                     sent_touch = None;
                     sent_tilt = None;
+                    sent_ctrl = None;
                     next_ping = Instant::now();
                     link = Some(l);
                 }
@@ -376,6 +382,11 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
                             continue;
                         }
                         p::Event::GameStat(_) => continue,
+                        p::Event::Input(i) => {
+                            let i = *i;
+                            set(&mut |s| s.input = s.controller.then_some(i));
+                            continue;
+                        }
                         p::Event::GameStart { id } => {
                             // 기기는 게임을 새로 시작하면 넣은 값을 푼다 — 다시 보낸다
                             sent_touch = None;
@@ -399,10 +410,25 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
         }
         // 원격 터치 · 기울기 (바뀐 것만, 꺼져 있으면 한 번 풀기)
         if !lost {
-            let (wt, wl) = {
+            let (wt, wl, wc) = {
                 let s = sh.lock().unwrap_or_else(|e| e.into_inner());
-                (s.remote_touch, s.remote_tilt)
+                (s.remote_touch, s.remote_tilt, s.controller)
             };
+            // 컨트롤러: 16 ms 마다 보되 바뀔 때만 (버튼 지연 16 ms 안), 기기에서는 GRAB
+            if sent_ctrl != Some(wc) {
+                if !(sent_ctrl.is_none() && !wc) {
+                    let r = if wc { f::input_event(l, 16, p::INPUT_GRAB | p::INPUT_CHANGES) } else { f::input_event(l, 0, 0) };
+                    match r {
+                        Err(_) => lost = true,
+                        Ok(0) => set(&mut |s| log(s, if wc { "controller on (grab)".into() } else { "controller off".into() })),
+                        Ok(e) => set(&mut |s| log(s, format!("INPUT_EVENT: {}", p::err_name(e)))),
+                    }
+                }
+                if !wc {
+                    set(&mut |s| s.input = None);
+                }
+                sent_ctrl = Some(wc);
+            }
             if sent_touch != Some(wt) {
                 // 처음 (모름) 이고 풀기면 보낼 것 없음
                 if !(sent_touch.is_none() && wt.is_none()) && f::touch(l, wt).is_err() {
@@ -438,6 +464,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
                 s.status = Some(Status::Looking);
                 s.info = None;
                 s.games.clear();
+                s.input = None;
             });
         } else if again {
             let l = link.as_mut().unwrap();
@@ -451,7 +478,10 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
 }
 
 /// 넣어 둔 원격 터치 · 기울기를 푼다 (끊기 전 — 기기는 풀 때까지 그 값을 쓴다).
-fn release(l: &mut Link, touch: Option<Option<(i16, i16)>>, tilt: Option<Option<(i16, i16, i16)>>) {
+fn release(l: &mut Link, touch: Option<Option<(i16, i16)>>, tilt: Option<Option<(i16, i16, i16)>>, ctrl: Option<bool>) {
+    if ctrl == Some(true) {
+        let _ = f::input_event(l, 0, 0);
+    }
     if matches!(touch, Some(Some(_))) {
         let _ = f::touch(l, None);
     }
@@ -517,6 +547,7 @@ fn event_text(e: &p::Event) -> String {
         p::Event::ListChanged { count, .. } => format!("게임 목록 바뀜 ({count} 개)"),
         p::Event::GameLog(s) => s.clone(),
         p::Event::GameStat(_) => "stat".into(),
+        p::Event::Input(_) => "input".into(),
         p::Event::Unknown(c) => format!("알림 {c}"),
     }
 }

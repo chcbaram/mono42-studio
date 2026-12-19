@@ -113,6 +113,7 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 | Shot | 기기 화면 (LCD 그대로 — 런처 · 일시정지 · 오류 화면도) 을 PNG 로 저장 (저장 창, 이름 `<id>-device-<시각>.png`) |
 | Touch (켜기) | 시뮬레이터 화면을 누르는 동안 기기에도 같은 자리를 누름 (GAME_TOUCH, 떼면 풂) |
 | Tilt (켜기) | STATS 의 TILT 패드 값을 기기 기울기로 (GAME_TILT, x · y g → mg, z = √(1 − x² − y²)) — IMU 대신 |
+| 🎮 Controller (켜기) | **컨트롤러 모드** — 기기 버튼 · 터치 · 기울기로 시뮬레이터를 움직인다 (키보드 · 게임패드 · 마우스와 함께, 기울기는 STATS TILT 패드도 따라감). 그동안 기기 버튼은 기기 게임 · 런처에 들어가지 않는다 (GRAB, 런처 제목 「Studio 컨트롤러」). Touch · Tilt (반대 방향) 는 끄고 막음. 펌웨어가 입력 읽기 전 (DEV_INFO b8 없음) 이면 막힘. 가리키면 받는 값 (buttons · touch · tilt mg). 저장하지 않음 (Studio 를 열 때마다 꺼짐) |
 | 오른쪽 | 하는 일 진행 막대 · 마지막 결과 (오류는 빨강, 가리키면 전체) |
 
 - 버튼은 글자가 바뀌어도 폭이 그대로 (`theme::fixed_button`)
@@ -120,7 +121,14 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 - 형식: RUN 0x0300 · STOP 0x0301 · SHOT 0x0302 (1000 B 조각, 15000 B = 400×300 1비트, 한 줄 50 B, MSB 왼쪽, 1 = 검정) · KEY 0x0303 · STAT 0x0304 · STAT_EVENT 0x0305 (아직 Studio 가 쓰지 않음). 정본 mono42 `firmware/docs/62-game-commands.md`
 
 - 원격 터치 · 기울기: GAME_TOUCH 0x0306 [mode u8 (0 풀기 · 1 누름)][x i16][y i16][ms u16], GAME_TILT 0x0307 [mode][x][y][z i16 mg][ms] (펌웨어 V261219R6). Studio 는 ms 0 (풀 때까지) 으로 넣고, 연결 스레드가 **바뀐 것만 · 마지막 값만** 보낸다 (끌기 중 밀리지 않게). 기기는 게임이 새로 시작하면 푸므로 GAME_START 뒤 다시 보낸다. 끄기 · Disconnect · Studio 닫기 때 mode 0 으로 푼다 (닫을 때는 연결 스레드가 풀 때까지 0.8 초까지 기다림). 확인 (V261219R7, tiltball): 넣는 동안 `m42 stat` `tilt OK -500 300 812 mg`, Studio 를 닫은 뒤 실제 IMU `-12 -13 -973`
-- 기기 → 시뮬레이터 (기기 버튼 · 기울기로 시뮬레이터 조작, 컨트롤러 모드) 는 펌웨어에 입력 읽기 명령 (INPUT · INPUT_EVENT · GRAB) 을 부탁해 두었다 (2026-12-19)
+- 컨트롤러 모드 (도구 줄 🎮 Controller): 연결 스레드가 INPUT_EVENT [16 ms][GRAB · 바뀔 때만] 을 보내고 (버튼 지연 16 ms 안), INPUT 알림을 `Shared.input` 에 둔다 → 화면이 매 프레임 버튼 (KEY 비트 = `btn` 순서라 그대로) · 터치 (누를 때만 마우스 대신) · 기울기 (mg → g) 를 시뮬레이터에. 끄기 · Disconnect · Studio 닫기 때 INPUT_EVENT 0 으로 풂 (PING 3 초 끊김 · CDC 1 닫힘에도 기기가 풂). 다시 연결되면 다시 보냄. 확인 (V261219R12, tiltball): 켜면 STATS TILT = 기기 IMU (-0.01, -0.01), 기기 SHOT 런처 제목 「Studio 컨트롤러」, Studio 를 닫은 뒤 「MONO42」. 기기 버튼 · 터치는 손으로 눌러 확인할 것. 시험 `MONO42_CONTROLLER=1` (컨트롤러로 시작, `MONO42_DEVICE_DO` 는 첫 입력을 받은 뒤). 형식 (펌웨어 `firmware/docs/62-game-commands.md` 3-1, 참조 `tools/game.py input · input-watch`):
+  - DEV_INFO flags b8 INPUT = 지원
+  - INPUT 0x0308: 요청 없음 → `input_wire` 14 B
+  - INPUT_EVENT 0x0309: [period_ms u16 (0 끔, 16 아래는 16)][flags u8: b0 GRAB · b1 바뀔 때만 (버튼 · 터치 · 기울기 30 mg 넘게, 그래도 1 초마다)]. 2 B 보다 짧으면 ERR 0x0068. 켜면 바로 한 번 보냄. 이벤트는 DEV_EVENT code 7 INPUT + `input_wire`
+  - `input_wire` (LE, 뒤에 더하기만): seq u16 · buttons u8 (KEY 비트 up down left right a b start select) · flags u8 (b0 터치 누름 · b1 기울기 OK · b2 grab) · touch_x, touch_y i16 (뗐으면 마지막 자리) · tilt_x, y, z i16 mg (런타임 축, 실제 IMU — TILT 로 넣은 값 아님)
+  - GRAB: 실제 버튼을 런처 · 게임에서 뺀다 (KEY 로 넣은 버튼은 들어감), 게임 터치는 뗌 · 기울기 0, 0, -1000, 런처 제목 「Studio 컨트롤러」. 풀림: period 0 · PING 3 초 끊김 · CDC 1 닫힘 (켠 뒤 3 초는 첫 PING 을 기다림 → PING 을 먼저)
+  - 실측: 33 ms → 31 Hz, 16 ms → 63 Hz, 한 번 읽기 약 0.5 ms
+- 기기 화면 미러 (시뮬레이터 패널에 기기 화면): 펌웨어에 기기가 밀어 보내는 스트림을 부탁 (2026-12-19, 펌웨어 README 「다음 작업」 3번). 번호 예정 GAME_MIRROR 0x030A · 0x030B, DEV_EVENT 8, DEV_INFO b9 — 바뀐 줄만 · seq · 전체 프레임 비트 · 밀리면 버림. Studio 는 도구 줄 Mirror 토글 + 「SIMULATOR — DEVICE」 예정
 
 실측 (V261219R5 · R6): Run (molly, 같음 3 → RUN) 0.1 s, Stop → 「멈춤」 뒤 목록에 도는 게임 없음, Shot ~0.1 s — 받은 화면:
 
@@ -163,7 +171,7 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 | Get save | 저장을 PC 파일로 (프로젝트 게임이면 그 폴더 · `save.m42` 를 먼저 보여 줌 — 거기 두면 시뮬레이터가 이어 한다) |
 | Put save | PC 의 `save.m42` 를 기기 저장으로 (16 KB 까지) |
 | Delete save | 저장만 지우기 (내장 게임도) |
-| Delete | SD 게임 지우기 — 확인 줄에서 「Keep save」 고름. 내장 게임은 없음 |
+| Delete | SD 게임 지우기 — 작은 확인 창 「Delete game」 (제목 · 경로, 저장이 있으면 「Keep save (크기)」). Delete (빨강) · Cancel (기본), Esc · 창 밖 누르기 = Cancel, Enter 는 묶지 않음 (`theme::confirm`). 내장 게임은 없음 |
 
 - 내장 게임 저장은 기기가 플래시 lfs `save/<id>.m42` (머리 12 B "M4SV") 에 두고, SAVE_* 명령이 머리를 떼고 붙여 Studio 는 SD 게임과 같게 다룬다
 - GB 롬 (펌웨어 56, V261219R7): 목록에 SD 게임 뒤로 `/roms` 의 .gb · .gbc 가 나온다 (version 「GB」 · 「GBC」, dir = 롬 경로, 크기 = 롬, 저장 = .sav). 창에서는 「GB ROM」 — Delete 는 롬과 .sav 를 지우고 (Keep save 면 .sav 남김), 저장 받기 · 넣기 · 지우기는 .sav (32 KB 까지 — SAVE_MAX 16 → 32 KB). Run · Stop · Shot 도 같다

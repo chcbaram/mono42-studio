@@ -25,13 +25,15 @@ impl Source {
 pub struct GamesDlg {
     place: bool,
     /// 지우기 확인 중인 게임 id 와 「저장 남김」
-    confirm: Option<(String, bool)>,
+    /// 지우기 확인 창: (게임, Keep save)
+    confirm: Option<(p::GameEntry, bool)>,
+    peeked: bool,
 }
 
 impl GamesDlg {
     pub fn new(conn: &Conn) -> Self {
         conn.refresh();
-        GamesDlg { place: true, confirm: None }
+        GamesDlg { place: true, confirm: None, peeked: false }
     }
 
     /// 창을 그린다. 닫으면 false.
@@ -56,6 +58,15 @@ impl GamesDlg {
             let s = conn.lock();
             (s.status(), s.info.clone(), s.games.clone(), s.games_err.clone(), s.job.clone(), s.last.clone(), s.log.clone())
         };
+        // 그림 확인용: MONO42_GAMES_CONFIRM=<id> 면 목록에 나타날 때 한 번 지우기 확인 창을 연다
+        if !self.peeked {
+            if let Ok(want) = std::env::var("MONO42_GAMES_CONFIRM") {
+                if let Some(g) = games.iter().find(|g| g.id == want) {
+                    self.confirm = Some((g.clone(), false));
+                    self.peeked = true;
+                }
+            }
+        }
         let connected = status == Status::Connected;
         let files_ok = info.as_ref().is_some_and(|i| i.has(p::DEV_FLAG_FILES));
         let can = connected && files_ok && job.is_none();
@@ -227,30 +238,10 @@ impl GamesDlg {
                                 conn.job(format!("delete save {id}"), Box::new(move |l, _| f::save_del(l, &id).map(|_| JobOut { msg: "지움".into(), ..Default::default() })));
                             }
                             if !g.builtin && ui.add_enabled(free, egui::Button::new("Delete")).on_hover_text(if rom { "롬 파일과 .sav 를 지운다" } else { "SD 에서 이 게임을 지운다" }).clicked() {
-                                self.confirm = Some((g.id.clone(), false));
+                                self.confirm = Some((g.clone(), false));
                             }
                         });
                         ui.end_row();
-                        if self.confirm.as_ref().is_some_and(|(c, _)| *c == g.id) {
-                            ui.label("");
-                            ui.label(theme::text(ui, format!("Delete {}?", g.id), Tone::Warn));
-                            let mut yes = false;
-                            let mut no = false;
-                            ui.horizontal(|ui| {
-                                if let Some((_, keep)) = &mut self.confirm {
-                                    ui.checkbox(keep, "Keep save");
-                                }
-                                yes = ui.button("Delete").clicked();
-                                no = ui.button("Cancel").clicked();
-                            });
-                            ui.end_row();
-                            if yes {
-                                let (id, keep) = self.confirm.take().unwrap();
-                                conn.job(format!("delete {id}"), Box::new(move |l, _| f::game_rm(l, &id, keep).map(|_| JobOut { msg: "지움".into(), ..Default::default() })));
-                            } else if no {
-                                self.confirm = None;
-                            }
-                        }
                     }
                 });
             });
@@ -279,6 +270,28 @@ impl GamesDlg {
                 close = true;
             }
         });
+        // 지우기 확인 (작은 모달)
+        if let Some((g, keep)) = &mut self.confirm {
+            let rom = g.version.starts_with("GB");
+            let ans = theme::confirm(ctx, "Delete game", "Delete", |ui| {
+                ui.label(format!("Delete \"{}\" from the device?", g.title));
+                ui.label(theme::text(ui, if rom { format!("GB ROM  {}", g.dir) } else { format!("SD  /games/{}", g.dir) }, Tone::Dim));
+                if g.has_save {
+                    ui.add_space(6.0);
+                    ui.checkbox(keep, format!("Keep save ({})", bytes(g.save_size as u64)));
+                }
+            });
+            match ans {
+                Some(true) => {
+                    let (g, keep) = self.confirm.take().unwrap();
+                    let keep = keep && g.has_save;
+                    let id = g.id;
+                    conn.job(format!("delete {id}"), Box::new(move |l, _| f::game_rm(l, &id, keep).map(|_| JobOut { msg: "지움".into(), ..Default::default() })));
+                }
+                Some(false) => self.confirm = None,
+                None => {}
+            }
+        }
         self.place = false;
         open && !close
     }

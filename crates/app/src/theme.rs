@@ -598,9 +598,51 @@ pub fn dialog(ctx: &egui::Context, title: &str, open: &mut bool, close_label: &s
     if !*open {
         return;
     }
+    let mut close = false;
+    let out = modal_box(ctx, title, add, |ui, p, cw| {
+        let b = egui::Button::new(close_label)
+            .stroke(Stroke::new(2.0, p.head))
+            .min_size(egui::vec2(cw * 9.0, ui.spacing().interact_size.y + 4.0));
+        if ui.add(b).clicked() {
+            close = true;
+        }
+    });
+    if close || out || ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+        *open = false;
+    }
+}
+
+/// 확인 대화상자: [`dialog`] 와 같은 틀에 단추 둘 (`ok` 는 빨간 글자 · `Cancel` 이 기본 단추).
+/// 되돌릴 수 없는 일 (지우기 등) 앞에 묻는다. Esc · 창 밖 누르기는 Cancel, Enter 는 묶지 않는다 (실수로 지우지 않게).
+/// 돌려줌: `Some(true)` 확인, `Some(false)` 취소, `None` 아직.
+pub fn confirm(ctx: &egui::Context, title: &str, ok: &str, add: impl FnOnce(&mut egui::Ui)) -> Option<bool> {
+    let mut ans = None;
+    let out = modal_box(ctx, title, add, |ui, p, cw| {
+        let h = ui.spacing().interact_size.y + 4.0;
+        ui.horizontal(|ui| {
+            let ok_b = egui::Button::new(RichText::new(ok).color(p.error)).min_size(egui::vec2(cw * 9.0, h));
+            let no_b = egui::Button::new("Cancel").stroke(Stroke::new(2.0, p.head)).min_size(egui::vec2(cw * 9.0, h));
+            let gap = ui.spacing().item_spacing.x;
+            let w = cw * 18.0 + gap + ui.spacing().button_padding.x * 4.0;
+            ui.add_space(((ui.available_width() - w) / 2.0).max(0.0));
+            if ui.add(ok_b).clicked() {
+                ans = Some(true);
+            }
+            if ui.add(no_b).clicked() {
+                ans = Some(false);
+            }
+        });
+    });
+    if ans.is_none() && out {
+        ans = Some(false);
+    }
+    ans
+}
+
+/// [`dialog`] · [`confirm`] 의 틀: 내용 `add` 와 아래 가운데 단추 줄 `buttons (ui, 팔레트, 글자폭)`. 창 밖 누르기 · Esc 면 true.
+fn modal_box(ctx: &egui::Context, title: &str, add: impl FnOnce(&mut egui::Ui), buttons: impl FnOnce(&mut egui::Ui, &Palette, f32)) -> bool {
     let p = ctx.data(|d| d.get_temp::<Palette>(pal_id())).unwrap_or(DARK);
     let backdrop = Color32::from_black_alpha(if p.dark { 150 } else { 70 });
-    let mut close = false;
     // Modal 의 틀은 끄고 안에서 직접 그린다: 응답의 rect 가 화면 전체라 틀 위치를 알 수 없어서.
     let resp = egui::Modal::new(egui::Id::unique(("dialog", title)))
         .frame(egui::Frame::NONE)
@@ -620,20 +662,11 @@ pub fn dialog(ctx: &egui::Context, title: &str, open: &mut bool, close_label: &s
                 ui.add_space(6.0);
                 add(ui);
                 ui.add_space(18.0);
-                ui.vertical_centered(|ui| {
-                    let b = egui::Button::new(close_label)
-                        .stroke(Stroke::new(2.0, p.head))
-                        .min_size(egui::vec2(cw * 9.0, ui.spacing().interact_size.y + 4.0));
-                    if ui.add(b).clicked() {
-                        close = true;
-                    }
-                });
+                ui.vertical_centered(|ui| buttons(ui, &p, cw));
             });
             titled_border(ui.painter(), r.response.rect, title, &p, ui.style());
         });
-    if close || resp.should_close() || ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
-        *open = false;
-    }
+    resp.should_close()
 }
 
 /// 창 테두리와 위 테두리에 박힌 제목 (─┤ 제목 ├─). 대화상자 · 편집기 창이 같이 쓴다.

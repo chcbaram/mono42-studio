@@ -288,6 +288,13 @@ pub fn tilt(l: &mut Link, t: Option<(i16, i16, i16)>) -> Result<u16, String> {
     l.request(p::CMD_GAME_TILT, &d, 2 * SEC).map(|r| r.err)
 }
 
+/// 기기 입력 알림 켜기 · 끄기 (펌웨어 INPUT_EVENT): period 0 = 끔 (GRAB 도 풀림). 돌려줌: 응답 err.
+pub fn input_event(l: &mut Link, period_ms: u16, flags: u8) -> Result<u16, String> {
+    let mut d = period_ms.to_le_bytes().to_vec();
+    d.push(flags);
+    l.request(p::CMD_INPUT_EVENT, &d, 2 * SEC).map(|r| r.err)
+}
+
 /// 기기 화면 (LCD 에 보이는 그대로, 400×300 1비트 15000 B).
 pub fn shot(l: &mut Link) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(p::SHOT_BYTES);

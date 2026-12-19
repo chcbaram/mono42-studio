@@ -151,6 +151,10 @@ pub struct App {
     /// 도구 줄 Touch · Tilt: 시뮬레이터의 터치 · TILT 패드를 기기로 (원격 입력)
     remote_touch: bool,
     remote_tilt: bool,
+    /// 컨트롤러 모드: 기기 버튼 · 터치 · 기울기로 시뮬레이터를 (기기에서는 GRAB)
+    controller: bool,
+    /// 받은 기기 입력 (컨트롤러 모드 · 연결일 때만)
+    dev_input: Option<mono42_proto::Input>,
     sim: Sim,
     sim_tex: Option<TextureHandle>,
     about: bool,
@@ -241,6 +245,8 @@ impl App {
             device_do_done: false,
             remote_touch: false,
             remote_tilt: false,
+            controller: false,
+            dev_input: None,
             sim: Sim::new(),
             sim_tex: None,
             about: false,
@@ -293,6 +299,10 @@ impl App {
         }) {
             app.remote_tilt = true;
             app.tilt = (x, y);
+        }
+        // 시험용: MONO42_CONTROLLER=1 — 컨트롤러 모드로 시작
+        if std::env::var("MONO42_CONTROLLER").is_ok() {
+            app.controller = true;
         }
         if std::env::var("MONO42_DIALOG").as_deref() == Ok("games") {
             app.conn.set_enabled(true);
@@ -1766,12 +1776,43 @@ impl App {
             ui.separator();
             // 원격 입력: 켜 둔 동안 시뮬레이터 화면 누르기 · TILT 패드가 기기에도 (글자가 같아 폭이 그대로)
             let touch_tip = "켜면 시뮬레이터 화면을 누르는 동안 기기에도 같은 자리를 누른다 (떼면 풂). 끄면 기기는 실제 터치로";
-            if ui.add_enabled_ui(game_ok, |ui| ui.add(egui::Button::new("Touch").selected(self.remote_touch).min_size(egui::vec2(0.0, 0.0)))).inner.on_hover_text(touch_tip).clicked() {
+            let remote_ok = game_ok && !self.controller;
+            if ui.add_enabled_ui(remote_ok, |ui| ui.add(egui::Button::new("Touch").selected(self.remote_touch).min_size(egui::vec2(0.0, 0.0)))).inner.on_hover_text(touch_tip).clicked() {
                 self.remote_touch = !self.remote_touch;
             }
             let tilt_tip = "켜면 STATS 의 TILT 패드 값을 기기 기울기로 넣는다 (IMU 대신). 끄면 기기는 실제 IMU 로";
-            if ui.add_enabled_ui(game_ok, |ui| ui.add(egui::Button::new("Tilt").selected(self.remote_tilt))).inner.on_hover_text(tilt_tip).clicked() {
+            if ui.add_enabled_ui(remote_ok, |ui| ui.add(egui::Button::new("Tilt").selected(self.remote_tilt))).inner.on_hover_text(tilt_tip).clicked() {
                 self.remote_tilt = !self.remote_tilt;
+            }
+            ui.separator();
+            // 컨트롤러 모드: 기기 → 시뮬레이터 (Touch · Tilt 와 반대 방향이라 같이 켜지 않는다)
+            let input_ok = connected && info.as_ref().is_some_and(|i| i.has(mono42_proto::DEV_FLAG_INPUT));
+            let ctrl_tip = if input_ok || self.controller {
+                "켜면 기기의 버튼 · 터치 · 기울기로 시뮬레이터를 움직인다. 그동안 기기 버튼은 기기 게임 · 런처에 들어가지 않는다 (GRAB). 끄거나 연결이 끊기면 풀림"
+            } else if connected {
+                "기기 펌웨어가 입력 읽기 (V261219R12) 전이다 — Device update 로 올린다"
+            } else {
+                "기기를 연결하면 쓸 수 있다"
+            };
+            let on = self.controller && input_ok;
+            let resp = ui.add_enabled_ui(input_ok, |ui| theme::fixed_toggle(ui, "🎮 Controller", &["🎮 Controller"], on)).inner;
+            let resp = match &self.dev_input {
+                Some(i) if on => resp.on_hover_text(format!(
+                    "{ctrl_tip}\n\nbuttons {:08b} · touch {} · tilt {} {} {} mg",
+                    i.buttons,
+                    if i.touching() { format!("{} {}", i.touch.0, i.touch.1) } else { "—".into() },
+                    i.tilt.0,
+                    i.tilt.1,
+                    i.tilt.2
+                )),
+                _ => resp.on_hover_text(ctrl_tip),
+            };
+            if resp.clicked() {
+                self.controller = !self.controller;
+                if self.controller {
+                    self.remote_touch = false;
+                    self.remote_tilt = false;
+                }
             }
             // 오른쪽: 하는 일 · 결과
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2496,7 +2537,18 @@ impl eframe::App for App {
             self.sim.paused = !self.sim.paused;
         }
         self.keys = shell::keyboard(ctx) | self.pads.poll() | self.shot.as_ref().map_or(Buttons::default(), |s| s.hold);
-        self.sim.set_touch(self.touch);
+        // 컨트롤러 모드: 기기 버튼 (KEY 비트 = btn 순서) · 터치 · 기울기 (mg → g, STATS 의 TILT 패드도 따라감)
+        let mut touch = self.touch;
+        if let Some(i) = self.dev_input {
+            self.keys = self.keys | Buttons(i.buttons);
+            if i.touching() {
+                touch = Some((i.touch.0 as i32, i.touch.1 as i32));
+            }
+            if i.tilt_ok() {
+                self.tilt = (i.tilt.0 as f32 / 1000.0, i.tilt.1 as f32 / 1000.0);
+            }
+        }
+        self.sim.set_touch(touch);
         self.sim.set_tilt(self.tilt.0, self.tilt.1);
         if f10 {
             self.sim.paused = true;
@@ -2628,9 +2680,13 @@ impl eframe::App for App {
             let mut s = self.conn.lock();
             s.remote_touch = touch;
             s.remote_tilt = tilt;
+            // 컨트롤러 모드: 원하는 것을 적고 받은 입력을 가져온다 (연결 · 지원일 때만)
+            let ctrl = self.controller && s.status() == crate::conn::Status::Connected && s.info.as_ref().is_some_and(|i| i.has(mono42_proto::DEV_FLAG_INPUT));
+            s.controller = ctrl;
+            self.dev_input = if ctrl { s.input } else { None };
         }
         // 캡처 · 시험용: MONO42_DEVICE_DO=run|push|shot — 연결되면 한 번 (목록을 받은 뒤)
-        if !self.device_do_done && self.conn.connected() && self.conn.lock().job.is_none() && !self.conn.lock().games.is_empty() {
+        if !self.device_do_done && !(self.controller && self.dev_input.is_none()) && self.conn.connected() && self.conn.lock().job.is_none() && !self.conn.lock().games.is_empty() {
             self.device_do_done = true;
             match std::env::var("MONO42_DEVICE_DO").as_deref() {
                 Ok("run") => self.device_push(true),
