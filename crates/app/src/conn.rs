@@ -76,7 +76,23 @@ pub struct Shared {
     pub mirror_seq: u64,
     /// 받은 프레임 수 / 초 (1 초마다)
     pub mirror_fps: f32,
+    /// 기기 게임 실측 (STAT_EVENT 500 ms, 연결 동안 늘) — STATS 의 REAL 줄
+    pub dev_stat: Option<DevStat>,
 }
+
+/// 기기 실측 한 번 + 앞 것과의 차이로 본 최근 값.
+#[derive(Debug, Clone)]
+pub struct DevStat {
+    pub stat: p::GameStat,
+    /// 받은 때 (오래되면 화면이 감춘다)
+    pub at: Instant,
+    /// 앞 알림부터 지금까지: 평균 프레임 ms · fps (첫 것 · 새 게임이면 시작부터 값)
+    pub recent_ms: f32,
+    pub recent_fps: f32,
+}
+
+/// 기기 통계 알림 주기.
+const STAT_MS: u16 = 500;
 
 impl Shared {
     pub fn status(&self) -> Status {
@@ -211,6 +227,9 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
     let mut sent_tilt: Option<Option<(i16, i16, i16)>> = None;
     let mut sent_ctrl: Option<bool> = None;
     let mut sent_mirror: Option<bool> = None;
+    // 기기 통계 알림을 켰나 · 앞 통계 (최근 값 계산)
+    let mut stat_on = false;
+    let mut prev_stat: Option<p::GameStat> = None;
     // 미러 맞추는 화면 · 1 초 동안 받은 프레임 수
     let mut mfb = vec![0u8; p::SHOT_BYTES];
     let mut mcount = (Instant::now(), 0u32);
@@ -233,7 +252,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
             Err(RecvTimeoutError::Disconnected) => {
                 // Studio 를 닫는다: 넣어 둔 터치 · 기울기를 풀고 놓는다
                 if let Some(l) = &mut link {
-                    release(l, sent_touch, sent_tilt, sent_ctrl, sent_mirror);
+                    release(l, sent_touch, sent_tilt, sent_ctrl, sent_mirror, stat_on);
                 }
                 return;
             }
@@ -241,7 +260,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
         match req {
             Some(Req::Shutdown(ack)) => {
                 if let Some(l) = &mut link {
-                    release(l, sent_touch, sent_tilt, sent_ctrl, sent_mirror);
+                    release(l, sent_touch, sent_tilt, sent_ctrl, sent_mirror, stat_on);
                 }
                 let _ = ack.send(());
                 return;
@@ -315,7 +334,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
         }
         if !enabled || paused {
             if let Some(l) = &mut link {
-                release(l, sent_touch, sent_tilt, sent_ctrl, sent_mirror);
+                release(l, sent_touch, sent_tilt, sent_ctrl, sent_mirror, stat_on);
             }
             if link.take().is_some() || !matches!(sh.lock().map(|s| s.status()).ok(), Some(Status::Off | Status::Paused)) {
                 set(&mut |s| {
@@ -362,6 +381,9 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
                     sent_tilt = None;
                     sent_ctrl = None;
                     sent_mirror = None;
+                    prev_stat = None;
+                    // 기기 실측 (STATS 의 REAL) — 게임 명령이 있으면 연결 동안 늘 켠다 (500 ms, 기기 몫은 작다)
+                    stat_on = info.has(p::DEV_FLAG_GAME) && f::stat_event(&mut l, STAT_MS).is_ok_and(|e| e == 0);
                     next_ping = Instant::now();
                     link = Some(l);
                 }
@@ -395,7 +417,22 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
                             });
                             continue;
                         }
-                        p::Event::GameStat(_) => continue,
+                        p::Event::GameStat(d) => {
+                            if let Ok(g) = p::GameStat::parse(d) {
+                                // 최근 값: 앞 통계와 같은 게임이고 프레임이 늘었으면 그 사이 평균 (avg_us 는 시작부터라 곱해서 뺀다)
+                                let (ms, fps) = match &prev_stat {
+                                    Some(q) if q.id == g.id && g.frames > q.frames && g.run_ms > q.run_ms => {
+                                        let df = (g.frames - q.frames) as f64;
+                                        let us = (g.avg_us as f64 * g.frames as f64 - q.avg_us as f64 * q.frames as f64) / df;
+                                        ((us / 1000.0) as f32, (df * 1000.0 / (g.run_ms - q.run_ms) as f64) as f32)
+                                    }
+                                    _ => (g.avg_us as f32 / 1000.0, g.fps_x10 as f32 / 10.0),
+                                };
+                                prev_stat = Some(g.clone());
+                                set(&mut |s| s.dev_stat = Some(DevStat { stat: g.clone(), at: Instant::now(), recent_ms: ms, recent_fps: fps }));
+                            }
+                            continue;
+                        }
                         p::Event::Mirror { y, n, flags, packed, .. } => {
                             // 조각을 화면에 덮고, END 면 내보낸다 (END 없이 끊긴 프레임은 다음 프레임이 마저 채운다)
                             let (y, n) = (*y as usize, *n as usize);
@@ -528,6 +565,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
                 s.games.clear();
                 s.input = None;
                 s.mirror_fb = None;
+                s.dev_stat = None;
             });
         } else if again {
             let l = link.as_mut().unwrap();
@@ -541,7 +579,11 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
 }
 
 /// 넣어 둔 원격 터치 · 기울기를 푼다 (끊기 전 — 기기는 풀 때까지 그 값을 쓴다).
-fn release(l: &mut Link, touch: Option<Option<(i16, i16)>>, tilt: Option<Option<(i16, i16, i16)>>, ctrl: Option<bool>, mirror: Option<bool>) {
+#[allow(clippy::too_many_arguments)]
+fn release(l: &mut Link, touch: Option<Option<(i16, i16)>>, tilt: Option<Option<(i16, i16, i16)>>, ctrl: Option<bool>, mirror: Option<bool>, stat: bool) {
+    if stat {
+        let _ = f::stat_event(l, 0);
+    }
     if mirror == Some(true) {
         let _ = f::mirror(l, false);
     }

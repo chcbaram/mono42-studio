@@ -54,7 +54,7 @@ RP2350B (M33 ×2, 150 MHz, SRAM 520 KB) · 플래시 16 MB · PSRAM 8 MB · ST73
 4. 실기기 측정 (펌웨어 50 단계 `m42 bench` 결과가 오면): bench_* · 예제 4 개 · CUBE 4 · 5 · 7 스테이지, 스프라이트 풀 · Lua 힙 SRAM / PSRAM 비교 (300 MHz). 그 값으로 docs/12 기기 어림 계수 · 예산을 다시 맞추고 baram 확대 그림 · CUBE 무거운 프레임을 정한다. 이 저장소가 고정 커밋을 바꾸면 펌웨어 세션에 알린다
 5. API v1 확정 문서 — 지금 기준은 `crates/app/assets/project/CLAUDE.md`
 6. 네이티브 앱 구조 → 게임보이 에뮬레이터 (Peanut-GB, MIT) · Doom (rp2040-doom, GPL 주의 · Freedoom)
-7. **기기 업데이트 다음 단계** (14 문서, 사용자 대기): 기기 STAT 을 STATS 에 (어림 옆 실측), 기기를 시뮬레이터 컨트롤러로 (기기 버튼 · 기울기 읽기 — 펌웨어에 INPUT 명령 부탁함), GitHub 릴리스에서 펌웨어 받기
+7. **기기 연동 다음 단계** (14 문서, 사용자 대기): 실측 (STATS 의 DEV REAL) 으로 기기 어림 (devspeed) 계수 맞추기 — molly 어림 30.8 ms · 실측 19.9 ms, Device games 창 Install 에 대상 (SD · FLASH) 고르기, 기기 버튼 · 터치로 컨트롤러 모드 손 확인, GitHub 릴리스에서 펌웨어 받기. 됨 (2026-12-19): 연결 · 게임 창 · 도구 줄 · 원격 Touch / Tilt · Controller · Mirror · TARGET RAM / SD / FLASH · 진행 창 · 기기 실측 STATS (DEV REAL · REAL MAX · DEV HEAP)
 8. 필요할 때: Studio 한 / 영 전환, 여러 점 터치, 자이로
 
 ## 7. 일하는 방식

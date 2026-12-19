@@ -2457,6 +2457,60 @@ impl App {
                 }
             }
             ui.end_row();
+            // 기기 실측 (연결 · 기기에서 게임이 돌 때): 어림 (DEVICE · DEV MAX) 바로 아래에 견줘 보게
+            let (real, sram_cap) = {
+                let s = self.conn.lock();
+                let on = s.status() == crate::conn::Status::Connected;
+                (
+                    s.dev_stat.clone().filter(|d| on && d.stat.state != 0 && d.at.elapsed().as_secs_f32() < 3.0),
+                    s.info.as_ref().map_or(0, |i| i.lua_sram_kb),
+                )
+            };
+            if let Some(d) = real {
+                let g = &d.stat;
+                let state = match g.state {
+                    2 => "  paused",
+                    3 => "  error",
+                    _ => "",
+                };
+                let other = if g.id != self.project.cart.id { format!("  · {}", g.id) } else { String::new() };
+                let tip = format!(
+                    "기기에서 잰 값 (STAT, 0.5 초마다) — {}\n\
+                     최근: 평균 {:.1} ms · {:.1} fps\n\
+                     시작부터: 평균 {:.1} ms · {:.1} fps · {} 프레임 · {:.0} s\n\
+                     가장 긴 프레임 {:.1} ms · 40 ms 넘은 프레임 {}\n\
+                     Lua 힙 {} KB — 풀에서 SRAM {} KB 씀 (블록 머리 포함, 한도 {} KB), SRAM 이 모자라 PSRAM 으로 넘친 것 {} KB · 소리 모자람 {} · 로그 버림 {}",
+                    g.id,
+                    d.recent_ms,
+                    d.recent_fps,
+                    g.avg_us as f32 / 1000.0,
+                    g.fps_x10 as f32 / 10.0,
+                    g.frames,
+                    g.run_ms as f32 / 1000.0,
+                    g.max_us as f32 / 1000.0,
+                    g.late,
+                    g.heap_kb,
+                    g.sram_kb,
+                    sram_cap,
+                    g.psram_kb,
+                    g.snd_under,
+                    g.log_drop
+                );
+                theme::field(ui, "dev real");
+                let tone = if d.recent_ms > budget { Tone::Warn } else { Tone::Ok };
+                ui.label(theme::text(ui, format!("{:>5.1} ms  {:>4.1} fps{state}{other}", d.recent_ms, d.recent_fps), tone)).on_hover_text(&tip);
+                ui.end_row();
+                theme::field(ui, "real max");
+                let max = g.max_us as f32 / 1000.0;
+                let tone = if max > budget { Tone::Warn } else { Tone::Ok };
+                ui.label(theme::text(ui, format!("{:>5.1} ms  late {}", max, g.late), tone)).on_hover_text(&tip);
+                ui.end_row();
+                theme::field(ui, "dev heap");
+                // SRAM 쓴 양 / 한도 (DEV_INFO lua_sram_kb), PSRAM 으로 넘치면 노랑 (느린 메모리)
+                let tone = if g.psram_kb > 0 { Tone::Warn } else { Tone::Ok };
+                ui.label(theme::text(ui, format!("{:>5} KB  (sram {} / {} · psram {})", g.heap_kb, g.sram_kb, sram_cap, g.psram_kb), tone)).on_hover_text(&tip);
+                ui.end_row();
+            }
             theme::field(ui, "save");
             // 게임 저장 파일 크기 / 한도 (runtime M42_SAVE_MAX)
             ui.label(match self.save_bytes {

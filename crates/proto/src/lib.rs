@@ -507,6 +507,54 @@ pub fn parse_ls(d: &[u8]) -> Result<(u16, Vec<LsEntry>, bool), String> {
     Ok((start, out, more))
 }
 
+/// 기기에서 도는 게임 통계 (STAT 응답 · DEV_EVENT 6, 68 B, 뒤에 더하기만 — 펌웨어 62).
+/// 프레임 시간 = `m42_vm_frame` (update + draw). 평균 · fps 는 게임 시작부터.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameStat {
+    /// 0 없음 · 1 도는 중 · 2 일시정지 · 3 오류 화면
+    pub state: u8,
+    pub hold: u8,
+    pub fps_x10: u16,
+    pub id: String,
+    pub frames: u32,
+    pub run_ms: u32,
+    pub avg_us: u32,
+    pub max_us: u32,
+    /// 40 ms 넘은 프레임 수
+    pub late: u32,
+    pub heap_kb: u16,
+    pub sram_kb: u16,
+    pub psram_kb: u16,
+    pub log_drop: u16,
+    pub snd_under: u32,
+}
+
+impl GameStat {
+    pub const SIZE: usize = 68;
+
+    pub fn parse(d: &[u8]) -> Result<Self, String> {
+        if d.len() < Self::SIZE {
+            return Err(alloc::format!("game_stat 가 짧다 ({} B)", d.len()));
+        }
+        Ok(GameStat {
+            state: d[0],
+            hold: d[1],
+            fps_x10: u16_at(d, 2),
+            id: cstr(&d[4..36]),
+            frames: u32_at(d, 36),
+            run_ms: u32_at(d, 40),
+            avg_us: u32_at(d, 44),
+            max_us: u32_at(d, 48),
+            late: u32_at(d, 52),
+            heap_kb: u16_at(d, 56),
+            sram_kb: u16_at(d, 58),
+            psram_kb: u16_at(d, 60),
+            log_drop: u16_at(d, 62),
+            snd_under: u32_at(d, 64),
+        })
+    }
+}
+
 /// STORE_INFO 응답 (83 B, 펌웨어 64): 플래시 게임 영역 · RAM 실행 자리.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StoreInfo {
@@ -1072,6 +1120,18 @@ mod tests {
         assert_eq!((si.flash_max, si.ram_max, si.ram_loaded, si.ram_dir.as_str()), (3 << 20, 3 << 20, true, "molly"));
         assert!(StoreInfo::parse(&st[..82]).is_err());
         assert_eq!(flash_need(&[100]), 65536);
+        // game_stat 68 B
+        let mut gs = vec![0u8; 68];
+        gs[0] = 1;
+        gs[2..4].copy_from_slice(&267u16.to_le_bytes());
+        gs[4..9].copy_from_slice(b"molly");
+        gs[36..40].copy_from_slice(&2017u32.to_le_bytes());
+        gs[44..48].copy_from_slice(&21500u32.to_le_bytes());
+        gs[56..58].copy_from_slice(&146u16.to_le_bytes());
+        gs[64..68].copy_from_slice(&3u32.to_le_bytes());
+        let g = GameStat::parse(&gs).unwrap();
+        assert_eq!((g.state, g.fps_x10, g.id.as_str(), g.frames, g.avg_us, g.heap_kb, g.snd_under), (1, 267, "molly", 2017, 21500, 146, 3));
+        assert!(GameStat::parse(&gs[..67]).is_err());
         assert_eq!(flash_need(&[65536 - 4096 - 4]), 65536); // 머리 4096 + 파일 (61437 → 61440) = 65536
         assert_eq!(flash_need(&[61440]), 131072); // 61441 → 61444 + 4096 > 65536
         // MIRROR: 1 줄 = 50 B → [0x01 AA BB] (2 B 그대로) + [0xFE 00] (128 번) 은 넘침, [0xAE 00] (48 번)

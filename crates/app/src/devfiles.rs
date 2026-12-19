@@ -321,6 +321,11 @@ pub fn input_event(l: &mut Link, period_ms: u16, flags: u8) -> Result<u16, Strin
     l.request(p::CMD_INPUT_EVENT, &d, 2 * SEC).map(|r| r.err)
 }
 
+/// 게임 통계 알림 주기 (펌웨어 STAT_EVENT, 100 ms 이상 · 0 = 끔) → DEV_EVENT 6. 돌려줌: 응답 err.
+pub fn stat_event(l: &mut Link, period_ms: u16) -> Result<u16, String> {
+    l.request(p::CMD_STAT_EVENT, &period_ms.to_le_bytes(), 2 * SEC).map(|r| r.err)
+}
+
 /// 화면 미러 켜기 · 끄기 (펌웨어 MIRROR, 최대 30 fps). 돌려줌: 응답 err.
 pub fn mirror(l: &mut Link, on: bool) -> Result<u16, String> {
     l.request(p::CMD_MIRROR, &[on as u8, 0], 2 * SEC).map(|r| r.err)
