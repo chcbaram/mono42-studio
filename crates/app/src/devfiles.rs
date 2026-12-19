@@ -76,7 +76,18 @@ pub fn put(l: &mut Link, path: &str, data: &[u8], on: &mut dyn FnMut(usize)) -> 
     let mut b = (data.len() as u32).to_le_bytes().to_vec();
     b.extend_from_slice(&crc.to_le_bytes());
     b.extend_from_slice(&p::zstr(path));
-    call(l, p::CMD_PUT_BEGIN, &b, 5 * SEC, &format!("PUT {path}"))?;
+    // 부팅 직후 큰 PUT 이 NO_MEM 을 한 번 낼 수 있다 (펌웨어 64) — 잠시 뒤 다시
+    for k in 0.. {
+        let r = l.request(p::CMD_PUT_BEGIN, &b, 5 * SEC)?;
+        match r.err {
+            0 => break,
+            p::ERR_NO_MEM if k < 3 => std::thread::sleep(Duration::from_millis(1500)),
+            e => return Err(err_text(&format!("PUT {path}"), e)),
+        }
+    }
+    // 플래시 · RAM 게임 뿌리의 cart.json PUT_END = 확정 (모은 파일을 새 판으로 — 3.5 MB 에 22 s)
+    let commit = staged(path) && path.ends_with("/cart.json");
+    let end_wait = if commit { 180 * SEC } else { 20 * SEC };
     let r = (|| {
         for off in (0..data.len()).step_by(PIECE) {
             let mut d = (off as u32).to_le_bytes().to_vec();
@@ -84,7 +95,7 @@ pub fn put(l: &mut Link, path: &str, data: &[u8], on: &mut dyn FnMut(usize)) -> 
             call(l, p::CMD_PUT_DATA, &d, 5 * SEC, &format!("PUT {path}"))?;
             on((off + PIECE).min(data.len()));
         }
-        let e = call(l, p::CMD_PUT_END, &[], 20 * SEC, &format!("PUT {path}"))?;
+        let e = call(l, p::CMD_PUT_END, &[], end_wait, &format!("PUT {path}"))?;
         if e.len() >= 8 && (u32le(&e, 0) as usize != data.len() || u32le(&e, 4) != crc) {
             return Err(format!("{path}: 기기가 받은 것이 다르다"));
         }
@@ -94,6 +105,16 @@ pub fn put(l: &mut Link, path: &str, data: &[u8], on: &mut dyn FnMut(usize)) -> 
         let _ = l.request(p::CMD_PUT_ABORT, &[], 2 * SEC);
     }
     r
+}
+
+/// 플래시 · RAM 게임 경로 (`/flash/games/…` · `/ram/games/…`) — PSRAM 에 모았다가 cart.json 에서 확정.
+pub fn staged(path: &str) -> bool {
+    path.starts_with("/flash/") || path.starts_with("/ram/")
+}
+
+/// STORE_INFO (펌웨어 64): 플래시 게임 영역 · RAM 실행 자리.
+pub fn store_info(l: &mut Link) -> Result<p::StoreInfo, String> {
+    p::StoreInfo::parse(&call(l, p::CMD_STORE_INFO, &[], 2 * SEC, "STORE_INFO")?)
 }
 
 /// 파일 하나 받기.
@@ -176,7 +197,7 @@ pub fn game_list(l: &mut Link) -> Result<Vec<p::GameEntry>, String> {
         let mut games = Vec::new();
         let mut gen = None;
         loop {
-            let d = call(l, p::CMD_GAME_LIST, &(games.len() as u16).to_le_bytes(), 5 * SEC, "GAME_LIST")?;
+            let d = call(l, p::CMD_GAME_LIST, &(games.len() as u16).to_le_bytes(), 10 * SEC, "GAME_LIST")?; // R28: 다시 읽기가 걸려 있으면 5 초까지 기다린 뒤 답함
             let gl = p::GameList::parse(&d)?;
             if gen.is_some_and(|g| g != gl.gen) {
                 continue 'again;
@@ -192,9 +213,10 @@ pub fn game_list(l: &mut Link) -> Result<Vec<p::GameEntry>, String> {
     Err("GAME_LIST: 목록이 계속 바뀐다".into())
 }
 
-pub fn game_rm(l: &mut Link, id: &str, keep_save: bool) -> Result<(), String> {
+pub fn game_rm(l: &mut Link, id: &str, keep_save: bool, place: Option<u8>) -> Result<(), String> {
     let mut d = vec![keep_save as u8];
     d.extend_from_slice(&p::zstr(id));
+    d.extend(place); // 펌웨어 64: 자리 (없으면 내장 → 플래시 → SD 의 첫 것)
     call(l, p::CMD_GAME_RM, &d, 20 * SEC, &format!("GAME_RM {id}")).map(|_| ())
 }
 
@@ -250,11 +272,15 @@ pub fn save_del(l: &mut Link, id: &str) -> Result<(), String> {
 }
 
 /// 기기에서 게임 실행 (펌웨어 62). 다른 게임이 돌고 있으면 먼저 멈춘다.
-pub fn run(l: &mut Link, id: &str) -> Result<(), String> {
-    let r = l.request(p::CMD_RUN, &p::zstr(id), 5 * SEC)?;
+/// 실행. `place` = 자리 (펌웨어 64, WHERE_RAM 은 id 를 비워도 지금 RAM 묶음) — None 이면 내장 → 플래시 → SD 의 첫 것.
+/// 확정 직후 RUN 은 기기가 목록을 다시 읽기를 5 초까지 기다린 뒤 실행한다.
+pub fn run(l: &mut Link, id: &str, place: Option<u8>) -> Result<(), String> {
+    let mut d = p::zstr(id);
+    d.extend(place);
+    let r = l.request(p::CMD_RUN, &d, 10 * SEC)?;
     if r.err == p::ERR_GAME_RUNNING {
         stop(l)?;
-        return call(l, p::CMD_RUN, &p::zstr(id), 5 * SEC, &format!("RUN {id}")).map(|_| ());
+        return call(l, p::CMD_RUN, &d, 10 * SEC, &format!("RUN {id}")).map(|_| ());
     }
     if r.err != 0 {
         return Err(err_text(&format!("RUN {id}"), r.err));
@@ -381,49 +407,79 @@ impl Target {
         Self::ALL.into_iter().find(|t| t.label() == s)
     }
 
-    /// 펌웨어가 지원하나 (SD 는 카드가 꽂혀 있을 때만).
+    /// 펌웨어가 지원하나 (SD 는 카드가 꽂혀 있을 때만, FLASH · RAM 은 펌웨어 64 비트).
     pub fn supported(self, info: &p::DevInfo) -> bool {
+        info.has(p::DEV_FLAG_FILES)
+            && match self {
+                Target::Sd => info.has(p::DEV_FLAG_SD_READY),
+                Target::Flash => info.has(p::DEV_FLAG_FLASH_GAMES),
+                Target::Ram => info.has(p::DEV_FLAG_RAM_RUN),
+            }
+    }
+
+    /// 게임 폴더 `dir` 의 기기 경로.
+    pub fn path(self, dir: &str) -> String {
         match self {
-            Target::Sd => info.has(p::DEV_FLAG_FILES) && info.has(p::DEV_FLAG_SD_READY),
-            Target::Ram | Target::Flash => false,
+            Target::Sd => format!("/games/{dir}"),
+            Target::Flash => format!("/flash/games/{dir}"),
+            Target::Ram => format!("/ram/games/{dir}"),
+        }
+    }
+
+    /// RUN · GAME_RM 의 where.
+    pub fn place(self) -> u8 {
+        match self {
+            Target::Sd => p::WHERE_SD,
+            Target::Flash => p::WHERE_FLASH,
+            Target::Ram => p::WHERE_RAM,
         }
     }
 
     pub fn tip(self) -> &'static str {
         match self {
-            Target::Ram => "PSRAM 에 올려 바로 실행 — SD · 플래시에 쓰지 않고 목록에도 안 나옴 (재부팅하면 사라짐). Push 는 없음",
+            Target::Ram => "PSRAM 에 올려 바로 실행 — SD · 플래시에 쓰지 않고 목록에도 안 나옴 (다른 게임을 올리거나 재부팅하면 사라짐, 저장도 RAM 에만). Push 는 없음",
             Target::Sd => "SD 카드 /games/<id> 에 넣는다 (목록에 SD)",
-            Target::Flash => "기기 내부 플래시 게임 영역에 넣는다 (SD 없이, 목록에 FLASH)",
+            Target::Flash => "기기 내부 플래시 게임 영역에 넣는다 (SD 없이, 목록에 FLASH, 펌웨어를 올려도 남음). 바뀐 것을 다 받은 뒤 플래시에 쓰는 데 크기에 따라 수십 초",
         }
     }
 }
 
-/// RAM · FLASH 에 넣을 수 있는 크기 (펌웨어 한도가 오기 전 임시 — PUT 모음 PSRAM 4 MB).
-pub const SMALL_MAX: u64 = p::PUT_MAX as u64;
+/// RAM 을 모를 때 (STORE_INFO 전) 쓰는 한도.
+pub const RAM_MAX_GUESS: u64 = 3 << 20;
 
-/// 게임이 SD 에서만 되는 까닭 (없으면 None). 기본 파일 (*.lua · cart.json · cover.pbm) 밖의 **추가 파일** (소리 · 노래 · 데이터 — 게임이
-/// 실행 중에 파일로 읽는 것, 예: baram v/*.wav · jukebox songs/*.mid) 이 있거나 전체가 한도를 넘으면 SD 만.
-/// 펌웨어가 RAM · FLASH 에서 되는 파일 기준을 알려 주면 맞춘다. `files` = (상대 경로, 크기).
-pub fn sd_only(files: &[(String, u64)]) -> Option<String> {
-    let core = |r: &str| {
-        let low = r.to_ascii_lowercase();
-        low.ends_with(".lua") || low == "cart.json" || low == "cover.pbm"
-    };
-    let extra: Vec<&(String, u64)> = files.iter().filter(|(r, _)| !core(r)).collect();
+/// 이 게임을 `t` 에 넣을 수 없는 까닭 (없으면 None) — 펌웨어 64 한도: 파일 128 개 · 폴더 안 경로 < 56 · 폴더 < 48,
+/// RAM 은 파일 합 ≤ ram_max, FLASH 는 [`p::flash_need`] ≤ flash_max (가장 큰 이어진 빈 자리 — 갱신도 새 판을 다 쓴 뒤 앞 판을 지우므로).
+/// 추가 파일 (소리 · 노래 등) 도 플래시 · RAM 에서 된다 (메모리에 있어 내장 게임과 같음). `files` = (상대 경로, 크기).
+pub fn fit(t: Target, dir: &str, files: &[(String, u64)], store: Option<&p::StoreInfo>) -> Option<String> {
+    if t == Target::Sd {
+        return None;
+    }
     let total: u64 = files.iter().map(|(_, n)| n).sum();
-    if !extra.is_empty() {
-        let size: u64 = extra.iter().map(|(_, n)| n).sum();
-        let first = &extra[0].0;
-        let more = if extra.len() > 1 { format!(" 외 {} 개", extra.len() - 1) } else { String::new() };
-        return Some(format!("추가 파일 ({first}{more}, {}) 이 있어 SD 에서만 실행 가능", mb(size)));
+    let sd = " — SD 에서 실행 가능";
+    if files.len() > p::STORE_MAX_FILES {
+        return Some(format!("파일이 {} 개 — {} 은 {} 개까지{sd}", files.len(), t.label(), p::STORE_MAX_FILES));
     }
-    if total > SMALL_MAX {
-        return Some(format!("게임이 커서 ({}) SD 에서만 실행 가능", mb(total)));
+    if let Some((r, _)) = files.iter().find(|(r, _)| r.len() >= p::STORE_MAX_PATH) {
+        return Some(format!("경로가 길다 ({r}, {} 자 — {} 자 아래){sd}", r.len(), p::STORE_MAX_PATH));
     }
-    None
+    if dir.len() >= p::STORE_MAX_DIR {
+        return Some(format!("폴더 이름이 길다 ({} 자 — {} 자 아래){sd}", dir.len(), p::STORE_MAX_DIR));
+    }
+    match t {
+        Target::Ram => {
+            let max = store.map_or(RAM_MAX_GUESS, |s| s.ram_max as u64);
+            (total > max).then(|| format!("게임이 커서 ({}) RAM ({}) 에 안 들어감{sd}", mb(total), mb(max)))
+        }
+        Target::Flash => {
+            let need = p::flash_need(&files.iter().map(|(_, n)| *n).collect::<Vec<_>>());
+            let max = store.map(|s| s.flash_max as u64)?;
+            (need > max).then(|| format!("플래시 빈 자리가 모자람 (필요 {} · 가장 큰 빈 자리 {}){sd}", mb(need), mb(max)))
+        }
+        Target::Sd => None,
+    }
 }
 
-fn mb(n: u64) -> String {
+pub fn mb(n: u64) -> String {
     if n >= 1 << 20 {
         format!("{:.1} MB", n as f64 / (1u64 << 20) as f64)
     } else {
@@ -484,14 +540,22 @@ pub fn install(
             res.removed += 1;
         }
     }
+    // 플래시 · RAM: 무엇이든 바뀌었으면 cart.json 을 (같아도) 마지막에 보내 확정한다 — 지운 파일도 확정 때 빠진다
+    let stage = staged(dir);
     for (rel, data) in files {
         let path = format!("{dir}/{rel}");
         let crc = p::crc32(data);
-        if file_crc(l, &path)? == Some((data.len() as u32, crc)) {
+        let commit = stage && rel == "cart.json" && res.sent + res.removed > 0;
+        if commit {
+            progress(done as f32 / total as f32, "commit".into());
+        }
+        if !commit && file_crc(l, &path)? == Some((data.len() as u32, crc)) {
             res.same += 1;
         } else {
             let base = done;
-            put(l, &path, data, &mut |n| progress((base + n) as f32 / total as f32, format!("{rel} 보내는 중")))?;
+            // 확정 파일은 끝날 때까지 "commit" (화면이 「플래시에 쓰는 중 … 초」 로)
+            let label = if commit { "commit".to_string() } else { rel.clone() };
+            put(l, &path, data, &mut |n| progress((base + n) as f32 / total as f32, label.clone()))?;
             res.sent += 1;
             res.bytes += data.len();
         }
@@ -506,11 +570,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sd_only_rule() {
+    fn fit_rule() {
         let f = |v: &[(&str, u64)]| v.iter().map(|(a, b)| (a.to_string(), *b)).collect::<Vec<_>>();
-        assert_eq!(sd_only(&f(&[("main.lua", 9000), ("cart.json", 200), ("cover.pbm", 3800)])), None);
-        assert!(sd_only(&f(&[("main.lua", 9000), ("songs/ode.mid", 2000)])).unwrap().contains("songs/ode.mid"));
-        assert!(sd_only(&f(&[("main.lua", 5 << 20)])).unwrap().contains("5.0 MB"));
+        let small = f(&[("main.lua", 9000), ("cart.json", 200), ("songs/ode.mid", 2000)]);
+        let st = p::StoreInfo { flash_max: 1 << 20, ram_max: 3 << 20, ..Default::default() };
+        assert_eq!(fit(Target::Ram, "molly", &small, Some(&st)), None);
+        assert_eq!(fit(Target::Flash, "molly", &small, Some(&st)), None);
+        let big = f(&[("main.lua", 9000), ("v/a.wav", 5 << 20)]);
+        assert!(fit(Target::Ram, "baram", &big, Some(&st)).unwrap().contains("RAM (3.0 MB)"));
+        assert!(fit(Target::Flash, "baram", &big, Some(&st)).unwrap().contains("빈 자리"));
+        assert_eq!(fit(Target::Sd, "baram", &big, Some(&st)), None);
+        assert!(fit(Target::Ram, "x", &f(&[(&"a/".repeat(30), 1)]), None).unwrap().contains("경로가 길다"));
     }
 
     #[test]

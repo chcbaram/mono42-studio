@@ -63,6 +63,12 @@ pub const CMD_MKDIR: u16 = 0x0209; // [path]
 pub const CMD_GAME_LIST: u16 = 0x0210; // [start:2] -> GameList
 pub const CMD_GAME_RM: u16 = 0x0211; // [flags:1 b0 저장 남김][id]
 pub const CMD_GAME_SCAN: u16 = 0x0212;
+pub const CMD_STORE_INFO: u16 = 0x0213; // → StoreInfo 83 B (플래시 · RAM 자리, 펌웨어 64)
+/// 게임 자리 (GAME_LIST where · RUN / GAME_RM 의 where 바이트, 펌웨어 64)
+pub const WHERE_BUILTIN: u8 = 0;
+pub const WHERE_SD: u8 = 1;
+pub const WHERE_FLASH: u8 = 2;
+pub const WHERE_RAM: u8 = 3;
 pub const CMD_SAVE_GET: u16 = 0x0218; // [offset:4][id] -> [total:4] + 조각
 pub const CMD_SAVE_PUT: u16 = 0x0219; // [total:4][offset:4][id_len:1][id][data] -> [got:4] (16 KB 까지)
 pub const CMD_SAVE_DEL: u16 = 0x021A; // [id]
@@ -91,22 +97,28 @@ pub const PUT_MAX: usize = 4 * 1024 * 1024;
 /// SAVE_PUT 최대 (펌웨어 56 에서 GB .sav 때문에 16 → 32 KB).
 pub const SAVE_MAX: usize = 32 * 1024;
 
-pub const DEV_FLAG_BOOTLOADER: u16 = 1 << 0;
-pub const DEV_FLAG_FW_UPDATE: u16 = 1 << 1;
-pub const DEV_FLAG_FILES: u16 = 1 << 2;
-pub const DEV_FLAG_GAME: u16 = 1 << 3;
-pub const DEV_FLAG_SD_READY: u16 = 1 << 4;
-pub const DEV_FLAG_GAME_RUNNING: u16 = 1 << 5;
-pub const DEV_FLAG_CHARGING: u16 = 1 << 6;
-pub const DEV_FLAG_HOST: u16 = 1 << 7;
-pub const DEV_FLAG_INPUT: u16 = 1 << 8;
-pub const DEV_FLAG_MIRROR: u16 = 1 << 9;
+pub const DEV_FLAG_BOOTLOADER: u32 = 1 << 0;
+pub const DEV_FLAG_FW_UPDATE: u32 = 1 << 1;
+pub const DEV_FLAG_FILES: u32 = 1 << 2;
+pub const DEV_FLAG_GAME: u32 = 1 << 3;
+pub const DEV_FLAG_SD_READY: u32 = 1 << 4;
+pub const DEV_FLAG_GAME_RUNNING: u32 = 1 << 5;
+pub const DEV_FLAG_CHARGING: u32 = 1 << 6;
+pub const DEV_FLAG_HOST: u32 = 1 << 7;
+pub const DEV_FLAG_INPUT: u32 = 1 << 8;
+pub const DEV_FLAG_MIRROR: u32 = 1 << 9;
+pub const DEV_FLAG_FLASH_GAMES: u32 = 1 << 10; // 플래시 게임 설치 (/flash/games, 펌웨어 64)
+pub const DEV_FLAG_RAM_RUN: u32 = 1 << 11; // RAM 실행 (/ram/games, 펌웨어 64)
+/// Studio 가 아는 장치 프로토콜 판. 1 = flags u16 (V261219R25 까지), 2 = flags u32 (R26 부터, 뒤 칸 +2 B).
+pub const DEV_PROTO_MAX: u16 = 2;
 
 pub const ERR_PARAM_RANGE: u16 = 0x0052;
 pub const ERR_NO_SD: u16 = 0x0060;
 pub const ERR_NOT_FOUND: u16 = 0x0061;
 pub const ERR_BUILTIN: u16 = 0x0064;
 pub const ERR_GAME_RUNNING: u16 = 0x0065;
+pub const ERR_NO_SPACE: u16 = 0x0063;
+pub const ERR_NO_MEM: u16 = 0x0069;
 
 pub const TARGET_FW: u8 = 0; // 앱 (TAG 4 KB + 이미지)
 pub const TARGET_BOOT: u8 = 1; // 읽기만
@@ -260,11 +272,11 @@ pub fn zstr(s: &str) -> Vec<u8> {
     v
 }
 
-/// DEV_INFO 응답 (펌웨어 60, 172 B — 더 길면 앞부분만).
+/// DEV_INFO 응답 (펌웨어 60 — proto 1 은 172 B · flags u16, proto 2 는 174 B · flags u32 · 뒤 칸 +2 B. 더 길면 앞부분만).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DevInfo {
     pub proto: u16,
-    pub flags: u16,
+    pub flags: u32,
     pub uid: [u8; 8],
     pub model: String,
     pub version: String,
@@ -294,40 +306,49 @@ impl DevInfo {
     pub const SIZE: usize = 172;
 
     pub fn parse(d: &[u8]) -> Result<Self, String> {
-        if d.len() < Self::SIZE {
+        if d.len() < 2 {
+            return Err(alloc::format!("DEV_INFO 가 짧다 ({} B)", d.len()));
+        }
+        let proto = u16_at(d, 0);
+        if proto > DEV_PROTO_MAX {
+            return Err(alloc::format!("기기 장치 프로토콜 {proto} — 이 Studio 는 {DEV_PROTO_MAX} 까지 안다 (Studio 를 업데이트)"));
+        }
+        // proto 2 부터 flags 가 u32 라 그 뒤 칸이 모두 2 B 밀린다
+        let (flags, o) = if proto >= 2 { (1, 2) } else { (0, 0) };
+        if d.len() < Self::SIZE + o {
             return Err(alloc::format!("DEV_INFO 가 짧다 ({} B)", d.len()));
         }
         let mut uid = [0u8; 8];
-        uid.copy_from_slice(&d[4..12]);
+        uid.copy_from_slice(&d[4 + o..12 + o]);
         Ok(DevInfo {
-            proto: u16_at(d, 0),
-            flags: u16_at(d, 2),
+            proto,
+            flags: if flags == 1 { u32_at(d, 2) } else { u16_at(d, 2) as u32 },
             uid,
-            model: cstr(&d[12..44]),
-            version: cstr(&d[44..76]),
-            runtime_rev: cstr(&d[76..92]),
-            api: u16_at(d, 92),
-            screen_w: u16_at(d, 94),
-            screen_h: u16_at(d, 96),
-            fps: d[98],
-            battery: d[99],
-            game_count: u16_at(d, 100),
-            game_builtin: u16_at(d, 102),
-            sd_total_kb: u32_at(d, 104),
-            sd_free_kb: u32_at(d, 108),
-            cur_game: cstr(&d[112..144]),
-            uptime_ms: u32_at(d, 144),
-            max_data: u16_at(d, 148),
-            lua_heap_kb: u16_at(d, 150),
-            lua_sram_kb: u16_at(d, 152),
-            lfs_total_kb: u32_at(d, 156),
-            lfs_free_kb: u32_at(d, 160),
-            asset_ver: u32_at(d, 164),
-            asset_crc: u32_at(d, 168),
+            model: cstr(&d[12 + o..44 + o]),
+            version: cstr(&d[44 + o..76 + o]),
+            runtime_rev: cstr(&d[76 + o..92 + o]),
+            api: u16_at(d, 92 + o),
+            screen_w: u16_at(d, 94 + o),
+            screen_h: u16_at(d, 96 + o),
+            fps: d[98 + o],
+            battery: d[99 + o],
+            game_count: u16_at(d, 100 + o),
+            game_builtin: u16_at(d, 102 + o),
+            sd_total_kb: u32_at(d, 104 + o),
+            sd_free_kb: u32_at(d, 108 + o),
+            cur_game: cstr(&d[112 + o..144 + o]),
+            uptime_ms: u32_at(d, 144 + o),
+            max_data: u16_at(d, 148 + o),
+            lua_heap_kb: u16_at(d, 150 + o),
+            lua_sram_kb: u16_at(d, 152 + o),
+            lfs_total_kb: u32_at(d, 156 + o),
+            lfs_free_kb: u32_at(d, 160 + o),
+            asset_ver: u32_at(d, 164 + o),
+            asset_crc: u32_at(d, 168 + o),
         })
     }
 
-    pub fn has(&self, flag: u16) -> bool {
+    pub fn has(&self, flag: u32) -> bool {
         self.flags & flag != 0
     }
 
@@ -339,17 +360,21 @@ impl DevInfo {
 /// PING 응답.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Ping {
-    pub flags: u16,
+    pub flags: u32,
     pub uptime_ms: u32,
     pub event_seq: u32,
 }
 
 impl Ping {
     pub fn parse(d: &[u8]) -> Result<Self, String> {
+        // proto 2 (12 B): flags u32 · uptime · seq, proto 1 (10 B): flags u16 · uptime · seq
+        if d.len() >= 12 {
+            return Ok(Ping { flags: u32_at(d, 0), uptime_ms: u32_at(d, 4), event_seq: u32_at(d, 8) });
+        }
         if d.len() < 10 {
             return Err("PING 응답이 짧다".into());
         }
-        Ok(Ping { flags: u16_at(d, 0), uptime_ms: u32_at(d, 2), event_seq: u32_at(d, 6) })
+        Ok(Ping { flags: u16_at(d, 0) as u32, uptime_ms: u32_at(d, 2), event_seq: u32_at(d, 6) })
     }
 }
 
@@ -482,9 +507,65 @@ pub fn parse_ls(d: &[u8]) -> Result<(u16, Vec<LsEntry>, bool), String> {
     Ok((start, out, more))
 }
 
+/// STORE_INFO 응답 (83 B, 펌웨어 64): 플래시 게임 영역 · RAM 실행 자리.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StoreInfo {
+    pub flash_total: u32,
+    pub flash_free: u32,
+    /// 가장 큰 이어진 빈 자리 — 넣을 수 있나는 이것으로 (빈 자리가 조각난다)
+    pub flash_max: u32,
+    pub block: u32,
+    pub flash_games: u16,
+    /// 한 번에 모을 수 있는 (새로 보내는) 파일 합
+    pub stage_max: u32,
+    pub ram_max: u32,
+    pub ram_used: u32,
+    pub ram_loaded: bool,
+    pub ram_dir: String,
+    pub last_ms: u32,
+}
+
+/// 플래시 · RAM 게임 한도 (펌웨어 64): 파일 수 · 폴더 안 경로 길이 (<) · 폴더 이름 길이 (<) · 플래시 게임 수.
+pub const STORE_MAX_FILES: usize = 128;
+pub const STORE_MAX_PATH: usize = 56;
+pub const STORE_MAX_DIR: usize = 48;
+pub const STORE_MAX_FLASH_GAMES: u16 = 32;
+
+impl StoreInfo {
+    pub const SIZE: usize = 83;
+
+    pub fn parse(d: &[u8]) -> Result<Self, String> {
+        if d.len() < Self::SIZE {
+            return Err(alloc::format!("STORE_INFO 가 짧다 ({} B)", d.len()));
+        }
+        Ok(StoreInfo {
+            flash_total: u32_at(d, 0),
+            flash_free: u32_at(d, 4),
+            flash_max: u32_at(d, 8),
+            block: u32_at(d, 12),
+            flash_games: u16_at(d, 16),
+            stage_max: u32_at(d, 18),
+            ram_max: u32_at(d, 22),
+            ram_used: u32_at(d, 26),
+            ram_loaded: d[30] != 0,
+            ram_dir: cstr(&d[31..79]),
+            last_ms: u32_at(d, 79),
+        })
+    }
+}
+
+/// 플래시에 한 게임이 차지하는 자리 (펌웨어 64 판정 식): align(align(96 + 68 × 파일 수, 4096) + Σ align(크기 + 1, 4), 65536).
+/// `sizes` = 넣을 파일들의 크기 (점 파일 · save.m42 빼고).
+pub fn flash_need(sizes: &[u64]) -> u64 {
+    let al = |v: u64, a: u64| v.div_ceil(a) * a;
+    al(al(96 + 68 * sizes.len() as u64, 4096) + sizes.iter().map(|&n| al(n + 1, 4)).sum::<u64>(), 65536)
+}
+
 /// GAME_LIST 칸.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GameEntry {
+    /// 자리: WHERE_BUILTIN · WHERE_SD · WHERE_FLASH (RAM 게임은 목록에 없음)
+    pub place: u8,
     /// 펌웨어에 박힌 내장 게임 (지울 수 없음, 저장은 lfs)
     pub builtin: bool,
     pub has_save: bool,
@@ -528,6 +609,7 @@ impl GameList {
             let (whr, fl, size, save_size) = (d[i], d[i + 1], u32_at(d, i + 2), u32_at(d, i + 6));
             i += 10;
             games.push(GameEntry {
+                place: whr,
                 builtin: whr == 0,
                 has_save: fl & 1 != 0,
                 running: fl & 2 != 0,
@@ -943,6 +1025,26 @@ mod tests {
 
         let p = Ping::parse(&[0x80, 0, 1, 0, 0, 0, 7, 0, 0, 0]).unwrap();
         assert_eq!((p.flags, p.uptime_ms, p.event_seq), (0x80, 1, 7));
+        let p = Ping::parse(&[0x00, 0x0C, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0]).unwrap();
+        assert_eq!((p.flags, p.uptime_ms, p.event_seq), (DEV_FLAG_FLASH_GAMES | DEV_FLAG_RAM_RUN, 1, 7));
+
+        // proto 2: flags u32, 뒤 칸 +2 B (174 B)
+        let mut d2 = vec![0u8; 174];
+        d2[0] = 2;
+        d2[2..6].copy_from_slice(&(DEV_FLAG_FILES | DEV_FLAG_MIRROR | DEV_FLAG_RAM_RUN).to_le_bytes());
+        d2[14..20].copy_from_slice(b"MONO42");
+        d2[46..56].copy_from_slice(b"V261219R26");
+        d2[100] = 30;
+        d2[114..119].copy_from_slice(b"molly");
+        d2[150..152].copy_from_slice(&1024u16.to_le_bytes());
+        d2[170..174].copy_from_slice(&0x60FC74FAu32.to_le_bytes());
+        let i = DevInfo::parse(&d2).unwrap();
+        assert_eq!((i.proto, i.model.as_str(), i.version.as_str(), i.cur_game.as_str(), i.fps), (2, "MONO42", "V261219R26", "molly", 30));
+        assert!(i.has(DEV_FLAG_FILES) && i.has(DEV_FLAG_MIRROR) && i.has(DEV_FLAG_RAM_RUN) && !i.has(DEV_FLAG_GAME));
+        assert_eq!((i.max_data, i.asset_crc), (1024, 0x60FC74FA));
+        assert!(DevInfo::parse(&d2[..173]).is_err());
+        d2[0] = 3;
+        assert!(DevInfo::parse(&d2).unwrap_err().contains("Studio 를 업데이트"));
 
         let mut e = vec![1u8];
         let mut id = [0u8; 32];
@@ -960,6 +1062,18 @@ mod tests {
         assert_eq!((n.seq, n.buttons, n.touch, n.tilt), (5, 0x11, (200, 150), (-500, 300, -812)));
         assert!(n.touching() && n.tilt_ok() && !n.grabbed());
         assert_eq!(Event::parse(&w[..10]), Some(Event::Unknown(7)));
+        // STORE_INFO · 플래시 자리 식
+        let mut st = vec![0u8; 83];
+        st[8..12].copy_from_slice(&(3u32 << 20).to_le_bytes());
+        st[22..26].copy_from_slice(&(3u32 << 20).to_le_bytes());
+        st[30] = 1;
+        st[31..36].copy_from_slice(b"molly");
+        let si = StoreInfo::parse(&st).unwrap();
+        assert_eq!((si.flash_max, si.ram_max, si.ram_loaded, si.ram_dir.as_str()), (3 << 20, 3 << 20, true, "molly"));
+        assert!(StoreInfo::parse(&st[..82]).is_err());
+        assert_eq!(flash_need(&[100]), 65536);
+        assert_eq!(flash_need(&[65536 - 4096 - 4]), 65536); // 머리 4096 + 파일 (61437 → 61440) = 65536
+        assert_eq!(flash_need(&[61440]), 131072); // 61441 → 61444 + 4096 > 65536
         // MIRROR: 1 줄 = 50 B → [0x01 AA BB] (2 B 그대로) + [0xFE 00] (128 번) 은 넘침, [0xAE 00] (48 번)
         let packed = [0x01, 0xAA, 0xBB, 0xAE, 0x00];
         let row = unpack_bits(&packed, 50).unwrap();

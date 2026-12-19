@@ -486,7 +486,7 @@ fn run(job: &Job, sink: Sink) -> Result<String, String> {
 /// 61 파일 · 게임 명령 (창 없이 시험). 해당 없으면 None.
 fn files_cli(sub: &str, args: &[String]) -> Option<Result<String, String>> {
     use crate::devfiles as f;
-    if !matches!(sub, "games" | "install" | "game-rm" | "save-get" | "save-put" | "save-del" | "get") {
+    if !matches!(sub, "games" | "install" | "game-rm" | "save-get" | "save-put" | "save-del" | "get" | "store" | "run") {
         return None;
     }
     let run = || -> Result<String, String> {
@@ -494,6 +494,11 @@ fn files_cli(sub: &str, args: &[String]) -> Option<Result<String, String>> {
         let mut l = Link::open(&port)?;
         let i = f::dev_info(&mut l)?;
         let arg = |n: usize| args.get(n).cloned().ok_or_else(|| format!("{sub}: 인자가 모자란다"));
+        // --to sd | flash | ram (펌웨어 64, 없으면 SD · 실행은 자리 지정 없음)
+        let to = match args.iter().position(|a| a == "--to") {
+            Some(k) => Some(args.get(k + 1).and_then(|v| f::Target::parse(&v.to_ascii_uppercase())).ok_or("--to sd | flash | ram")?),
+            None => None,
+        };
         match sub {
             "games" => {
                 let g = f::game_list(&mut l)?;
@@ -505,6 +510,8 @@ fn files_cli(sub: &str, args: &[String]) -> Option<Result<String, String>> {
                             "builtin"
                         } else if matches!(g.version.as_str(), "GB" | "GBC") {
                             "gb-rom"
+                        } else if g.place == p::WHERE_FLASH {
+                            "flash"
                         } else {
                             "sd"
                         },
@@ -521,7 +528,13 @@ fn files_cli(sub: &str, args: &[String]) -> Option<Result<String, String>> {
             "install" => {
                 let pr = crate::project::Project::open(std::path::Path::new(&arg(0)?))?;
                 let files = f::project_files(&pr);
-                let dir = format!("/games/{}", pr.cart.id);
+                let t = to.unwrap_or(f::Target::Sd);
+                let sizes: Vec<(String, u64)> = files.iter().map(|(r, d)| (r.clone(), d.len() as u64)).collect();
+                let store = if t == f::Target::Sd { None } else { Some(f::store_info(&mut l)?) };
+                if let Some(w) = f::fit(t, &pr.cart.id, &sizes, store.as_ref()) {
+                    return Err(format!("넣을 수 없다: {w}"));
+                }
+                let dir = t.path(&pr.cart.id);
                 let t0 = Instant::now();
                 let mut last = 0.0f32;
                 let r = f::install(&mut l, &dir, &files, &mut |x, s| {
@@ -541,8 +554,27 @@ fn files_cli(sub: &str, args: &[String]) -> Option<Result<String, String>> {
             }
             "game-rm" => {
                 let id = arg(0)?;
-                f::game_rm(&mut l, &id, args.iter().any(|a| a == "--keep-save"))?;
+                f::game_rm(&mut l, &id, args.iter().any(|a| a == "--keep-save"), to.map(|t| t.place()))?;
                 Ok(format!("{id} 지움"))
+            }
+            "store" => {
+                let s = f::store_info(&mut l)?;
+                Ok(format!(
+                    "flash {} free of {} (largest {}) · {} games · stage max {} · ram {} / {}{}",
+                    f::mb(s.flash_free as u64),
+                    f::mb(s.flash_total as u64),
+                    f::mb(s.flash_max as u64),
+                    s.flash_games,
+                    f::mb(s.stage_max as u64),
+                    f::mb(s.ram_used as u64),
+                    f::mb(s.ram_max as u64),
+                    if s.ram_loaded { format!(" ({})", s.ram_dir) } else { String::new() }
+                ))
+            }
+            "run" => {
+                let id = args.first().filter(|a| !a.starts_with("--")).cloned().unwrap_or_default();
+                f::run(&mut l, &id, to.map(|t| t.place()))?;
+                Ok(format!("▶ {id}"))
             }
             "save-get" => {
                 let (id, out) = (arg(0)?, arg(1)?);
@@ -626,7 +658,7 @@ pub fn asset_cli(args: &[String]) -> Result<String, String> {
 /// `mono42-studio device info | check | update [--fw FILE] [--fonts FILE|builtin] [--full]`.
 pub fn cli(args: &[String]) -> Result<String, String> {
     let usage = "device info | check | update [--fw mono42-fw-app.bin] [--fonts asset.bin|builtin] [--full]\n\
-                 device games | install PROJECT_DIR | game-rm ID [--keep-save] | save-get ID OUT | save-put ID FILE | save-del ID | get PATH OUT";
+                 device games | store | install PROJECT_DIR [--to sd|flash|ram] | run [ID] [--to …] | game-rm ID [--keep-save] [--to …] | save-get ID OUT | save-put ID FILE | save-del ID | get PATH OUT";
     let sub = args.first().ok_or(usage)?.as_str();
     if let Some(r) = files_cli(sub, &args[1..]) {
         return r;

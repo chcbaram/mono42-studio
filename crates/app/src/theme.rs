@@ -639,7 +639,12 @@ pub fn confirm(ctx: &egui::Context, title: &str, ok: &str, add: impl FnOnce(&mut
     ans
 }
 
-/// [`dialog`] · [`confirm`] 의 틀: 내용 `add` 와 아래 가운데 단추 줄 `buttons (ui, 팔레트, 글자폭)`. 창 밖 누르기 · Esc 면 true.
+/// 진행 창: [`dialog`] 와 같은 틀에 단추 없이 (닫을 수 없음 — 일이 끝나면 그리지 않는다).
+pub fn busy(ctx: &egui::Context, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    let _ = modal_box(ctx, title, add, |_, _, _| {});
+}
+
+/// [`dialog`] · [`confirm`] · [`busy`] 의 틀: 내용 `add` 와 아래 가운데 단추 줄 `buttons (ui, 팔레트, 글자폭)`. 창 밖 누르기 · Esc 면 true.
 fn modal_box(ctx: &egui::Context, title: &str, add: impl FnOnce(&mut egui::Ui), buttons: impl FnOnce(&mut egui::Ui, &Palette, f32)) -> bool {
     let p = ctx.data(|d| d.get_temp::<Palette>(pal_id())).unwrap_or(DARK);
     let backdrop = Color32::from_black_alpha(if p.dark { 150 } else { 70 });

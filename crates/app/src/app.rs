@@ -158,6 +158,10 @@ pub struct App {
     mirror_fb: Option<Vec<u8>>,
     mirror_seq: u64,
     mirror_fps: f32,
+    /// 기기로 보내는 중 (진행 창): 시작 · 대상 · id · 확정 (플래시에 쓰기) 시작
+    push_view: Option<PushView>,
+    /// 보내기가 실패한 까닭 (알림 창)
+    push_alert: Option<String>,
     /// 도구 줄 TARGET: 게임을 넣을 곳 (RAM · SD · FLASH, 저장)
     device_target: crate::devfiles::Target,
     /// 프로젝트 파일 크기 (TARGET 검사용, 2 초마다 다시 읽음): (읽은 때, 프로젝트 폴더, (경로, 크기))
@@ -262,6 +266,8 @@ impl App {
             mirror_fb: None,
             mirror_seq: 0,
             mirror_fps: 0.0,
+            push_view: None,
+            push_alert: None,
             device_target: get(KEY_DEVICE_TARGET).as_deref().and_then(crate::devfiles::Target::parse).unwrap_or(crate::devfiles::Target::Sd),
             dev_sizes: None,
             sim: Sim::new(),
@@ -316,6 +322,10 @@ impl App {
         }) {
             app.remote_tilt = true;
             app.tilt = (x, y);
+        }
+        // 시험용: MONO42_TARGET=sd|flash|ram — 이번 실행의 TARGET (저장하지 않음)
+        if let Some(t) = std::env::var("MONO42_TARGET").ok().and_then(|v| crate::devfiles::Target::parse(&v.to_ascii_uppercase())) {
+            app.device_target = t;
         }
         // 시험용: MONO42_CONTROLLER=1 — 컨트롤러 모드로 시작
         if std::env::var("MONO42_CONTROLLER").is_ok() {
@@ -1717,9 +1727,9 @@ impl App {
     /// 버튼은 글자가 바뀌어도 폭이 그대로 (`fixed_button`).
     fn device_bar(&mut self, ui: &mut egui::Ui) {
         use crate::conn::Status;
-        let (status, info, boards, port, job, last, games) = {
+        let (status, info, boards, port, job, last, games, store) = {
             let s = self.conn.lock();
-            (s.status(), s.info.clone(), s.boards.clone(), s.port.clone(), s.job.clone(), s.last.clone(), s.games.clone())
+            (s.status(), s.info.clone(), s.boards.clone(), s.port.clone(), s.job.clone(), s.last.clone(), s.games.clone(), s.store.clone())
         };
         let connected = status == Status::Connected;
         let idle = job.is_none();
@@ -1765,16 +1775,15 @@ impl App {
             }
             ui.separator();
             let id = self.project.cart.id.clone();
-            let builtin = games.iter().any(|g| g.id == id && g.builtin);
+            // 내장 게임과 같은 id: SD 로는 보내지 않고 내장 판을 실행 (RAM · FLASH 로는 보내서 그 판을 실행 — 자리를 밝혀서)
+            let builtin = games.iter().any(|g| g.id == id && g.builtin) && self.device_target == crate::devfiles::Target::Sd;
             let has_id = !id.is_empty();
             // TARGET: 게임을 넣을 곳. 못 쓰는 칸은 흐리게 (SD 는 카드가 없을 때, RAM · FLASH 는 펌웨어가 지원하기 전) — 가리키면 까닭
             {
                 use crate::devfiles::Target;
                 theme::field(ui, "target");
-                let only = self.sd_only_reason();
                 let cur = self.device_target;
-                let cur_ok = info.as_ref().is_some_and(|i| cur.supported(i));
-                let shown = if connected && (!cur_ok || (cur != Target::Sd && only.is_some())) { format!("{} ✕", cur.label()) } else { cur.label().to_string() };
+                let shown = if connected && self.target_block(info.as_ref(), store.as_ref()).is_some() { format!("{} ✕", cur.label()) } else { cur.label().to_string() };
                 let r = egui::ComboBox::from_id_salt("devtarget").width(70.0).selected_text(shown).show_ui(ui, |ui| {
                     for t in Target::ALL {
                         let sup = info.as_ref().is_some_and(|i| t.supported(i));
@@ -1787,8 +1796,8 @@ impl App {
                                 "기기 펌웨어가 아직 지원하지 않는다 (펌웨어에 부탁해 둠)".into()
                             });
                         }
-                        if t != Target::Sd {
-                            why.extend(only.clone());
+                        if connected && sup {
+                            why.extend(self.fit_reason(t, store.as_ref()));
                         }
                         let why = (!why.is_empty()).then(|| why.join("\n"));
                         let resp = ui.add_enabled(why.is_none(), egui::Button::selectable(cur == t, t.label()));
@@ -1801,13 +1810,13 @@ impl App {
                         }
                     }
                 });
-                let tip = match self.target_block(info.as_ref()) {
+                let tip = match self.target_block(info.as_ref(), store.as_ref()) {
                     Some(w) if connected => format!("{}\n\n{w}", cur.tip()),
                     _ => cur.tip().to_string(),
                 };
                 r.response.on_hover_text(tip);
             }
-            let block = if builtin { None } else { self.target_block(info.as_ref()) };
+            let block = if builtin { None } else { self.target_block(info.as_ref(), store.as_ref()) };
             let run_tip = if builtin {
                 "내장 게임 — 펌웨어에 든 판을 실행한다 (내장 게임은 SD 로 덮어쓰지 않음)".to_string()
             } else if let Some(w) = &block {
@@ -1933,20 +1942,20 @@ impl App {
     }
 
     /// 지금 프로젝트를 기기로 (바뀐 파일만), `run` 이면 이어서 실행. 내장 게임은 보내지 않고 실행만.
-    /// 지금 프로젝트가 SD 에서만 되는 까닭 (추가 파일 · 크기). 파일 크기는 2 초마다 다시 읽는다.
-    fn sd_only_reason(&mut self) -> Option<String> {
+    /// 지금 프로젝트를 `t` 에 넣을 수 없는 까닭 (크기 · 파일 수 · 경로 — `devfiles::fit`). 파일 크기는 2 초마다 다시 읽는다.
+    fn fit_reason(&mut self, t: crate::devfiles::Target, store: Option<&mono42_proto::StoreInfo>) -> Option<String> {
         let stale = match &self.dev_sizes {
-            Some((t, d, _)) => t.elapsed().as_secs_f32() > 2.0 || *d != self.project.dir,
+            Some((at, d, _)) => at.elapsed().as_secs_f32() > 2.0 || *d != self.project.dir,
             None => true,
         };
         if stale {
             self.dev_sizes = Some((std::time::Instant::now(), self.project.dir.clone(), crate::devfiles::project_sizes(&self.project)));
         }
-        crate::devfiles::sd_only(&self.dev_sizes.as_ref().unwrap().2)
+        crate::devfiles::fit(t, &self.project.cart.id, &self.dev_sizes.as_ref().unwrap().2, store)
     }
 
     /// 지금 TARGET 으로 이 프로젝트를 넣을 수 없는 까닭 (없으면 None).
-    fn target_block(&mut self, info: Option<&mono42_proto::DevInfo>) -> Option<String> {
+    fn target_block(&mut self, info: Option<&mono42_proto::DevInfo>, store: Option<&mono42_proto::StoreInfo>) -> Option<String> {
         use crate::devfiles::Target;
         let t = self.device_target;
         let info = info?;
@@ -1956,33 +1965,42 @@ impl App {
                 _ => format!("TARGET {} 은 기기 펌웨어가 아직 지원하지 않는다", t.label()),
             });
         }
-        if t != Target::Sd {
-            return self.sd_only_reason();
-        }
-        None
+        self.fit_reason(t, store)
     }
 
     fn device_push(&mut self, run: bool) {
+        use crate::devfiles::Target;
         let id = self.project.cart.id.clone();
-        let (builtin, dir) = {
+        let target = self.device_target;
+        let (builtin, dir, info, store) = {
             let s = self.conn.lock();
-            let g = s.games.iter().find(|g| g.id == id);
-            (g.is_some_and(|g| g.builtin), g.map(|g| g.dir.clone()).filter(|d| !d.is_empty()).unwrap_or_else(|| id.clone()))
+            // 내장과 같은 id 는 SD 로 보내지 않는다 (RAM · FLASH 는 보낸다)
+            let builtin = target == Target::Sd && s.games.iter().any(|g| g.id == id && g.builtin);
+            // 그 자리에 이미 있는 판의 폴더 (없으면 id)
+            let dir = match target {
+                Target::Ram => id.clone(),
+                _ => s.games.iter().find(|g| g.id == id && g.place == target.place()).map(|g| g.dir.clone()).filter(|d| !d.is_empty()).unwrap_or_else(|| id.clone()),
+            };
+            (builtin, dir, s.info.clone(), s.store.clone())
         };
-        // TARGET 으로 넣을 수 없으면 (SD 없음 · 펌웨어 대기 · SD 에서만 되는 게임 · RAM 에 Push) 까닭만 알린다
+        // 자리를 밝혀 실행 (펌웨어 64 — 같은 id 가 여러 자리에 있을 수 있다). 그전 펌웨어는 자리 없이
+        let placed = info.as_ref().is_some_and(|i| i.has(mono42_proto::DEV_FLAG_FLASH_GAMES));
+        let place = placed.then(|| if builtin { mono42_proto::WHERE_BUILTIN } else { target.place() });
+        // TARGET 으로 넣을 수 없으면 (SD 없음 · 펌웨어 대기 · 크기 · RAM 에 Push) 까닭만 알린다
         if !builtin {
-            let info = self.conn.lock().info.clone();
-            let why = if !run && self.device_target == crate::devfiles::Target::Ram {
+            let why = if !run && target == Target::Ram {
                 Some("RAM 은 실행만 (남지 않음) — Push 는 SD · FLASH 에서".to_string())
             } else {
-                self.target_block(info.as_ref())
+                self.target_block(info.as_ref(), store.as_ref())
             };
             if let Some(w) = why {
                 self.sim.note(format!("[device] {w}"), true);
-                self.conn.lock().last = Some(Err(w));
+                self.conn.lock().last = Some(Err(w.clone()));
+                self.push_alert = Some(format!("넣을 수 없다 — {w}"));
                 return;
             }
         }
+        self.push_view = Some(PushView { started: std::time::Instant::now(), target, id: id.clone(), run, commit_at: None, builtin });
         // 편집 중인 파일은 먼저 저장 (기기에는 디스크 내용이 간다)
         if self.dirty() {
             self.save_current();
@@ -1995,9 +2013,10 @@ impl App {
                 let t0 = std::time::Instant::now();
                 let mut msg = String::new();
                 if !builtin {
-                    let r = crate::devfiles::install(l, &format!("/games/{dir}"), &files, prog)?;
-                    msg = format!("보냄 {} · 같음 {} · 지움 {}", r.sent, r.same, r.removed);
-                    if run && r.sent + r.removed > 0 {
+                    let r = crate::devfiles::install(l, &target.path(&dir), &files, prog)?;
+                    msg = format!("{} 보냄 {} · 같음 {} · 지움 {}", target.label(), r.sent, r.same, r.removed);
+                    // SD 는 기기가 목록을 다시 읽은 뒤 실행 (플래시 · RAM 은 확정 직후 RUN 을 기기가 5 초까지 기다려 준다)
+                    if run && target == Target::Sd && r.sent + r.removed > 0 {
                         // 기기가 목록을 다시 읽을 때까지 (1 초 조용한 뒤)
                         for _ in 0..30 {
                             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -2009,12 +2028,68 @@ impl App {
                 }
                 if run {
                     prog(1.0, "실행".into());
-                    crate::devfiles::run(l, &id)?;
+                    crate::devfiles::run(l, &id, place)?;
                     msg = if msg.is_empty() { format!("▶ {id} (내장)") } else { format!("{msg} → ▶ {id}") };
                 }
                 Ok(crate::conn::JobOut { msg: format!("{msg} ({:.1} s)", t0.elapsed().as_secs_f32()), ..Default::default() })
             }),
         );
+    }
+
+    /// 보내는 중 진행 창 (0.3 초 넘게 걸릴 때): 대상 · 게임 · 진행 막대 · 지금 파일, 플래시 · RAM 확정 동안은 걸린 초.
+    /// 끝나면 닫고, 실패면 까닭을 알림 창으로.
+    fn push_window(&mut self, ctx: &egui::Context) {
+        if let Some(v) = &mut self.push_view {
+            let (job, last) = {
+                let s = self.conn.lock();
+                (s.job.clone(), s.last.clone())
+            };
+            match job {
+                Some((_, x, now)) => {
+                    if now == "commit" && v.commit_at.is_none() {
+                        v.commit_at = Some(std::time::Instant::now());
+                    }
+                    if v.started.elapsed().as_secs_f32() > 0.3 {
+                        let (target, id, run, builtin, commit_at, started) = (v.target, v.id.clone(), v.run, v.builtin, v.commit_at, v.started);
+                        let title = if builtin { "Run on device".to_string() } else { format!("{} to {}", if run { "Run" } else { "Push" }, target.label()) };
+                        theme::busy(ctx, &title, |ui| {
+                            ui.label(theme::text(ui, &id, Tone::Head));
+                            ui.add_space(6.0);
+                            let (bar, line) = if now == "실행" {
+                                (egui::ProgressBar::new(1.0), "실행".to_string())
+                            } else if let Some(c) = commit_at {
+                                let what = if target == crate::devfiles::Target::Flash { "플래시에 쓰는 중" } else { "RAM 에 올리는 중" };
+                                (egui::ProgressBar::new(1.0).animate(true), format!("{what} … {:.0} s", c.elapsed().as_secs_f32()))
+                            } else if now.is_empty() {
+                                (egui::ProgressBar::new(0.0).animate(true), "기기 파일과 견주는 중".to_string())
+                            } else {
+                                (egui::ProgressBar::new(x).show_percentage(), now.clone())
+                            };
+                            ui.add(bar.desired_width(ui.available_width().max(320.0)));
+                            ui.add_space(4.0);
+                            ui.label(theme::text(ui, line, Tone::Dim));
+                            ui.label(theme::text(ui, format!("{:.0} s", started.elapsed().as_secs_f32()), Tone::Dim));
+                        });
+                        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                    }
+                }
+                None => {
+                    if let Some(Err(e)) = last {
+                        self.push_alert = Some(if e.contains("NO_SPACE") { format!("넣을 수 없다 — 기기 자리가 모자란다 ({e})") } else { e });
+                    }
+                    self.push_view = None;
+                }
+            }
+        }
+        if let Some(msg) = self.push_alert.clone() {
+            let mut open = true;
+            theme::dialog(ctx, "Device", &mut open, "Close", |ui| {
+                ui.label(theme::text(ui, msg, Tone::Err));
+            });
+            if !open {
+                self.push_alert = None;
+            }
+        }
     }
 
     /// 기기 화면을 PNG 로 저장 (저장 창, 이름은 시각).
@@ -2643,7 +2718,9 @@ impl eframe::App for App {
         storage.set_string(KEY_ASSET_BIN, self.asset_bin.clone());
         storage.set_string(KEY_ASSET_FILE, if self.asset_file { "1" } else { "0" }.into());
         storage.set_string(KEY_DEVICE_CONNECT, if self.connect_pref { "1" } else { "0" }.into());
-        storage.set_string(KEY_DEVICE_TARGET, self.device_target.label().into());
+        if std::env::var("MONO42_TARGET").is_err() {
+            storage.set_string(KEY_DEVICE_TARGET, self.device_target.label().into());
+        }
         storage.set_string(KEY_SOUND, if self.sound_on { "1" } else { "0" }.to_string());
         // MONO42_PROJECT 로 연 시험용 프로젝트는 "지난 프로젝트" 로 남기지 않는다
         if std::env::var_os("MONO42_PROJECT").is_none() {
@@ -2806,6 +2883,7 @@ impl eframe::App for App {
                 self.games_dlg = None;
             }
         }
+        self.push_window(&ctx);
         // 기기 게임의 로그 · 오류는 CONSOLE 로, 받은 화면은 PNG 파일로
         let (glog, shot) = {
             let mut s = self.conn.lock();
@@ -2863,6 +2941,18 @@ impl eframe::App for App {
         }
         self.pads.window_ui(&ctx);
     }
+}
+
+/// 보내는 중 (진행 창).
+struct PushView {
+    started: std::time::Instant,
+    target: crate::devfiles::Target,
+    id: String,
+    run: bool,
+    /// 내장 판 실행만 (보내지 않음)
+    builtin: bool,
+    /// 플래시 · RAM 확정 (cart.json PUT_END) 을 시작한 때
+    commit_at: Option<std::time::Instant>,
 }
 
 fn scratch() -> Project {

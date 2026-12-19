@@ -189,6 +189,8 @@ impl GamesDlg {
                             ("built-in", Tone::Dim)
                         } else if rom {
                             ("GB ROM", Tone::Warn)
+                        } else if g.place == p::WHERE_FLASH {
+                            ("FLASH", Tone::Ok)
                         } else {
                             ("SD", Tone::Info)
                         };
@@ -237,7 +239,13 @@ impl GamesDlg {
                                 let id = g.id.clone();
                                 conn.job(format!("delete save {id}"), Box::new(move |l, _| f::save_del(l, &id).map(|_| JobOut { msg: "지움".into(), ..Default::default() })));
                             }
-                            if !g.builtin && ui.add_enabled(free, egui::Button::new("Delete")).on_hover_text(if rom { "롬 파일과 .sav 를 지운다" } else { "SD 에서 이 게임을 지운다" }).clicked() {
+                            if !g.builtin && ui.add_enabled(free, egui::Button::new("Delete")).on_hover_text(if rom {
+                                "롬 파일과 .sav 를 지운다"
+                            } else if g.place == p::WHERE_FLASH {
+                                "플래시에서 이 게임을 지운다"
+                            } else {
+                                "SD 에서 이 게임을 지운다"
+                            }).clicked() {
                                 self.confirm = Some((g.clone(), false));
                             }
                         });
@@ -275,7 +283,14 @@ impl GamesDlg {
             let rom = g.version.starts_with("GB");
             let ans = theme::confirm(ctx, "Delete game", "Delete", |ui| {
                 ui.label(format!("Delete \"{}\" from the device?", g.title));
-                ui.label(theme::text(ui, if rom { format!("GB ROM  {}", g.dir) } else { format!("SD  /games/{}", g.dir) }, Tone::Dim));
+                let at = if rom {
+                    format!("GB ROM  {}", g.dir)
+                } else if g.place == p::WHERE_FLASH {
+                    format!("FLASH  /flash/games/{}", g.dir)
+                } else {
+                    format!("SD  /games/{}", g.dir)
+                };
+                ui.label(theme::text(ui, at, Tone::Dim));
                 if g.has_save {
                     ui.add_space(6.0);
                     ui.checkbox(keep, format!("Keep save ({})", bytes(g.save_size as u64)));
@@ -286,7 +301,9 @@ impl GamesDlg {
                     let (g, keep) = self.confirm.take().unwrap();
                     let keep = keep && g.has_save;
                     let id = g.id;
-                    conn.job(format!("delete {id}"), Box::new(move |l, _| f::game_rm(l, &id, keep).map(|_| JobOut { msg: "지움".into(), ..Default::default() })));
+                    // 같은 id 가 여러 자리에 있을 수 있어 자리를 밝힌다 (펌웨어 64 전이면 빼고)
+                    let place = conn.lock().info.as_ref().is_some_and(|i| i.has(p::DEV_FLAG_FLASH_GAMES)).then_some(g.place);
+                    conn.job(format!("delete {id}"), Box::new(move |l, _| f::game_rm(l, &id, keep, place).map(|_| JobOut { msg: "지움".into(), ..Default::default() })));
                 }
                 Some(false) => self.confirm = None,
                 None => {}
