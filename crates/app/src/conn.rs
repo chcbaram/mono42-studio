@@ -67,6 +67,13 @@ pub struct Shared {
     pub controller: bool,
     /// 받은 기기 입력 (컨트롤러 모드일 때만, 끊기면 None)
     pub input: Option<p::Input>,
+    /// 화면 미러 (화면이 매 프레임 쓴다): 기기가 다 그린 프레임의 바뀐 줄을 보낸다 (MIRROR)
+    pub mirror: bool,
+    /// 미러로 맞춘 기기 화면 (400×300 1비트, 한 줄 50 B) — END 를 받을 때마다 `mirror_seq` +1
+    pub mirror_fb: Option<Vec<u8>>,
+    pub mirror_seq: u64,
+    /// 받은 프레임 수 / 초 (1 초마다)
+    pub mirror_fps: f32,
 }
 
 impl Shared {
@@ -201,6 +208,10 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
     let mut sent_touch: Option<Option<(i16, i16)>> = None;
     let mut sent_tilt: Option<Option<(i16, i16, i16)>> = None;
     let mut sent_ctrl: Option<bool> = None;
+    let mut sent_mirror: Option<bool> = None;
+    // 미러 맞추는 화면 · 1 초 동안 받은 프레임 수
+    let mut mfb = vec![0u8; p::SHOT_BYTES];
+    let mut mcount = (Instant::now(), 0u32);
     let mut next_scan = Instant::now();
     let scan = |s: &Arc<Mutex<Shared>>| {
         let b = boards();
@@ -220,7 +231,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
             Err(RecvTimeoutError::Disconnected) => {
                 // Studio 를 닫는다: 넣어 둔 터치 · 기울기를 풀고 놓는다
                 if let Some(l) = &mut link {
-                    release(l, sent_touch, sent_tilt, sent_ctrl);
+                    release(l, sent_touch, sent_tilt, sent_ctrl, sent_mirror);
                 }
                 return;
             }
@@ -228,7 +239,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
         match req {
             Some(Req::Shutdown(ack)) => {
                 if let Some(l) = &mut link {
-                    release(l, sent_touch, sent_tilt, sent_ctrl);
+                    release(l, sent_touch, sent_tilt, sent_ctrl, sent_mirror);
                 }
                 let _ = ack.send(());
                 return;
@@ -302,7 +313,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
         }
         if !enabled || paused {
             if let Some(l) = &mut link {
-                release(l, sent_touch, sent_tilt, sent_ctrl);
+                release(l, sent_touch, sent_tilt, sent_ctrl, sent_mirror);
             }
             if link.take().is_some() || !matches!(sh.lock().map(|s| s.status()).ok(), Some(Status::Off | Status::Paused)) {
                 set(&mut |s| {
@@ -348,6 +359,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
                     sent_touch = None;
                     sent_tilt = None;
                     sent_ctrl = None;
+                    sent_mirror = None;
                     next_ping = Instant::now();
                     link = Some(l);
                 }
@@ -382,6 +394,38 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
                             continue;
                         }
                         p::Event::GameStat(_) => continue,
+                        p::Event::Mirror { y, n, flags, packed, .. } => {
+                            // 조각을 화면에 덮고, END 면 내보낸다 (END 없이 끊긴 프레임은 다음 프레임이 마저 채운다)
+                            let (y, n) = (*y as usize, *n as usize);
+                            let row = p::SCREEN_W / 8;
+                            if let Some(rows) = p::unpack_bits(packed, n * row) {
+                                if (y + n) * row <= mfb.len() {
+                                    mfb[y * row..(y + n) * row].copy_from_slice(&rows);
+                                }
+                            }
+                            if flags & p::MIRROR_END != 0 {
+                                mcount.1 += 1;
+                                let el = mcount.0.elapsed().as_secs_f32();
+                                let fps = if el >= 1.0 {
+                                    let f = mcount.1 as f32 / el;
+                                    mcount = (Instant::now(), 0);
+                                    Some(f)
+                                } else {
+                                    None
+                                };
+                                let fb = mfb.clone();
+                                set(&mut |s| {
+                                    if s.mirror {
+                                        s.mirror_fb = Some(fb.clone());
+                                        s.mirror_seq += 1;
+                                        if let Some(f) = fps {
+                                            s.mirror_fps = f;
+                                        }
+                                    }
+                                });
+                            }
+                            continue;
+                        }
                         p::Event::Input(i) => {
                             let i = *i;
                             set(&mut |s| s.input = s.controller.then_some(i));
@@ -410,10 +454,26 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
         }
         // 원격 터치 · 기울기 (바뀐 것만, 꺼져 있으면 한 번 풀기)
         if !lost {
-            let (wt, wl, wc) = {
+            let (wt, wl, wc, wm) = {
                 let s = sh.lock().unwrap_or_else(|e| e.into_inner());
-                (s.remote_touch, s.remote_tilt, s.controller)
+                (s.remote_touch, s.remote_tilt, s.controller, s.mirror)
             };
+            // 미러: 켜면 기기가 전체 한 장부터 보낸다
+            if sent_mirror != Some(wm) {
+                if !(sent_mirror.is_none() && !wm) {
+                    match f::mirror(l, wm) {
+                        Err(_) => lost = true,
+                        Ok(0) => set(&mut |s| log(s, if wm { "mirror on".into() } else { "mirror off".into() })),
+                        Ok(e) => set(&mut |s| log(s, format!("MIRROR: {}", p::err_name(e)))),
+                    }
+                }
+                mcount = (Instant::now(), 0);
+                set(&mut |s| {
+                    s.mirror_fb = None;
+                    s.mirror_fps = 0.0;
+                });
+                sent_mirror = Some(wm);
+            }
             // 컨트롤러: 16 ms 마다 보되 바뀔 때만 (버튼 지연 16 ms 안), 기기에서는 GRAB
             if sent_ctrl != Some(wc) {
                 if !(sent_ctrl.is_none() && !wc) {
@@ -465,6 +525,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
                 s.info = None;
                 s.games.clear();
                 s.input = None;
+                s.mirror_fb = None;
             });
         } else if again {
             let l = link.as_mut().unwrap();
@@ -478,7 +539,10 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
 }
 
 /// 넣어 둔 원격 터치 · 기울기를 푼다 (끊기 전 — 기기는 풀 때까지 그 값을 쓴다).
-fn release(l: &mut Link, touch: Option<Option<(i16, i16)>>, tilt: Option<Option<(i16, i16, i16)>>, ctrl: Option<bool>) {
+fn release(l: &mut Link, touch: Option<Option<(i16, i16)>>, tilt: Option<Option<(i16, i16, i16)>>, ctrl: Option<bool>, mirror: Option<bool>) {
+    if mirror == Some(true) {
+        let _ = f::mirror(l, false);
+    }
     if ctrl == Some(true) {
         let _ = f::input_event(l, 0, 0);
     }
@@ -548,6 +612,7 @@ fn event_text(e: &p::Event) -> String {
         p::Event::GameLog(s) => s.clone(),
         p::Event::GameStat(_) => "stat".into(),
         p::Event::Input(_) => "input".into(),
+        p::Event::Mirror { .. } => "mirror".into(),
         p::Event::Unknown(c) => format!("알림 {c}"),
     }
 }

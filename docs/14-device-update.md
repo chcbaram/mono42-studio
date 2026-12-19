@@ -108,10 +108,11 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 | DEVICE ▼ | 막혀 있으면 (다른 Studio 창 · PC 도구가 포트를 쥠) 그 까닭 「port busy — …」. 꽂힌 보드 목록 (USB 일련번호로 두 포트를 묶음, 2 초마다 다시 찾음) — 고르면 그 보드에 붙는다. 부트로더로 떠 있는 보드는 고를 수 없음. 붙으면 `MONO42 V261219R5 [USB cu.usbmodem…]` |
 | Connect / Disconnect | 연결 켜고 끄기 (Device 메뉴와 같음) — 펌웨어 PC 도구를 쓸 때 Disconnect |
 | Scan | 보드 다시 찾기 |
-| TARGET ▼ | 게임을 넣을 곳 (저장): **RAM** (PSRAM 에 올려 실행만 — SD · 플래시에 쓰지 않고 목록에 안 나옴, 재부팅하면 사라짐, Push 없음) · **SD** (`/games/<id>`) · **FLASH** (내부 플래시 게임 영역). SD 카드가 없으면 SD 는 목록에서 빠지고, 골라 둔 채 카드를 빼면 「SD ✕」 · Run / Push 막힘 (까닭은 가리키면). RAM · FLASH 는 펌웨어 대기 (2026-12-19 부탁) — 그전엔 흐리게. **추가 파일이 있는 게임은 SD 에서만**: 기본 파일 (*.lua · cart.json · cover.pbm) 밖의 파일 (예: baram `v/*.wav` 음성, jukebox `songs/*.mid`) 이 있거나 전체가 4 MB 를 넘으면 RAM · FLASH 가 막히고 「추가 파일 (…) 이 있어 SD 에서만 실행 가능」 (`devfiles::sd_only` — 펌웨어가 RAM · FLASH 기준을 알려 주면 맞춘다) |
+| TARGET ▼ | 게임을 넣을 곳 (저장): **RAM** (PSRAM 에 올려 실행만 — SD · 플래시에 쓰지 않고 목록에 안 나옴, 재부팅하면 사라짐, Push 없음) · **SD** (`/games/<id>`) · **FLASH** (내부 플래시 게임 영역). SD 카드가 없으면 SD 칸이 흐려지고 (가리키면 「기기에 SD 카드가 없다」), 골라 둔 채 카드를 빼면 「SD ✕」 · Run / Push 막힘 (까닭은 가리키면). RAM · FLASH 는 펌웨어 대기 (2026-12-19 부탁) — 그전엔 흐리게. **추가 파일이 있는 게임은 SD 에서만**: 기본 파일 (*.lua · cart.json · cover.pbm) 밖의 파일 (예: baram `v/*.wav` 음성, jukebox `songs/*.mid`) 이 있거나 전체가 4 MB 를 넘으면 RAM · FLASH 가 막히고 「추가 파일 (…) 이 있어 SD 에서만 실행 가능」 (`devfiles::sd_only` — 펌웨어가 RAM · FLASH 기준을 알려 주면 맞춘다) |
 | ▶ Run / ■ Stop | **한 단추**. 기기에서 게임이 안 돌면 「▶ Run」: 편집 중인 파일을 저장하고, 바뀐 파일만 기기로 보낸 뒤 (`/games/<id>`) 기기가 목록을 다시 읽으면 RUN (다른 게임이 돌고 있으면 STOP 뒤). 내장 게임 (같은 id) 은 보내지 않고 펌웨어에 든 판을 실행. 게임이 도는 동안 (DEV_INFO 도는 게임 · GAME_START / END 알림) 켜진 모양 「■ Stop」 — 누르면 멈춤 (가리키면 도는 게임 id). 아이콘 색 ▶ 초록 · ■ 빨강, 폭은 그대로 (`theme::fixed_toggle_icon`) |
 | ⇪ Push (F6) | 보내기만 (실행 안 함). 내장 게임은 막음 |
 | Shot | 기기 화면 (LCD 그대로 — 런처 · 일시정지 · 오류 화면도) 을 PNG 로 저장 (저장 창, 이름 `<id>-device-<시각>.png`) |
+| Mirror (켜기) | 시뮬레이터 패널이 **기기 화면**을 보여 줌 (제목 「SIMULATOR — DEVICE 20 FPS」, 바뀐 줄만 받음 · 최대 30 fps). 시뮬레이터는 뒤에서 그대로 돈다. 🎮 Controller 와 같이 켜면 Studio 에서 기기 게임을 보며 조작. 펌웨어가 미러 전 (DEV_INFO b9 없음) 이면 막힘 |
 | Touch (켜기) | 시뮬레이터 화면을 누르는 동안 기기에도 같은 자리를 누름 (GAME_TOUCH, 떼면 풂) |
 | Tilt (켜기) | STATS 의 TILT 패드 값을 기기 기울기로 (GAME_TILT, x · y g → mg, z = √(1 − x² − y²)) — IMU 대신 |
 | 🎮 Controller (켜기) | **컨트롤러 모드** — 기기 버튼 · 터치 · 기울기로 시뮬레이터를 움직인다 (키보드 · 게임패드 · 마우스와 함께, 기울기는 STATS TILT 패드도 따라감). 그동안 기기 버튼은 기기 게임 · 런처에 들어가지 않는다 (GRAB, 런처 제목 「Studio 컨트롤러」). Touch · Tilt (반대 방향) 는 끄고 막음. 펌웨어가 입력 읽기 전 (DEV_INFO b8 없음) 이면 막힘. 가리키면 받는 값 (buttons · touch · tilt mg). 저장하지 않음 (Studio 를 열 때마다 꺼짐) |
@@ -129,7 +130,7 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
   - `input_wire` (LE, 뒤에 더하기만): seq u16 · buttons u8 (KEY 비트 up down left right a b start select) · flags u8 (b0 터치 누름 · b1 기울기 OK · b2 grab) · touch_x, touch_y i16 (뗐으면 마지막 자리) · tilt_x, y, z i16 mg (런타임 축, 실제 IMU — TILT 로 넣은 값 아님)
   - GRAB: 실제 버튼을 런처 · 게임에서 뺀다 (KEY 로 넣은 버튼은 들어감), 게임 터치는 뗌 · 기울기 0, 0, -1000, 런처 제목 「Studio 컨트롤러」. 풀림: period 0 · PING 3 초 끊김 · CDC 1 닫힘 (켠 뒤 3 초는 첫 PING 을 기다림 → PING 을 먼저)
   - 실측: 33 ms → 31 Hz, 16 ms → 63 Hz, 한 번 읽기 약 0.5 ms
-- 기기 화면 미러 (시뮬레이터 패널에 기기 화면): 펌웨어에 기기가 밀어 보내는 스트림을 부탁 (2026-12-19, 펌웨어 README 「다음 작업」 3번). 번호 예정 GAME_MIRROR 0x030A · 0x030B, DEV_EVENT 8, DEV_INFO b9 — 바뀐 줄만 · seq · 전체 프레임 비트 · 밀리면 버림. Studio 는 도구 줄 Mirror 토글 + 「SIMULATOR — DEVICE」 예정
+- 화면 미러 (도구 줄 Mirror, 펌웨어 V261219R17 · mono42 63223c6, 정본 `firmware/docs/62-game-commands.md` 3-2): DEV_INFO b9 MIRROR. MIRROR 0x030A [mode u8][max_fps u8 (0 = 30)] — 켜면 지금 화면 전체 (FULL) 부터. MIRROR_STAT 0x030B (28 B, Studio 는 아직 안 씀). 알림 DEV_EVENT 8 = [frame u16][y u16][n u8][flags u8: b0 FULL · b1 END] + 줄 y 부터 n 줄을 PackBits 로 줄인 것 (c < 0x80 → 뒤 c + 1 B 그대로, c ≥ 0x80 → 뒤 1 B 를 c − 0x7E 번, 풀면 SHOT 형식). 연결 스레드가 15000 B 화면에 조각을 덮고 END 마다 `Shared.mirror_fb` 로 (END 없이 끊긴 프레임은 다음 프레임이 마저 채움 — 다시 달라고 하지 않음). 끄기 · Disconnect · Studio 닫기 때 mode 0 (PING 3 초 끊김 · CDC 1 닫힘에도 기기가 끔). 기기 쪽 비용: 켜 두면 게임 프레임 2.4 ~ 4 ms 느려짐 (fps 는 그대로) — 볼 때만. 확인 (V261219R17, molly): 「SIMULATOR — DEVICE 20 FPS」 — ![](images/device-mirror.png) (펌웨어 실측 21 fps · 107 KB/s). 시험 `MONO42_MIRROR=1`
 
 실측 (V261219R5 · R6): Run (molly, 같음 3 → RUN) 0.1 s, Stop → 「멈춤」 뒤 목록에 도는 게임 없음, Shot ~0.1 s — 받은 화면:
 

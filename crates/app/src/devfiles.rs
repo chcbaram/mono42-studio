@@ -295,6 +295,11 @@ pub fn input_event(l: &mut Link, period_ms: u16, flags: u8) -> Result<u16, Strin
     l.request(p::CMD_INPUT_EVENT, &d, 2 * SEC).map(|r| r.err)
 }
 
+/// 화면 미러 켜기 · 끄기 (펌웨어 MIRROR, 최대 30 fps). 돌려줌: 응답 err.
+pub fn mirror(l: &mut Link, on: bool) -> Result<u16, String> {
+    l.request(p::CMD_MIRROR, &[on as u8, 0], 2 * SEC).map(|r| r.err)
+}
+
 /// 기기 화면 (LCD 에 보이는 그대로, 400×300 1비트 15000 B).
 pub fn shot(l: &mut Link) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(p::SHOT_BYTES);

@@ -152,6 +152,12 @@ pub struct App {
     /// 도구 줄 Touch · Tilt: 시뮬레이터의 터치 · TILT 패드를 기기로 (원격 입력)
     remote_touch: bool,
     remote_tilt: bool,
+    /// 화면 미러: 시뮬레이터 패널에 기기 화면 (기기가 바뀐 줄을 보낸다, 펌웨어 V261219R17)
+    mirror: bool,
+    /// 받은 기기 화면 (미러 켬 · 연결일 때만) · 그 번호 · 받는 fps
+    mirror_fb: Option<Vec<u8>>,
+    mirror_seq: u64,
+    mirror_fps: f32,
     /// 도구 줄 TARGET: 게임을 넣을 곳 (RAM · SD · FLASH, 저장)
     device_target: crate::devfiles::Target,
     /// 프로젝트 파일 크기 (TARGET 검사용, 2 초마다 다시 읽음): (읽은 때, 프로젝트 폴더, (경로, 크기))
@@ -252,6 +258,10 @@ impl App {
             remote_tilt: false,
             controller: false,
             dev_input: None,
+            mirror: std::env::var("MONO42_MIRROR").is_ok(),
+            mirror_fb: None,
+            mirror_seq: 0,
+            mirror_fps: 0.0,
             device_target: get(KEY_DEVICE_TARGET).as_deref().and_then(crate::devfiles::Target::parse).unwrap_or(crate::devfiles::Target::Sd),
             dev_sizes: None,
             sim: Sim::new(),
@@ -1439,6 +1449,20 @@ impl App {
         }
     }
 
+    /// 미러로 받은 기기 화면 (한 줄 50 B, MSB 왼쪽, 1 = 검정).
+    fn mirror_image(&self, fb: &[u8]) -> ColorImage {
+        let (on, off) = if self.rlcd_view { (RLCD_BLACK, RLCD_WHITE) } else { (Color32::BLACK, Color32::WHITE) };
+        let row = rt::SCREEN_W / 8;
+        let mut px = Vec::with_capacity(rt::SCREEN_W * rt::SCREEN_H);
+        for y in 0..rt::SCREEN_H {
+            for x in 0..rt::SCREEN_W {
+                let b = fb.get(y * row + x / 8).copied().unwrap_or(0) & (0x80 >> (x % 8));
+                px.push(if b != 0 { on } else { off });
+            }
+        }
+        ColorImage::new([rt::SCREEN_W, rt::SCREEN_H], px)
+    }
+
     fn sim_image(&self) -> ColorImage {
         let (on, off) = if self.rlcd_view { (RLCD_BLACK, RLCD_WHITE) } else { (Color32::BLACK, Color32::WHITE) };
         let fb = self.sim.vm().framebuffer();
@@ -1743,7 +1767,7 @@ impl App {
             let id = self.project.cart.id.clone();
             let builtin = games.iter().any(|g| g.id == id && g.builtin);
             let has_id = !id.is_empty();
-            // TARGET: 게임을 넣을 곳. SD 는 카드가 없으면 감추고, RAM · FLASH 는 펌웨어가 지원할 때만 (그전엔 흐리게)
+            // TARGET: 게임을 넣을 곳. 못 쓰는 칸은 흐리게 (SD 는 카드가 없을 때, RAM · FLASH 는 펌웨어가 지원하기 전) — 가리키면 까닭
             {
                 use crate::devfiles::Target;
                 theme::field(ui, "target");
@@ -1754,13 +1778,14 @@ impl App {
                 let r = egui::ComboBox::from_id_salt("devtarget").width(70.0).selected_text(shown).show_ui(ui, |ui| {
                     for t in Target::ALL {
                         let sup = info.as_ref().is_some_and(|i| t.supported(i));
-                        if t == Target::Sd && connected && !sup {
-                            continue; // SD 카드 없음 — 감춤
-                        }
                         // 막는 까닭: 펌웨어 대기 · 이 게임은 SD 에서만 (둘 다면 둘 다)
                         let mut why: Vec<String> = Vec::new();
                         if connected && !sup {
-                            why.push("기기 펌웨어가 아직 지원하지 않는다 (펌웨어에 부탁해 둠)".into());
+                            why.push(if t == Target::Sd {
+                                "기기에 SD 카드가 없다".into()
+                            } else {
+                                "기기 펌웨어가 아직 지원하지 않는다 (펌웨어에 부탁해 둠)".into()
+                            });
                         }
                         if t != Target::Sd {
                             why.extend(only.clone());
@@ -1831,6 +1856,22 @@ impl App {
                         Ok(crate::conn::JobOut { msg: "화면 받음".into(), shot: Some(fb), ..Default::default() })
                     }),
                 );
+            }
+            // 미러: 켜면 SIMULATOR 패널이 기기 화면을 (기기 게임 프레임이 2.4 ~ 4 ms 느려지니 볼 때만)
+            let mirror_ok = connected && info.as_ref().is_some_and(|i| i.has(mono42_proto::DEV_FLAG_MIRROR));
+            let mirror_tip = if mirror_ok {
+                if self.mirror {
+                    format!("기기 화면을 시뮬레이터 패널에 — 받는 중 {:.0} fps. 끄면 시뮬레이터로", self.mirror_fps)
+                } else {
+                    "켜면 시뮬레이터 패널이 기기 화면을 보여 준다 (바뀐 줄만 받음, 최대 30 fps). 켜 두면 기기 게임 프레임이 2.4 ~ 4 ms 느려지니 볼 때만".into()
+                }
+            } else if connected {
+                "기기 펌웨어가 화면 미러 (V261219R17) 전이다 — Device update 로 올린다".into()
+            } else {
+                "기기를 연결하면 쓸 수 있다".into()
+            };
+            if ui.add_enabled_ui(mirror_ok, |ui| theme::fixed_toggle(ui, "Mirror", &["Mirror"], self.mirror && mirror_ok)).inner.on_hover_text(mirror_tip).clicked() {
+                self.mirror = !self.mirror;
             }
             ui.separator();
             // 원격 입력: 켜 둔 동안 시뮬레이터 화면 누르기 · TILT 패드가 기기에도 (글자가 같아 폭이 그대로)
@@ -2163,9 +2204,14 @@ impl App {
     }
 
     fn right_panel(&mut self, ui: &mut egui::Ui) {
-        theme::section(ui, "Simulator");
+        let mirrored = self.mirror_fb.is_some();
+        let title = if mirrored { format!("Simulator — device {:.0} fps", self.mirror_fps) } else { "Simulator".into() };
+        theme::section(ui, &title);
         ui.add_space(4.0);
-        let img = self.sim_image();
+        let img = match &self.mirror_fb {
+            Some(fb) => self.mirror_image(fb),
+            None => self.sim_image(),
+        };
         match &mut self.sim_tex {
             Some(t) => t.set(img, TextureOptions::NEAREST),
             None => self.sim_tex = Some(ui.ctx().load_texture("sim", img, TextureOptions::NEAREST)),
@@ -2178,7 +2224,7 @@ impl App {
             let fit = |w: f32| ((avail * ppp) / w).floor().min(3.0 * ppp.ceil());
             let frame = self.device_frame && fit(shell::BODY_W) >= ppp.ceil();
             // 진동: 본체를 프레임마다 조금씩 흔든다 (LCD 픽셀, 세기만큼)
-            let vibe = self.sim.vm().vibe();
+            let vibe = if mirrored { 0 } else { self.sim.vm().vibe() };
             let shake = if vibe > 0 {
                 let f = self.sim.vm().frames() as i32;
                 let k = 0.5 + 1.5 * vibe as f32 / 255.0;
@@ -2186,7 +2232,7 @@ impl App {
             } else {
                 egui::Vec2::ZERO
             };
-            let overlay = self.perf_overlay;
+            let overlay = self.perf_overlay && !mirrored;
             ui.vertical_centered(|ui| {
                 if frame {
                     let px = fit(shell::BODY_W).max(ppp.ceil()) / ppp;
@@ -2787,6 +2833,16 @@ impl eframe::App for App {
             let ctrl = self.controller && s.status() == crate::conn::Status::Connected && s.info.as_ref().is_some_and(|i| i.has(mono42_proto::DEV_FLAG_INPUT));
             s.controller = ctrl;
             self.dev_input = if ctrl { s.input } else { None };
+            // 미러: 새 화면이 오면 가져온다
+            let mir = self.mirror && s.status() == crate::conn::Status::Connected && s.info.as_ref().is_some_and(|i| i.has(mono42_proto::DEV_FLAG_MIRROR));
+            s.mirror = mir;
+            if !mir || s.mirror_fb.is_none() {
+                self.mirror_fb = None;
+            } else if s.mirror_seq != self.mirror_seq {
+                self.mirror_seq = s.mirror_seq;
+                self.mirror_fb = s.mirror_fb.clone();
+            }
+            self.mirror_fps = s.mirror_fps;
         }
         // 캡처 · 시험용: MONO42_DEVICE_DO=run|push|shot — 연결되면 한 번 (목록을 받은 뒤)
         if !self.device_do_done && !(self.controller && self.dev_input.is_none()) && self.conn.connected() && self.conn.lock().job.is_none() && !self.conn.lock().games.is_empty() {

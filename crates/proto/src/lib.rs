@@ -78,6 +78,10 @@ pub const CMD_GAME_TOUCH: u16 = 0x0306; // [mode:1 0 풀기 · 1 누름][x:i16][
 pub const CMD_GAME_TILT: u16 = 0x0307; // [mode:1][x:i16][y:i16][z:i16 mg][ms:2]
 pub const CMD_INPUT: u16 = 0x0308; // → Input 14 B (기기 버튼 · 터치 · 기울기, 펌웨어 V261219R12)
 pub const CMD_INPUT_EVENT: u16 = 0x0309; // [period_ms:2 (0 끔, 16 아래는 16)][flags:1 INPUT_GRAB · INPUT_CHANGES] → DEV_EVENT 7
+pub const CMD_MIRROR: u16 = 0x030A; // [mode:1 0 끔 · 1 켬][max_fps:1 (0 = 30)] → DEV_EVENT 8 (펌웨어 V261219R17)
+pub const CMD_MIRROR_STAT: u16 = 0x030B; // → 28 B (fps · frames · bytes · drops …)
+pub const MIRROR_FULL: u8 = 1 << 0; // 이 프레임은 화면 전체
+pub const MIRROR_END: u8 = 1 << 1; // 이 프레임의 마지막 조각
 pub const INPUT_GRAB: u8 = 1 << 0; // 실제 버튼을 기기 런처 · 게임에서 뺀다
 pub const INPUT_CHANGES: u8 = 1 << 1; // 바뀔 때만 (그래도 1 초마다)
 
@@ -96,6 +100,7 @@ pub const DEV_FLAG_GAME_RUNNING: u16 = 1 << 5;
 pub const DEV_FLAG_CHARGING: u16 = 1 << 6;
 pub const DEV_FLAG_HOST: u16 = 1 << 7;
 pub const DEV_FLAG_INPUT: u16 = 1 << 8;
+pub const DEV_FLAG_MIRROR: u16 = 1 << 9;
 
 pub const ERR_PARAM_RANGE: u16 = 0x0052;
 pub const ERR_NO_SD: u16 = 0x0060;
@@ -362,7 +367,31 @@ pub enum Event {
     GameStat(Vec<u8>),
     /// 7 INPUT (INPUT_EVENT 를 켰을 때)
     Input(Input),
+    /// 8 MIRROR: 줄 y 부터 n 줄 (PackBits 로 줄인 채 — [`unpack_bits`] 로 n × 50 B)
+    Mirror { frame: u16, y: u16, n: u8, flags: u8, packed: Vec<u8> },
     Unknown(u8),
+}
+
+/// PackBits 풀기 (MIRROR 줄 자료): c < 0x80 → 뒤 c + 1 B 그대로, c ≥ 0x80 → 뒤 1 B 를 c − 0x7E 번. 정확히 `len` B 가 안 나오면 None.
+pub fn unpack_bits(src: &[u8], len: usize) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(len);
+    let mut i = 0;
+    while i < src.len() {
+        let c = src[i] as usize;
+        i += 1;
+        if c < 0x80 {
+            out.extend_from_slice(src.get(i..i + c + 1)?);
+            i += c + 1;
+        } else {
+            let b = *src.get(i)?;
+            i += 1;
+            out.extend(core::iter::repeat_n(b, c - 0x7E));
+        }
+        if out.len() > len {
+            return None;
+        }
+    }
+    (out.len() == len).then_some(out)
 }
 
 /// 기기 입력 (INPUT 응답 · INPUT 알림, 14 B, 뒤에 더하기만).
@@ -414,6 +443,7 @@ impl Event {
             4 if rest.len() >= 6 => Event::ListChanged { gen: u32_at(rest, 0), count: u16_at(rest, 4) },
             5 => Event::GameLog(String::from_utf8_lossy(rest).trim_end_matches('\0').into()),
             6 => Event::GameStat(rest.to_vec()),
+            8 if rest.len() >= 6 => Event::Mirror { frame: u16_at(rest, 0), y: u16_at(rest, 2), n: rest[4], flags: rest[5], packed: rest[6..].to_vec() },
             7 => match Input::parse(rest) {
                 Some(i) => Event::Input(i),
                 None => Event::Unknown(7),
@@ -930,6 +960,16 @@ mod tests {
         assert_eq!((n.seq, n.buttons, n.touch, n.tilt), (5, 0x11, (200, 150), (-500, 300, -812)));
         assert!(n.touching() && n.tilt_ok() && !n.grabbed());
         assert_eq!(Event::parse(&w[..10]), Some(Event::Unknown(7)));
+        // MIRROR: 1 줄 = 50 B → [0x01 AA BB] (2 B 그대로) + [0xFE 00] (128 번) 은 넘침, [0xAE 00] (48 번)
+        let packed = [0x01, 0xAA, 0xBB, 0xAE, 0x00];
+        let row = unpack_bits(&packed, 50).unwrap();
+        assert_eq!((&row[..2], row[2..].iter().all(|&b| b == 0)), (&[0xAA, 0xBB][..], true));
+        assert_eq!(unpack_bits(&packed, 51), None);
+        assert_eq!(unpack_bits(&[0xFF, 0x00], 50), None);
+        assert_eq!(unpack_bits(&[0x05, 1], 50), None);
+        let mut m = vec![8u8, 7, 0, 10, 0, 1, 3];
+        m.extend_from_slice(&packed);
+        assert_eq!(Event::parse(&m), Some(Event::Mirror { frame: 7, y: 10, n: 1, flags: 3, packed: packed.to_vec() }));
 
         // LS: 칸 하나 (폴더 "games")
         let mut l = vec![0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 5];
