@@ -1738,6 +1738,17 @@ impl App {
         let short = |p: &str| p.trim_start_matches("/dev/").to_string();
         ui.horizontal(|ui| {
             theme::field(ui, "device");
+            // 연결 표시: 붙었으면 녹색 원, 아니면 흐린 빈 원
+            {
+                let (rect, r) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                let c = rect.center();
+                if connected {
+                    ui.painter().circle_filled(c, 4.5, theme::tone(ui, Tone::Ok));
+                } else {
+                    ui.painter().circle_stroke(c, 4.0, egui::Stroke::new(1.0, theme::tone(ui, Tone::Dim)));
+                }
+                r.on_hover_text(if connected { "connected" } else { "not connected" });
+            }
             let sel = match (&status, &info) {
                 (Status::Connected, Some(i)) => format!("{} {}  [USB {}]", i.model, i.version, short(&port)),
                 (Status::Looking, _) => "looking…".to_string(),
@@ -1764,10 +1775,17 @@ impl App {
             if let Status::Error(e) = &status {
                 r.response.on_hover_text(e);
             }
-            let labels = ["Connect", "Disconnect"];
+            // 연결 단추: 켜 두었어도 기기가 없으면 (찾는 중 · 오류) Disconnect 가 아니라 Stop (찾기 멈춤)
+            let labels = ["Connect", "Disconnect", "Stop"];
             let on = self.conn.enabled();
-            let tip = "기기 USB (CDC 1) 를 열어 두고 1 초마다 PING — 런처에 Studio 아이콘. 펌웨어 PC 도구를 쓸 때는 Disconnect";
-            if ui.add_enabled_ui(idle, |ui| theme::fixed_button(ui, labels[on as usize], &labels)).inner.on_hover_text(tip).clicked() {
+            let (label, tip) = if !on {
+                (labels[0], "기기 USB (CDC 1) 를 열어 두고 1 초마다 PING — 런처에 Studio 아이콘. 꽂으면 저절로 붙음")
+            } else if connected {
+                (labels[1], "연결 끊기 — 펌웨어 PC 도구를 쓸 때는 Disconnect")
+            } else {
+                (labels[2], "기기를 찾는 중 (꽂으면 저절로 붙음) — 눌러 찾기를 멈춤")
+            };
+            if ui.add_enabled_ui(idle, |ui| theme::fixed_button(ui, label, &labels)).inner.on_hover_text(tip).clicked() {
                 self.conn.set_enabled(!on);
             }
             if theme::fixed_button(ui, "Scan", &["Scan"]).on_hover_text("꽂힌 보드 다시 찾기").clicked() {

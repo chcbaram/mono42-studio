@@ -105,8 +105,8 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 
 | 칸 | 하는 일 |
 |---|---|
-| DEVICE ▼ | 막혀 있으면 (다른 Studio 창 · PC 도구가 포트를 쥠) 그 까닭 「port busy — …」. 꽂힌 보드 목록 (USB 일련번호로 두 포트를 묶음, 2 초마다 다시 찾음) — 고르면 그 보드에 붙는다. 부트로더로 떠 있는 보드는 고를 수 없음. 붙으면 `MONO42 V261219R5 [USB cu.usbmodem…]` |
-| Connect / Disconnect | 연결 켜고 끄기 (Device 메뉴와 같음) — 펌웨어 PC 도구를 쓸 때 Disconnect |
+| DEVICE ▼ | 이름표 오른쪽 원 = 연결 상태 (붙으면 녹색 원, 아니면 흐린 빈 원). 막혀 있으면 (다른 Studio 창 · PC 도구가 포트를 쥠) 그 까닭 「port busy — …」. 꽂힌 보드 목록 (USB 일련번호로 두 포트를 묶음, 2 초마다 다시 찾음) — 고르면 그 보드에 붙는다. 부트로더로 떠 있는 보드는 고를 수 없음. 붙으면 `MONO42 V261219R5 [USB cu.usbmodem…]` |
+| Connect / Disconnect / Stop | 연결 켜고 끄기 (Device 메뉴와 같음) — 펌웨어 PC 도구를 쓸 때 Disconnect. 글자는 실제 상태를 따름: 꺼 둠 = Connect, 붙어 있음 = Disconnect, 켜 두었지만 기기가 없어 찾는 중 (USB 뺌 · 오류) = Stop (눌러 찾기 멈춤, 꽂으면 저절로 붙음) |
 | Scan | 보드 다시 찾기 |
 | TARGET ▼ | 게임을 넣을 곳 (저장): **RAM** (PSRAM 에 올려 실행만 — 목록에 안 나옴, 다른 게임을 올리거나 재부팅하면 사라짐, 저장도 RAM 에만, Push 없음) · **SD** (`/games/<id>`) · **FLASH** (내부 플래시 게임 영역, 펌웨어를 올려도 남음). 못 쓰는 칸은 흐리게 — SD 는 카드가 없을 때 (「기기에 SD 카드가 없다」), RAM · FLASH 는 펌웨어 64 전 (DEV_INFO b11 · b10) 이거나 **크기 · 한도를 넘을 때** (RAM: 파일 합 > ram_max 3 MB, FLASH: 필요 자리 > 가장 큰 이어진 빈 자리, 둘 다 파일 128 개 · 경로 56 자 아래 · 폴더 48 자 아래 — `devfiles::fit`, 메시지 끝에 「SD 에서 실행 가능」). 골라 둔 것을 못 쓰게 되면 「FLASH ✕」 처럼 표시 · Run / Push 막고, 누르면 알림 창. 추가 파일 (소리 · 노래) 도 RAM · FLASH 에서 된다. 내장 게임과 같은 id 도 RAM · FLASH 로는 보내서 그 판을 실행 (자리를 밝혀서) |
 | ▶ Run / ■ Stop | **한 단추**. 기기에서 게임이 안 돌면 「▶ Run」: 편집 중인 파일을 저장하고, 바뀐 파일만 기기로 보낸 뒤 (`/games/<id>`) 기기가 목록을 다시 읽으면 RUN (다른 게임이 돌고 있으면 STOP 뒤). 내장 게임 (같은 id) 은 보내지 않고 펌웨어에 든 판을 실행. 게임이 도는 동안 (DEV_INFO 도는 게임 · GAME_START / END 알림) 켜진 모양 「■ Stop」 — 누르면 멈춤 (가리키면 도는 게임 id). 아이콘 색 ▶ 초록 · ■ 빨강, 폭은 그대로 (`theme::fixed_toggle_icon`) |
