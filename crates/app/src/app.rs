@@ -815,6 +815,56 @@ impl App {
         }
     }
 
+    /// File > Export game: 지금 게임을 `.m42game` (zip) 한 파일로. 고치던 글은 먼저 저장해 담는다.
+    fn export_dialog(&mut self) {
+        let Some(out) = rfd::FileDialog::new()
+            .set_directory(&self.projects_root)
+            .set_file_name(crate::gamefile::default_name(&self.project))
+            .add_filter("MONO42 game", &[crate::gamefile::EXT])
+            .set_title("Export game")
+            .save_file()
+        else {
+            return;
+        };
+        self.save_current();
+        let out = if out.extension().is_some_and(|e| e == crate::gamefile::EXT) { out } else { out.with_extension(crate::gamefile::EXT) };
+        match crate::gamefile::export(&self.project, &out, false) {
+            Ok((n, bytes)) => {
+                let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
+                self.sim.note(format!("내보냄: {} — 파일 {n} 개, {} KB → {} KB", out.display(), bytes.div_ceil(1024), size.div_ceil(1024)), false);
+            }
+            Err(e) => self.sim.note(format!("내보내기 실패: {e}"), true),
+        }
+    }
+
+    /// File > Import game: `.m42game` 을 고르고, 풀 부모 폴더를 고르면 그 아래 id 폴더로 풀어 연다.
+    fn import_dialog(&mut self, ctx: &egui::Context) {
+        let Some(file) = rfd::FileDialog::new()
+            .set_directory(&self.projects_root)
+            .add_filter("MONO42 game", &[crate::gamefile::EXT, "zip"])
+            .set_title("Import game")
+            .pick_file()
+        else {
+            return;
+        };
+        // 먼저 읽어 보고 (틀린 파일이면 폴더를 묻기 전에 알림)
+        if let Err(e) = crate::gamefile::read_files(&file) {
+            self.sim.note(format!("가져오기 실패: {e}"), true);
+            return;
+        }
+        let Some(parent) = rfd::FileDialog::new().set_directory(&self.projects_root).set_title("Import into folder").pick_folder() else {
+            return;
+        };
+        match crate::gamefile::import(&file, &parent).and_then(|dir| Project::open(&dir).map(|p| (dir, p))) {
+            Ok((dir, p)) => {
+                self.projects_root = parent;
+                self.set_project(p, ctx);
+                self.sim.note(format!("가져옴: {}", dir.display()), false);
+            }
+            Err(e) => self.sim.note(format!("가져오기 실패: {e}"), true),
+        }
+    }
+
     fn new_dialog(&mut self) {
         let templates = project::all_templates();
         // 기본: 지금 프로젝트의 틀 (같은 흐름으로 하나 더), 없으면 첫 번째
@@ -1506,6 +1556,21 @@ impl App {
                     .clicked()
                 {
                     self.copy_dialog(ui.ctx());
+                }
+                theme::menu_sep(ui);
+                if ui
+                    .button(m.item("Export game…"))
+                    .on_hover_text("지금 게임을 압축 파일 하나 (.m42game) 로 — 다른 사람에게 주거나 옮길 때 (CLAUDE.md · 플레이 기록은 뺌)")
+                    .clicked()
+                {
+                    self.export_dialog();
+                }
+                if ui
+                    .button(m.item("Import game…"))
+                    .on_hover_text(".m42game 을 골라 폴더로 풀고 연다")
+                    .clicked()
+                {
+                    self.import_dialog(ui.ctx());
                 }
                 theme::menu_sep(ui);
                 m.sub(ui, "Examples", false, |ui, m| {
@@ -2791,6 +2856,12 @@ fn editor_id() -> egui::Id {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if let Some(s) = &mut self.shot {
+            s.inject(raw);
+        }
+    }
+
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string(KEY_THEME, self.palette.name.to_string());
         storage.set_string(KEY_FONT, self.font_px.to_string());

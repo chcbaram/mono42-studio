@@ -204,11 +204,6 @@ const EXAMPLES: &[Example] = &[
         "CUBE — 아이소 뷰 방을 돌려 가며 출구로 가는 1비트 블록 액션 (7 스테이지, 점프 · 활공 · 상자 · 스위치)",
         ["cart.json", "main.lua", "stages.lua", "art.lua", "art_battery.lua", "battery3d.py", "design.md", "cover.pbm"]
     ),
-    example!(
-        "molly",
-        "몰리 크리스마스 — 산타 모자 · 사슴뿔을 쓴 몰리가 캐럴에 맞춰 걷고 뛰고 빙글 도는 축하 카드 (3D 로 크게 — 상자 투영 · 면 빛)",
-        ["cart.json", "main.lua", "songs.lua", "design.md"]
-    ),
 ];
 
 pub fn examples() -> Vec<Template> {
@@ -381,7 +376,7 @@ fn walk(root: &Path) -> Vec<String> {
 }
 
 /// 상대 경로가 프로젝트 안인지 (`..` · 절대 경로 거부).
-fn safe_rel(rel: &str) -> bool {
+pub fn safe_rel(rel: &str) -> bool {
     !rel.is_empty()
         && !rel.starts_with('/')
         && !rel.contains('\\')
@@ -750,7 +745,7 @@ mod tests {
     #[test]
     fn examples_open_run_and_copy() {
         let ex = examples();
-        for n in ["baram", "bugtap", "tiltball", "blocks", "bricks", "timer", "piano", "jukebox", "cube", "molly"] {
+        for n in ["baram", "bugtap", "tiltball", "blocks", "bricks", "timer", "piano", "jukebox", "cube"] {
             assert!(ex.iter().any(|t| t.info.name == n), "{n}");
         }
         for t in &ex {

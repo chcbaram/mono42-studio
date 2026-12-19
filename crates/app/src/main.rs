@@ -10,6 +10,7 @@ mod dev;
 mod conn;
 mod devfiles;
 mod device;
+mod gamefile;
 mod games_ui;
 mod devspeed;
 mod find;
@@ -98,6 +99,18 @@ fn main() -> eframe::Result {
                 Ok(msg) => println!("{msg}"),
                 Err(e) => {
                     eprintln!("asset: {e}");
+                    std::process::exit(1);
+                }
+            }
+            return Ok(());
+        }
+        // `mono42-studio export DIR [OUT.m42game] [--with-save]` · `import FILE [PARENT]`: 게임 한 파일로 묶기 · 풀기 (docs/06-projects.md)
+        Some(cmd @ ("export" | "import")) => {
+            attach_console();
+            match gamefile::cli(cmd, &args[2..]) {
+                Ok(msg) => println!("{msg}"),
+                Err(e) => {
+                    eprintln!("{cmd}: {e}");
                     std::process::exit(1);
                 }
             }

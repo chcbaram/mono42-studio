@@ -24,6 +24,7 @@ vt100 = "0.18.1"
 cpal = "0.18.2"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 gilrs = "0.11.2"
+zip = { version = "7.3.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"

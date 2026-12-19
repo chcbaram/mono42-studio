@@ -59,6 +59,8 @@ robo-star/
 | File > Open project… | `cart.json` 이 있는 폴더 |
 | File > Save (⌘S) | 편집기 파일 저장 + 다시 실행 |
 | File > Save copy as… | 지금 파일을 새 폴더로 복사하고 그 폴더를 연다 (메모리 예제를 고쳐 남길 때, `save.m42` 는 빼고) |
+| File > Export game… | 지금 게임을 압축 파일 하나 (`<id>-<version>.m42game`) 로 — 아래 「내보내기 · 가져오기」 |
+| File > Import game… | `.m42game` 을 고르고 풀 폴더를 고르면 그 아래 새 폴더로 풀어 연다 |
 | File > Examples ▸ | 누르면 바로 메모리 프로젝트로 열려 돈다. 예제 게임 (저장소 `games/` 를 앱에 넣어 둠: 바람의 펌웨어 수련기 — 음성 빼고, 버그 잡기 — 터치, 공 굴리기 — 기울기 · 진동, 블록 쌓기 — 떨어지는 블록 퍼즐, 벽돌 깨기 — 판 · 공, 타이머 — 시계 · 포모도로 · 스톱워치 앱, 피아노 — 악기 · 데모 곡, 주크박스 — MIDI 파일 고르기 · 재생) + 내장 틀 셋. 폴더가 없으니 남기려면 Save copy as |
 | File > Save as template… | 지금 프로젝트를 내 틀로 |
 | (메모리 프로젝트에서 AI 메뉴) | Claude Code 는 폴더에서 일하므로, 예제 · 처음 예시처럼 폴더 없는 프로젝트에서 AI > Claude Code in Studio · Ask · Open in terminal window 를 누르면 먼저 Save copy as 로 폴더에 복사하고 이어서 켠다 (예전에는 회색으로 꺼져 있어 이유를 알 수 없었다) |
@@ -89,6 +91,25 @@ robo-star/
 - 켜기 전에 편집기를 저장하고, `.mcp.json` 이 없으면 만든다 (예전 프로젝트).
 - 메모리 예시(폴더 없음)에서는 꺼져 있다.
 - 다음 (큰 작업): Studio 안 터미널 패널 (PTY + 터미널 해석 + egui 그리기, 한글 IME 확인과 같이).
+
+## 내보내기 · 가져오기 (`gamefile.rs`)
+
+게임 하나를 **파일 하나** 로 주고받는다. 확장자 `.m42game`, 속은 보통 zip (Deflate) 이라 압축 프로그램으로도 열린다.
+
+- 담는 것: `cart.json` 과 게임 파일 전부 (lua · 그림 · design.md · 표지 …), 안에서는 `<id>/<경로>` (풀면 폴더 하나).
+- 빼는 것: 자동으로 만드는 `CLAUDE.md` · `.mcp.json`, 숨은 파일 (`.` 으로 시작), 플레이 기록 `save.m42` (명령줄 `--with-save` 로만 담음).
+- 이름: 기본 `<id>-<version>.m42game` (예: `cube-0.1.0.m42game`). 메모리 프로젝트 (예제) 도 내보낼 수 있다. 고치던 글은 먼저 저장해 담는다. 다 만든 뒤 임시 파일 → 이름 바꾸기로 써서 반쪽 파일이 남지 않는다.
+- 가져오기: 고른 부모 폴더 아래 `<id>` 폴더로 푼다. 이미 있으면 `<id>-2`, `-3` … (덮어쓰지 않음). 안이 한 폴더 아래면 그 폴더를 벗기고, `cart.json` 이 없거나 읽히지 않으면 거절. 푼 뒤 `CLAUDE.md` · `.mcp.json` 은 이 Studio 판으로 새로 쓰고 연다.
+- 검사: 경로 `..` · 절대 경로는 거절 (폴더 밖으로 못 씀), 파일 2000 개 · 푼 크기 256 MB 까지 (적힌 크기를 믿지 않고 읽으며 셈).
+
+```sh
+mono42-studio export DIR [OUT.m42game] [--with-save]   # OUT 이 없으면 지금 폴더에 <id>-<version>.m42game
+mono42-studio import FILE.m42game [PARENT_DIR]         # PARENT 가 없으면 지금 폴더
+```
+
+예: cube (파일 8 개 102 KB) → 37 KB.
+
+![](images/file-menu-export.png)
 
 ## 창 없이: `new` · `run`
 

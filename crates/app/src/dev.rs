@@ -1,5 +1,6 @@
 //! 개발용 화면 캡처: `MONO42_SCREENSHOT=out.png` 로 실행하면 잠시 뒤 창을 PNG 로 저장하고 닫는다.
-//! 선택: `MONO42_SCREENSHOT_WAIT_MS` (기본 1500), `MONO42_SCREENSHOT_HOLD=a,left` (그 버튼을 누른 채로).
+//! 선택: `MONO42_SCREENSHOT_WAIT_MS` (기본 1500), `MONO42_SCREENSHOT_HOLD=a,left` (그 버튼을 누른 채로),
+//! `MONO42_CLICKS=x,y@ms;x,y@ms` (그 시각에 창 좌표 (논리 px) 를 클릭 — 메뉴를 열어 둔 화면 등).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -15,6 +16,8 @@ pub struct Shot {
     done: Arc<AtomicBool>,
     /// 누른 채로 둘 버튼.
     pub hold: crate::shell::Buttons,
+    /// 넣을 클릭 (x, y, ms) — 지난 것은 지운다
+    clicks: Vec<(f32, f32, u64)>,
 }
 
 impl Shot {
@@ -28,7 +31,29 @@ impl Shot {
             requested: false,
             done: Arc::new(AtomicBool::new(false)),
             hold: crate::shell::parse(&std::env::var("MONO42_SCREENSHOT_HOLD").unwrap_or_default()),
+            clicks: std::env::var("MONO42_CLICKS")
+                .unwrap_or_default()
+                .split(';')
+                .filter_map(|c| {
+                    let (xy, ms) = c.split_once('@')?;
+                    let (x, y) = xy.split_once(',')?;
+                    Some((x.trim().parse().ok()?, y.trim().parse().ok()?, ms.trim().parse().ok()?))
+                })
+                .collect(),
         })
+    }
+
+    /// 때가 된 클릭을 입력에 넣는다 (App::raw_input_hook 에서).
+    pub fn inject(&mut self, raw: &mut egui::RawInput) {
+        let now = self.start.elapsed().as_millis() as u64;
+        while self.clicks.first().is_some_and(|c| c.2 <= now) {
+            let (x, y, _) = self.clicks.remove(0);
+            let pos = egui::pos2(x, y);
+            raw.events.push(egui::Event::PointerMoved(pos));
+            for pressed in [true, false] {
+                raw.events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+            }
+        }
     }
 
     /// 매 프레임 부른다. 때가 되면 캡처를 요청하고, 저장이 끝나면 창을 닫는다.
