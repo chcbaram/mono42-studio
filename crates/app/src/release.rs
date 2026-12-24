@@ -1,14 +1,17 @@
 //! GitHub 릴리스에서 펌웨어 받기 (docs/14-device-update.md 「GitHub 릴리스」).
 //!
-//! 릴리스마다 `manifest.json` 이 있고 (펌웨어 저장소 `tools/mkrelease.py`), 최신 것은 늘 같은 주소로 받는다 —
-//! GitHub API 를 쓰지 않아 횟수 제한 · 로그인이 없다. 받은 파일은 크기 · sha256 을 본 뒤 앱 데이터 폴더에 두고 다시 쓴다.
+//! 릴리스마다 `manifest.json` 이 있다 (펌웨어 저장소 `tools/mkrelease.py`). 최신 판은 GitHub API 에 묻고, 답이 없으면
+//! (로그인 없이 한 시간에 60 번) `latest/download` 주소로 받는다 — 이 주소는 새 릴리스를 몇 분 늦게 알 수 있다. 받은 파일은 크기 · sha256 을 본 뒤 앱 데이터 폴더에 두고 다시 쓴다.
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// 최신 릴리스 파일들의 자리. 시험용으로 `MONO42_RELEASE_URL` 로 바꿀 수 있다 (끝에 `/`).
+/// 최신 릴리스를 묻는 곳 (`tag_name`).
+const API: &str = "https://api.github.com/repos/chcbaram/mono42/releases/latest";
+/// 릴리스 파일들의 자리: `<판>/<파일>`.
+const DOWNLOAD: &str = "https://github.com/chcbaram/mono42/releases/download/";
 const LATEST: &str = "https://github.com/chcbaram/mono42/releases/latest/download/";
 /// 파일 하나의 최대 (플래시 16 MB 보다 큰 이미지는 없다).
 const MAX: u64 = 16 * 1024 * 1024;
@@ -57,15 +60,20 @@ fn safe(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && !s.starts_with('.') && s.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
 }
 
-fn fetch(name: &str, max: u64) -> Result<Vec<u8>, String> {
-    let base = std::env::var("MONO42_RELEASE_URL").unwrap_or_else(|_| LATEST.into());
+/// 시험용: 릴리스 대신 여기서 모두 받는다 (끝에 `/`).
+fn test_url() -> Option<String> {
+    std::env::var("MONO42_RELEASE_URL").ok()
+}
+
+fn fetch(url: &str, max: u64) -> Result<Vec<u8>, String> {
+    let name = url.rsplit('/').next().unwrap_or(url);
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_global(Some(Duration::from_secs(120)))
         .user_agent("mono42-studio")
         .build()
         .into();
-    let mut r = agent.get(format!("{base}{name}")).call().map_err(|e| match e {
+    let mut r = agent.get(url).call().map_err(|e| match e {
         ureq::Error::StatusCode(404) => "아직 올라온 릴리스가 없다".to_string(),
         ureq::Error::StatusCode(c) => format!("GitHub 응답 {c} ({name})"),
         e => format!("GitHub 에 붙지 못했다: {e}"),
@@ -75,7 +83,14 @@ fn fetch(name: &str, max: u64) -> Result<Vec<u8>, String> {
 
 /// 최신 릴리스 목록.
 pub fn latest() -> Result<Release, String> {
-    Release::parse(&fetch("manifest.json", 64 * 1024)?)
+    let base = test_url().unwrap_or_else(|| latest_tag().map_or_else(|| LATEST.into(), |t| format!("{DOWNLOAD}{t}/")));
+    Release::parse(&fetch(&format!("{base}manifest.json"), 64 * 1024)?)
+}
+
+/// API 가 말하는 최신 판. 못 물었으면 None (횟수 제한 · 막힌 망).
+fn latest_tag() -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(&fetch(API, 1024 * 1024).ok()?).ok()?;
+    v["tag_name"].as_str().filter(|t| safe(t)).map(String::from)
 }
 
 fn check(f: &File, d: &[u8]) -> bool {
@@ -93,7 +108,9 @@ pub fn get(r: &Release, f: &File) -> Result<PathBuf, String> {
     if f.size > MAX {
         return Err(format!("{}: 너무 크다 ({} B)", f.name, f.size));
     }
-    let d = fetch(&f.name, MAX)?;
+    // 목록과 같은 릴리스에서 (그사이 새 릴리스가 나와도 섞이지 않게)
+    let base = test_url().unwrap_or_else(|| format!("{DOWNLOAD}{}/", r.version));
+    let d = fetch(&format!("{base}{}", f.name), MAX)?;
     if !check(f, &d) {
         return Err(format!("{}: 받은 파일이 목록과 다르다 (sha256) — 다시 받아 본다", f.name));
     }

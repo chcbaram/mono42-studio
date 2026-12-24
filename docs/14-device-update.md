@@ -75,7 +75,7 @@ DATA 포트를 열 때 DTR 을 켠다 — 기기 런처 상단 바의 Studio 연
 
 펌웨어 저장소가 릴리스마다 이미지와 `manifest.json` 을 올린다 (정본: mono42 `firmware/docs/47-release.md`). 코드는 `crates/app/src/release.rs`.
 
-- 목록 주소는 늘 `…/chcbaram/mono42/releases/latest/download/manifest.json`. GitHub API 를 쓰지 않아 로그인 · 횟수 제한이 없다. 보내는 것은 파일 요청뿐이다 (User-Agent `mono42-studio`)
+- 늘 최신 릴리스를 찾는다: GitHub API (`releases/latest`) 에 판을 묻고 그 릴리스의 `manifest.json` 과 파일을 받는다. API 가 안 되면 (로그인 없이 한 시간에 60 번) `releases/latest/download/` 주소로. 처음에는 이 주소만 썼는데 R18 을 올린 뒤 몇 분 동안 R17 을 주었다. 보내는 것은 파일 요청뿐이다 (User-Agent `mono42-studio`)
 - **네트워크는 업데이트 창을 GitHub 로 열거나 Reload 를 누를 때, `--latest` · `device release` 때만** 쓴다. 켤 때 저절로 확인하지 않는다
 - 받은 파일은 크기 · sha256 을 본 뒤 앱 데이터 폴더 `releases/<판>/` 에 두고 다시 쓴다. 목록의 파일 이름은 경로가 될 수 없는 글자만 받는다. 그 뒤는 고른 파일과 같은 검사 (TAG · M42A · 벡터) 와 같은 굽기
 - 기기와 다른 것만 저절로 체크한다. 기기 것이 더 새것이면 (older) 체크하지 않는다
