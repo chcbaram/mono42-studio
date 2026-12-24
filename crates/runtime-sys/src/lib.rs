@@ -1143,14 +1143,14 @@ mod tests {
                  log('%s %s %s %d %s', tostring(touch()), tostring(date()), net.data(), tilt() * 1000 // 1, tostring(save.get('best')))
                  log('%s %s', tostring(btn('up', 1)), tostring(btn('down', 2)))
                end
-               if frame() == 40 then net.stop('bye') end
+               if frame() == 40 then net.stop('bye') log('%s', tostring(net.on())) end
              end",
             "t.lua",
         )
         .unwrap();
         let end = net_run(&mut vm, 60, |m| m[3] = 2); // 상대는 아래를 누른다
         assert_eq!(end, NetStep::Ended);
-        assert_eq!(vm.drain_log(), ["nil nil hello 0 1", "true true"]);
+        assert_eq!(vm.drain_log(), ["nil nil hello 0 1", "true true", "true"]);
         assert_eq!(vm.net_stat().ended, NET_END_STOP);
         vm.net_end();
         vm.flush_save();

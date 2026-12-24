@@ -548,7 +548,8 @@ static int l_stop(lua_State *l)
 
 static int l_on(lua_State *l)
 {
-  lua_pushboolean(l, n.on && !n.end);
+  /* 버튼을 맞추는 게임은 끝나도 다시 불러올 때까지 참 — 마지막 프레임에 1인용 화면을 그리지 않게 */
+  lua_pushboolean(l, n.on && (n.mode == M42_NET_INPUT || !n.end));
   return 1;
 }
 static int l_me(lua_State *l)
