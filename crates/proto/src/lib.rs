@@ -47,7 +47,7 @@ pub const CMD_RESET: u16 = 0x0021;
 pub const CMD_DEV_INFO: u16 = 0x0100; // -> DevInfo (172 B 이상)
 pub const CMD_PING: u16 = 0x0101; // -> [flags:2][uptime:4][event_seq:4] — 1 초마다 (3 초 안이면 런처 Studio 아이콘)
 pub const CMD_TIME_SET: u16 = 0x0102; // [epoch:4 UTC][tz_min:i16, 15 분 단위]
-pub const CMD_DEV_HW_SET: u16 = 0x0104; // [magic "M42F" u32][model_id u16][hw_rev u8][rsv][serial 24][epoch u32] 36 B — 공장 설정 쓰기 (생산 도구용, Studio 는 안 씀)
+pub const CMD_DEV_HW_SET: u16 = 0x0104; // [magic "M42F" u32][model_id u16][hw_rev u8][rsv][serial 24][epoch u32] 36 B — 공장 설정 쓰기 (`factory_record`, 새 보드 세팅)
 pub const CMD_DEV_HW: u16 = 0x0103; // -> DevHw (머리 40 B + 부품 항목, 펌웨어 66)
 pub const CMD_DEV_EVENT: u16 = 0x0130; // TYPE_EVENT, [code:1] + 내용
 
@@ -706,14 +706,69 @@ pub fn rf_image_version(b: &[u8]) -> Result<String, String> {
     if !(0x2000_0000..=0x2004_0000).contains(&sp) || reset & 1 == 0 || reset as usize >= b.len() {
         return Err("nRF52840 이미지가 아니다 (벡터가 맞지 않음)".into());
     }
-    // 'N' + 숫자 6 + 'R' + 숫자 1 ~ 3
-    for (i, w) in b.windows(9).enumerate() {
-        if w[0] == b'N' && w[7] == b'R' && w[1..7].iter().all(u8::is_ascii_digit) && w[8].is_ascii_digit() {
-            let n = b[i + 8..].iter().take(3).take_while(|c| c.is_ascii_digit()).count();
-            return Ok(String::from_utf8_lossy(&b[i..i + 8 + n]).into_owned());
+    Ok(find_version(b, b'N').unwrap_or_default())
+}
+
+/// 부트로더 자리 (플래시 0 부터 256 KB). UF2 가 이 밖에 쓰면 앱 · 저장 · 공장 설정이 지워진다.
+pub const BOOT_ADDR: u32 = 0x1000_0000;
+pub const BOOT_SIZE: usize = 0x40000;
+/// UF2 family: RP2350 ARM Secure
+const UF2_RP2350_ARM_S: u32 = 0xE48B_FF59;
+
+/// 부트로더 UF2 를 검사하고 (이미지, 판 `B261219R2`) 로 편다. 빈틈없이 이어지고 부트로더 자리 안에만 쓰는 것만 받는다.
+pub fn boot_uf2(b: &[u8]) -> Result<(Vec<u8>, String), String> {
+    let bad = |s: &str| Err(alloc::format!("부트로더 UF2 가 아니다 ({s})"));
+    if b.is_empty() || b.len() % 512 != 0 {
+        return bad("크기");
+    }
+    let total = b.len() / 512;
+    let mut img = Vec::new();
+    for (i, k) in b.chunks_exact(512).enumerate() {
+        if u32_at(k, 0) != 0x0A32_4655 || u32_at(k, 4) != 0x9E5D_5157 || u32_at(k, 508) != 0x0AB1_6F30 {
+            return bad("UF2 표시");
+        }
+        if u32_at(k, 8) & 0x2000 == 0 || u32_at(k, 28) != UF2_RP2350_ARM_S {
+            return bad("RP2350 용이 아님");
+        }
+        let n = u32_at(k, 16) as usize;
+        if n != 256 || u32_at(k, 20) as usize != i || u32_at(k, 24) as usize != total || u32_at(k, 12) != BOOT_ADDR + img.len() as u32 {
+            return bad("블록 차례 · 주소");
+        }
+        img.extend_from_slice(&k[32..32 + n]);
+        if img.len() > BOOT_SIZE {
+            return bad("부트로더 자리를 넘음");
         }
     }
-    Ok(String::new())
+    // 앱의 UF2 도 0 부터일 수 있다 (시험 펌웨어) → 'B' 로 시작하는 판이 있어야 한다
+    match find_version(&img, b'B') {
+        Some(v) => Ok((img, v)),
+        None => bad("판이 없음"),
+    }
+}
+
+/// `<머리 글자>` + 숫자 6 + 'R' + 숫자 1 ~ 3.
+fn find_version(b: &[u8], head: u8) -> Option<String> {
+    b.windows(9).position(|w| w[0] == head && w[7] == b'R' && w[1..7].iter().all(u8::is_ascii_digit) && w[8].is_ascii_digit()).map(|i| {
+        let n = b[i + 8..].iter().take(3).take_while(|c| c.is_ascii_digit()).count();
+        String::from_utf8_lossy(&b[i..i + 8 + n]).into_owned()
+    })
+}
+
+/// DEV_HW_SET 의 36 B (공장 설정). 일련번호는 영문 · 숫자 · `-` `_` `.` 23 자까지 (비워도 된다).
+pub fn factory_record(model: u16, rev: u8, serial: &str, epoch: u32) -> Result<Vec<u8>, String> {
+    if model == 0 {
+        return Err("모델 번호 0 은 기록 지우기다".into());
+    }
+    if serial.len() > 23 || !serial.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)) {
+        return Err("일련번호는 영문 · 숫자 · - _ . 으로 23 자까지".into());
+    }
+    let mut d = b"M42F".to_vec();
+    d.extend_from_slice(&model.to_le_bytes());
+    d.extend_from_slice(&[rev, 0]);
+    d.extend_from_slice(serial.as_bytes());
+    d.resize(8 + 24, 0);
+    d.extend_from_slice(&epoch.to_le_bytes());
+    Ok(d)
 }
 
 impl DevPart {
@@ -1418,6 +1473,43 @@ mod tests {
         let m = &gl.games[0];
         assert!(!m.builtin && m.has_save && !m.running);
         assert_eq!((m.id.as_str(), m.title.as_str(), m.size, m.save_size), ("molly", "몰리", 1000, 60));
+    }
+
+    #[test]
+    fn boot_uf2_and_factory() {
+        let mk = |addr: u32, fam: u32, n: u32| {
+            let mut b = Vec::new();
+            for i in 0..n {
+                let mut k = vec![0u8; 512];
+                for (o, v) in [(0, 0x0A32_4655), (4, 0x9E5D_5157), (8, 0x2000), (12, addr + i * 256), (16, 256), (20, i), (24, n), (28, fam), (508, 0x0AB1_6F30)] {
+                    k[o..o + 4].copy_from_slice(&u32::to_le_bytes(v));
+                }
+                b.extend(k);
+            }
+            b
+        };
+        let mut ok = mk(BOOT_ADDR, UF2_RP2350_ARM_S, 3);
+        assert!(boot_uf2(&ok).is_err()); // 판이 없다
+        // 판이 두 블록에 걸쳐도 찾는다
+        ok[32 + 252..32 + 256].copy_from_slice(b"B261");
+        ok[512 + 32..512 + 37].copy_from_slice(b"219R2");
+        let (img, v) = boot_uf2(&ok).unwrap();
+        assert_eq!((img.len(), v.as_str()), (768, "B261219R2"));
+        assert!(boot_uf2(&ok[..1024]).is_err()); // 잘렸다
+        assert!(boot_uf2(&ok[..1000]).is_err());
+        let put = |mut b: Vec<u8>| {
+            b[32..41].copy_from_slice(b"B261219R2");
+            b
+        };
+        assert!(boot_uf2(&put(mk(BOOT_ADDR, UF2_RP2350_ARM_S, 1024))).is_ok());
+        assert!(boot_uf2(&put(mk(BOOT_ADDR, UF2_RP2350_ARM_S, 1025))).is_err()); // 앱 자리를 덮는다
+        assert!(boot_uf2(&put(mk(BOOT_ADDR + 0x40000, UF2_RP2350_ARM_S, 3))).is_err()); // 앱 UF2
+        assert!(boot_uf2(&put(mk(BOOT_ADDR, 0xE48B_FF56, 3))).is_err()); // RP2040
+
+        let d = factory_record(1, 2, "TEST-0001", 0x01020304).unwrap();
+        assert_eq!((d.len(), &d[..8], &d[8..17], &d[32..]), (36, &b"M42F\x01\0\x02\0"[..], &b"TEST-0001"[..], &[4, 3, 2, 1][..]));
+        assert!(factory_record(0, 1, "", 0).is_err() && factory_record(1, 1, "a b", 0).is_err());
+        assert!(factory_record(1, 1, &"9".repeat(23), 0).is_ok() && factory_record(1, 1, &"9".repeat(24), 0).is_err());
     }
 
     #[test]

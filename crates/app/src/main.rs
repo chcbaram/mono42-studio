@@ -24,6 +24,8 @@ mod perf;
 mod mcp_tools;
 mod project;
 mod release;
+mod setup;
+mod setup_ui;
 mod shell;
 mod sim;
 mod term;

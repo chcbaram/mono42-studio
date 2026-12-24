@@ -9,6 +9,7 @@ Studio 에서 USB 로 기기 펌웨어와 글꼴 자산을 올리고 (Device ▸
 | 1 | 로컬 빌드 폴더의 파일을 골라 올림: 펌웨어 `mono42-fw-app.bin` (앱 TAG 포함), 글꼴 자산 (펌웨어 도구가 만든 M42A) | **됨** (2026-12-19) |
 | 2 | 글꼴 자산을 Studio 가 직접 만듦 (`mkasset.py` 와 같은 M42A, Rust) — 아래 「글꼴 자산 만들기」 | **됨** (2026-12-19) |
 | 3 | GitHub 릴리스에서 펌웨어 · 글꼴 · 무선 모듈 받기 — 아래 「GitHub 릴리스」 | **됨** (2026-12-24) |
+| 3-1 | 새 보드 세팅 · 부트로더 업데이트 — 아래 「새 보드 세팅」 | **됨** (2026-12-24) |
 | 4 | 기기 연결 · 기기 게임 관리 (아래 「기기 연결 · 게임 관리」): Device ▸ Connect (PING), Device games… (게임 넣기 · 업데이트 · 지우기 · 저장) — 펌웨어 60 · 61 | **됨** (2026-12-19) |
 | 5 | 도구 줄: 기기 고르기 · Connect / Disconnect · Scan │ Run · Stop · Push · Shot, 기기 게임 로그를 CONSOLE 로 — 펌웨어 62 | **됨** (2026-12-19) |
 
@@ -78,11 +79,34 @@ DATA 포트를 열 때 DTR 을 켠다 — 기기 런처 상단 바의 Studio 연
 - **네트워크는 업데이트 창을 GitHub 로 열거나 Reload 를 누를 때, `--latest` · `device release` 때만** 쓴다. 켤 때 저절로 확인하지 않는다
 - 받은 파일은 크기 · sha256 을 본 뒤 앱 데이터 폴더 `releases/<판>/` 에 두고 다시 쓴다. 목록의 파일 이름은 경로가 될 수 없는 글자만 받는다. 그 뒤는 고른 파일과 같은 검사 (TAG · M42A · 벡터) 와 같은 굽기
 - 기기와 다른 것만 저절로 체크한다. 기기 것이 더 새것이면 (older) 체크하지 않는다
-- 부트로더 (`boot`) 는 표에 없다 — 새 보드 세팅에서 쓴다
+- 부트로더 (`boot`) 는 이 표에 없다 → 아래 「새 보드 세팅」
 - 출처는 저장된다 (`device_update_src`). 처음은 GitHub, 전부터 펌웨어 파일을 골라 쓰던 사람은 Files
 - 시험: `MONO42_RELEASE_URL=http://127.0.0.1:8000/` (다른 자리의 묶음) · `MONO42_UPDATE_SRC=github|files` (저장하지 않음)
 
 확인 (2026-12-24, 로컬 서버의 묶음): 옛 판 → 새 판 3.3 s, 모두 같으면 체크 없음, 틀린 해시 · 잘린 파일은 거절, 릴리스 없음 · 서버에 못 붙음은 빨간 글. GitHub 의 주소 전달 (리다이렉트) 은 다른 공개 저장소로 확인.
+
+## 새 보드 세팅 — Device ▸ New board setup…
+
+![](images/board-setup.png)
+
+빈 보드를 GitHub 최신 릴리스로 끝까지 준비한다. **부트로더만 업데이트할 때도 여기서** (Bootloader 만 체크). 코드는 `setup.rs` · `setup_ui.rs`, 명령은 `device setup`.
+
+| 단계 | 하는 일 |
+|---|---|
+| Bootloader | RP2350 롬의 드라이브 (BOOTSEL) 에 UF2 를 쓴다. 우리 펌웨어 · 부트로더가 돌면 1200 bps 터치로 저절로, 빈 보드는 **BOOT 를 누른 채 RESET**. 다시 뜨면 CRC 를 읽어 견준다 |
+| Firmware · Fonts | 업데이트 창과 같은 길 (`device::update_now`) |
+| Factory | 모델 · 기판 판 · 일련번호를 공장 설정에 (`DEV_HW_SET`, 펌웨어 66 7절). 일련번호는 비워도 된다 |
+| Wireless | 업데이트 창과 같은 길. 빈 모듈 · 다른 펌웨어여도 |
+| Parts check | `DEV_HW` 의 fail 을 알린다. SD 는 카드가 없어도 fail 이라 `no SD card` 로만 |
+
+- 보드를 꽂고 빼면 저절로 알아챈다 (0.7 초마다). 필요한 단계만 체크하고, 끝난 단계는 체크를 푼다. 중간에 멈추면 **Start 를 다시 누르면 남은 것부터**
+- **RP2350 보드가 둘 넘게 보이면 하지 않는다** (드라이브만으로는 어느 보드인지 알 수 없다). 다른 RP2350 보드 (Pico 2 등) 를 BOOTSEL 로 꽂아도 같은 드라이브로 보이니 주의
+- UF2 는 쓰기 전에 본다: RP2350 용 · 빈틈없는 블록 · **부트로더 자리 (0 ~ 256 KB) 안** · `B…R…` 판. 앱 · 저장 · 공장 설정을 덮는 파일은 거절
+- 있는 공장 기록은 저절로 바꾸지 않는다. 기록이 보이는데 Factory 를 직접 체크하면 바꾼다 (명령은 `--replace`)
+- 부트로더의 same / update 는 앱 V261224R18 부터 (그 전 앱은 부트로더 자리의 CRC 를 거절한다 → `-`, 굽고 나서 「확인 못 함」)
+- macOS 는 보드가 다시 켜질 때 「디스크를 제대로 추출하지 않음」 을 띄울 수 있다. 정상이다
+
+확인 (2026-12-24, 첫 보드 · V261224R18): 앱 · 글꼴 · 공장 설정의 첫 4 KB 를 비워 앱 없음으로 만들고 드라이브에서 Start 한 번 → 10.8 s, 게임 · 저장 그대로. 앱이 도는 채로 전 과정 10.2 s. 확인 못 함: 플래시가 통째로 빈 새 보드 · 부품이 고장 난 보드 · 윈도우 · 리눅스의 드라이브 찾기.
 
 ## 무선 모듈 (nRF52840) — 펌웨어 35-5 · V261224R12 부터
 
@@ -104,6 +128,7 @@ mono42-studio device info
 mono42-studio device check  --fw build/mono42-fw-app.bin --fonts builtin   # builtin = Studio 내장 글꼴로 만든 묶음
 mono42-studio device update --fw build/mono42-fw-app.bin --fonts asset.bin [--full]
 mono42-studio device update --module zephyr.bin [--unlock]                  # 무선 모듈
+mono42-studio device setup [--only boot,firmware,…] [--serial S]            # 새 보드 세팅 (부트로더만: --only boot)
 mono42-studio device release                                                # 최신 릴리스에 든 것
 mono42-studio device update --latest                                        # 최신 릴리스로 (check 도 됨)
 ```

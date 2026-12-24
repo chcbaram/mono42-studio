@@ -141,6 +141,7 @@ pub struct App {
     info_dlg: Option<InfoDlg>,
     /// Device > Device update… 창과 마지막에 고른 파일 (펌웨어 묶음 · 글꼴 자산).
     update_dlg: Option<crate::update_ui::UpdateDlg>,
+    setup_dlg: Option<crate::setup_ui::SetupDlg>,
     fw_bin: String,
     asset_bin: String,
     rf_bin: String,
@@ -256,6 +257,7 @@ impl App {
             tpl_dlg: None,
             info_dlg: None,
             update_dlg: None,
+            setup_dlg: None,
             fw_bin: get(KEY_FW_BIN).unwrap_or_default(),
             asset_bin: get(KEY_ASSET_BIN).unwrap_or_default(),
             rf_bin: get(KEY_RF_BIN).unwrap_or_default(),
@@ -352,6 +354,9 @@ impl App {
         if std::env::var("MONO42_DIALOG").as_deref() == Ok("games") {
             app.conn.set_enabled(true);
             app.games_dlg = Some(crate::games_ui::GamesDlg::new(&app.conn));
+        }
+        if std::env::var("MONO42_DIALOG").as_deref() == Ok("setup") {
+            app.setup_dlg = Some(crate::setup_ui::SetupDlg::new(&cc.egui_ctx));
         }
         if std::env::var("MONO42_DIALOG").as_deref() == Ok("update") {
             // MONO42_FW_BIN · MONO42_ASSET_BIN 으로 파일을 미리 채운다 (캡처용)
@@ -1688,8 +1693,18 @@ impl App {
                 }
             });
             theme::menu_top(ui, "Device", false, false, |ui, m| {
-                if ui.button(m.item("Device update…")).clicked() && self.update_dlg.is_none() {
+                if ui.button(m.item("Device update…")).clicked() && self.update_dlg.is_none() && self.setup_dlg.is_none() {
                     self.update_dlg = Some(crate::update_ui::UpdateDlg::new(self.fw_bin.clone(), self.asset_bin.clone(), self.asset_file, self.rf_bin.clone(), self.update_github, ui.ctx()));
+                }
+                if ui
+                    .button(m.item("New board setup…"))
+                    .on_hover_text("빈 보드에 부트로더부터 차례로 넣고 점검한다. 부트로더만 업데이트할 때도")
+                    .clicked()
+                    && self.setup_dlg.is_none()
+                    && self.update_dlg.as_ref().is_none_or(|d| !d.busy())
+                {
+                    self.update_dlg = None; // 같은 포트를 쓴다
+                    self.setup_dlg = Some(crate::setup_ui::SetupDlg::new(ui.ctx()));
                 }
                 if ui.button(m.item("Device games…")).clicked() && self.games_dlg.is_none() {
                     if !self.conn.enabled() {
@@ -3080,11 +3095,14 @@ impl eframe::App for App {
                 self.update_dlg = None;
             }
         }
+        if self.setup_dlg.as_mut().is_some_and(|d| !d.ui(&ctx)) {
+            self.setup_dlg = None;
+        }
         if std::env::var_os("MONO42_DIALOG").is_none() {
             self.connect_pref = self.conn.enabled();
         }
         // 업데이트 창이 열려 있는 동안 기기 연결은 포트를 놓는다 (같은 CDC 1)
-        let pause = self.update_dlg.is_some();
+        let pause = self.update_dlg.is_some() || self.setup_dlg.is_some();
         if pause != self.conn_paused {
             self.conn_paused = pause;
             self.conn.pause(pause);

@@ -345,7 +345,7 @@ pub fn probe_now() -> Result<Board, String> {
 }
 
 /// 앱이 돌 때만 알 수 있는 것 (글꼴 · 무선 모듈) 을 채운다. 막 켜졌으면 모듈을 찾을 때까지 조금 기다린다.
-fn app_state(l: &mut Link, b: &mut Board) -> Result<(), String> {
+pub fn app_state(l: &mut Link, b: &mut Board) -> Result<(), String> {
     if b.info.is_boot() {
         return Ok(());
     }
@@ -452,6 +452,12 @@ struct Target<'a> {
     image: &'a [u8],
 }
 
+/// 기기의 부트로더가 이 이미지와 같은가 (읽어서 견줌). 옛 앱이라 모르면 None.
+pub fn boot_same(l: &mut Link, image: &[u8]) -> Result<Option<bool>, String> {
+    let t = Target { name: "bootloader", target: p::TARGET_BOOT, image };
+    Ok(changed_blocks(l, &t, false)?.map(|b| b.is_empty()))
+}
+
 /// 바뀐 64 KB 블록 (오프셋). 상대가 FW_CRC 를 모르면 None (옛 앱).
 fn changed_blocks(l: &mut Link, t: &Target, full: bool) -> Result<Option<Vec<usize>>, String> {
     let mut out = Vec::new();
@@ -463,7 +469,8 @@ fn changed_blocks(l: &mut Link, t: &Target, full: bool) -> Result<Option<Vec<usi
             d.extend_from_slice(&(part.len() as u32).to_le_bytes());
             d.push(t.target);
             let r = l.request(p::CMD_FW_CRC, &d, 5 * SEC)?;
-            if r.err == p::ERR_CMD_NO_CMD {
+            // 옛 앱 (V261224R17 까지) 은 부트로더 자리를 WRONG_CMD 로 거절한다
+            if r.err == p::ERR_CMD_NO_CMD || (t.target == p::TARGET_BOOT && r.err == 0x000A) {
                 return Ok(None);
             }
             if r.err != 0 {
@@ -988,6 +995,7 @@ fn ble_cli() -> Result<String, String> {
 pub fn cli(args: &[String]) -> Result<String, String> {
     let usage = "device info | check | update [--fw mono42-fw-app.bin] [--fonts asset.bin|builtin] [--full] [--module zephyr.bin [--unlock]]\n\
                  device update --latest   GitHub 의 최신 릴리스 (펌웨어 · 글꼴 · 무선 모듈) · device release   최신 릴리스 보기\n\
+                 device setup             새 보드 세팅 (부트로더 → 펌웨어 → 글꼴 → 공장 설정 → 무선 모듈 → 부품 점검). 고르기: --only boot,…\n\
                  device hw | games | store | install PROJECT_DIR [--to sd|flash|ram] | run [ID] [--to …] | game-rm ID [--keep-save] [--to …] | save-get ID OUT | save-put ID FILE | save-del ID | get PATH OUT | shot OUT.png\n\
                  device ble            BLE 로 보이는 기기\n\
                  device --ble …        USB 대신 BLE 로 (check · update 는 USB 만)";
@@ -999,6 +1007,9 @@ pub fn cli(args: &[String]) -> Result<String, String> {
     }
     if sub == "ble" {
         return ble_cli();
+    }
+    if sub == "setup" {
+        return if ble { Err("새 보드 세팅은 USB 케이블로만 된다".into()) } else { crate::setup::cli(&args[1..]) };
     }
     if sub == "release" {
         let r = crate::release::latest()?;

@@ -58,7 +58,7 @@ RP2350B (M33 ×2, 150 MHz, SRAM 520 KB) · 플래시 16 MB · PSRAM 8 MB · ST73
 5. API v1 확정 문서 — 지금 기준은 `crates/app/assets/project/CLAUDE.md`
 6. 네이티브 앱 구조 → 게임보이 에뮬레이터 (Peanut-GB, MIT) · Doom (rp2040-doom, GPL 주의 · Freedoom)
 7. **기기 연동 다음 단계** (14 문서, 사용자 대기): 실측 (STATS 의 DEV REAL) 으로 기기 어림 (devspeed) 계수 맞추기 — molly 어림 30.8 ms · 실측 19.9 ms, Device games 창 Install 에 대상 (SD · FLASH) 고르기, 기기 버튼 · 터치로 컨트롤러 모드 손 확인. 됨 (2026-12-19): 연결 · 게임 창 · 도구 줄 · 원격 Touch / Tilt · Controller · Mirror · TARGET RAM / SD / FLASH · 진행 창 · 기기 실측 STATS (DEV REAL · REAL MAX · DEV HEAP)
-8. **새 보드 세팅** (부트로더 → 앱 → 자산 → 공장 설정 → 모듈 → 점검, mono42 `firmware/docs/35-ble.md` 4절). 무선 모듈 업데이트는 됐다 (Device update 창 Wireless · CLI `--module`, 14). **GitHub 릴리스에서 이미지 받기도 됐다** (창의 SOURCE · CLI `--latest`, 14 「GitHub 릴리스」). 부트로더 UF2 는 릴리스에 들어 있고 받기는 `release::get` 을 그대로 쓰면 된다. 부트로더만 업데이트하는 것도 이 화면에서
+8. **압축해서 보내기** (게임 PUT 부터, mono42 `firmware/docs/35-ble.md` 14절 제안). 됨 (2026-12-24, 14 문서): 무선 모듈 업데이트 · GitHub 릴리스에서 받기 · 새 보드 세팅 (부트로더 업데이트도 여기). 새 보드 세팅은 정말 빈 보드와 윈도우에서 확인 필요
 9. 필요할 때: Studio 한 / 영 전환, 여러 점 터치, 자이로
 
 ## 7. 일하는 방식

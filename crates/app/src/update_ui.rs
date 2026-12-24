@@ -600,7 +600,7 @@ fn new_cell(ui: &mut egui::Ui, pick: &Pick, text: Option<String>) {
 }
 
 /// DEVICE · SOURCE 줄 오른쪽 단추 (글자가 달라도 같은 폭).
-fn side_button(ui: &mut egui::Ui, on: bool, s: &str) -> egui::Response {
+pub fn side_button(ui: &mut egui::Ui, on: bool, s: &str) -> egui::Response {
     ui.add_enabled(on, egui::Button::new(s).min_size(egui::vec2(76.0, 0.0)))
 }
 
