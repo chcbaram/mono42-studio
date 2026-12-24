@@ -402,6 +402,13 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
             match open(&port) {
                 Ok((mut l, info)) => {
                     let _ = f::time_set(&mut l);
+                    // 광고에 MAC 이 없는 옛 모듈은 붙은 뒤에 물어 둔다 (목록 · 상태 줄에 보인다)
+                    if ble::is_ble(&port) && ble::mac(&port).is_none() && info.has(p::DEV_FLAG_RF_UPDATE) {
+                        let r = l.ok(p::CMD_RF_INFO, &[], Duration::from_secs(2), "RF_INFO").and_then(|d| p::RfInfo::parse(&d));
+                        if let Some(i) = r.ok().filter(|i| i.state == p::RfInfo::READY) {
+                            ble::set_mac(&port, i.mac);
+                        }
+                    }
                     set(&mut |s| {
                         s.status = Some(Status::Connected);
                         s.port = port.clone();

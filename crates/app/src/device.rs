@@ -166,10 +166,11 @@ impl Wire {
     }
 }
 
-/// 기기 이름을 화면 글로 — 붙은 길을 맨 앞에: `[USB] MONO42  cu.usbmodem…` · `[BLE] MONO42`.
+/// 기기 이름을 화면 글로 — 붙은 길을 맨 앞에: `[USB] MONO42  cu.usbmodem…` · `[BLE] MONO42  AA:BB:…` (MAC 을 알면).
 pub fn port_label(port: &str, name: &str) -> String {
     if crate::ble::is_ble(port) {
-        format!("[BLE] {name}")
+        let mac = crate::ble::mac(port).map_or(String::new(), |m| format!("  {}", crate::ble::mac_text(&m)));
+        format!("[BLE] {name}{mac}")
     } else {
         format!("[USB] {name}  {}", port.trim_start_matches("/dev/"))
     }
@@ -373,9 +374,8 @@ pub fn app_state(l: &mut Link, b: &mut Board) -> Result<(), String> {
 pub fn module_text(i: &p::RfInfo) -> String {
     match i.state {
         p::RfInfo::READY => {
-            let mac: Vec<String> = i.mac.iter().map(|b| format!("{b:02X}")).collect();
             let chip = if i.chip == p::RF_CHIP_NRF52840 { "nRF52840".to_string() } else { format!("chip {}", i.chip) };
-            format!("{} · {chip} · {}", i.version, mac.join(":"))
+            format!("{} · {chip} · {}", i.version, crate::ble::mac_text(&i.mac))
         }
         0 => "looking…".into(),
         3 => "writing…".into(),
@@ -988,7 +988,10 @@ fn ble_cli() -> Result<String, String> {
     if v.is_empty() {
         return Err("BLE 로 보이는 MONO42 가 없다 — 기기의 무선을 켠다 (런처 위에서 쓸어내리기 ▸ 무선)".into());
     }
-    Ok(v.iter().map(|f| format!("{}  {}  {}", f.name, f.port, f.rssi.map_or("-".into(), |r| format!("{r} dBm")))).collect::<Vec<_>>().join("\n"))
+    Ok(v.iter().map(|f| {
+        let mac = crate::ble::mac(&f.port).map_or("-".into(), |m| crate::ble::mac_text(&m));
+        format!("{}  {mac}  {}  {}", f.name, f.port, f.rssi.map_or("-".into(), |r| format!("{r} dBm")))
+    }).collect::<Vec<_>>().join("\n"))
 }
 
 /// `mono42-studio device info | check | update [--fw FILE] [--fonts FILE|builtin] [--full]`.

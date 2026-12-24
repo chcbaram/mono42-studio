@@ -20,6 +20,11 @@ const SVC: Uuid = Uuid::from_u128(0x6d6f6e6f_3432_4c4b_8000_35a7c10e0001);
 const RX: Uuid = Uuid::from_u128(0x6d6f6e6f_3432_4c4b_8000_35a7c10e0002);
 const TX: Uuid = Uuid::from_u128(0x6d6f6e6f_3432_4c4b_8000_35a7c10e0003);
 
+/// 광고의 제조사 자료 (회사 번호 0xFFFF): `M42A` + MAC 6 B. 모듈 N261224R14 부터 —
+/// macOS 는 앱에 BLE 주소를 알려 주지 않아 기기가 실어 보낸다.
+const MFG_ID: u16 = 0xFFFF;
+const MFG_TAG: &[u8] = b"M42A";
+
 /// 연결 이름 앞머리: `ble:<id>`. id 없이 `ble:` 이면 처음 찾은 기기.
 pub const PREFIX: &str = "ble:";
 /// 특성에 한 번에 쓰는 최대 (MTU 247 − 3).
@@ -40,6 +45,26 @@ pub struct Found {
     pub rssi: Option<i16>,
 }
 
+/// `AA:BB:CC:DD:EE:FF`.
+pub fn mac_text(m: &[u8; 6]) -> String {
+    m.map(|b| format!("{b:02X}")).join(":")
+}
+
+/// 광고의 제조사 자료에서 MAC.
+fn mfg_mac(d: &[u8]) -> Option<[u8; 6]> {
+    d.strip_prefix(MFG_TAG)?.get(..6)?.try_into().ok()
+}
+
+/// 이 기기의 MAC (광고에서 봤거나 붙어서 물어본 것). 모르면 None.
+pub fn mac(port: &str) -> Option<[u8; 6]> {
+    state().macs.get(port).copied()
+}
+
+/// 붙어서 알아낸 MAC 을 적어 둔다 (광고에 싣지 않는 옛 모듈).
+pub fn set_mac(port: &str, m: [u8; 6]) {
+    state().macs.insert(port.into(), m);
+}
+
 struct Seen {
     id: PeripheralId,
     found: Found,
@@ -50,6 +75,8 @@ struct Seen {
 struct State {
     adapter: Option<Adapter>,
     seen: Vec<Seen>,
+    /// 연결 이름 → MAC. 붙은 기기는 광고를 멈추므로 `seen` 과 따로 남긴다
+    macs: std::collections::HashMap<String, [u8; 6]>,
     /// 이때까지 찾는다
     until: Option<Instant>,
     running: bool,
@@ -154,9 +181,14 @@ async fn scan_loop() -> Result<(), String> {
         if !pr.services.contains(&SVC) {
             continue;
         }
+        // 이름 · MAC 은 광고 응답에 실려, 처음 들었을 때는 아직 없을 수 있다
+        let mac = pr.manufacturer_data.get(&MFG_ID).and_then(|d| mfg_mac(d));
         let found = Found { port: format!("{PREFIX}{id}"), name: pr.local_name.unwrap_or_else(|| "MONO42".into()), rssi: pr.rssi };
         let at = Instant::now();
         let mut s = state();
+        if let Some(m) = mac {
+            s.macs.insert(found.port.clone(), m);
+        }
         s.seen.retain(|x| x.id != id && x.at.elapsed() < STALE);
         s.seen.push(Seen { id, found, at });
     };
@@ -291,5 +323,18 @@ impl Drop for Port {
     fn drop(&mut self) {
         let p = self.p.clone();
         let _ = rt().block_on(async move { tokio::time::timeout(Duration::from_secs(1), p.disconnect()).await });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mac_from_advert() {
+        let m = mfg_mac(b"M42A\xE1\x02\x03\x04\xA9\xC2").unwrap();
+        assert_eq!(mac_text(&m), "E1:02:03:04:A9:C2");
+        assert_eq!(mfg_mac(b"M42A\xE1\x02"), None); // 짧다
+        assert_eq!(mfg_mac(b"M42P\xE1\x02\x03\x04\xA9\xC2"), None); // 방 광고
     }
 }

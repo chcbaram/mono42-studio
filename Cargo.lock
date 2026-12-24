@@ -2374,29 +2374,29 @@ dependencies = [
 
 [[package]]
 name = "mono42-assets"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "mono42-mcp"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "mono42-proto"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "mono42-runtime-sys"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "mono42-studio"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "btleplug",
  "chrono",

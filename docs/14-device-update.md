@@ -168,12 +168,13 @@ mono42-studio asset OUT.bin a.m42f b.m42f [--ver N] [--tag T]  # 고른 파일�
 USB 케이블 없이 같은 일을 한다: 게임 넣기 · 실행 · 멈춤 · 화면 · 미러 · 원격 터치 / 기울기 · 컨트롤러 · 저장. **펌웨어 · 글꼴 업데이트와 DEVICE CLI 탭은 USB 만.**
 
 1. 기기에서 무선을 켠다 — 런처 맨 위에서 아래로 쓸어내리기 (또는 START ▸ 설정) ▸ 무선. 부팅하면 늘 꺼져 있다
-2. Studio 도구 줄 **Scan** → DEVICE 목록의 `[BLE] MONO42  -67 dBm` 을 고른다
+2. Studio 도구 줄 **Scan** → DEVICE 목록의 `[BLE] MONO42  C6:0B:…:AE:84  -67 dBm` 을 고른다. MAC 은 기기의 설정 창에도 나온다
 
 ![](images/device-ble.png)
 
 - 코드: `ble.rs` (찾기 · 붙기 · 바이트, btleplug), `device.rs` 의 `Wire` (USB · BLE) 위에 같은 `Link`. 패킷은 CDC 1 과 똑같다. 정본은 mono42 `firmware/docs/35-ble.md` 14절
 - 연결 열쇠는 `ble:<id>` (macOS 의 id 는 그 PC 에서만 통하는 UUID). `ble:` 만 주면 처음 찾은 기기
+- MAC: macOS 가 주소를 알려 주지 않아 모듈이 광고에 싣는다 (N261224R14 부터). 옛 모듈은 한 번 붙은 뒤에 (RF_INFO) 보인다. 붙으면 DEVICE 칸에는 끝 네 자리만
 - 왕복이 30 ms 라 PUT_DATA · GET_DATA · SHOT 은 답을 기다리지 않고 8 개 (8 KB) 까지 먼저 보낸다 (`Link::pipe`, 기기가 받아 두는 창 12 KB 아래). USB 는 예전처럼 하나씩
 - **블루투스는 Scan 을 누르거나 BLE 기기를 고르기 전에는 건드리지 않는다** — macOS 가 권한을 물으므로 (Studio 를 켠 터미널 · 편집기 이름으로). 고른 것은 저장하지 않는다: Studio 를 새로 열면 USB 부터
 - 끊기면 (멀어짐 · 무선 끔 · 리셋) 고른 기기가 다시 들릴 때까지 찾아 붙는다 (`[BLE] looking…`)
@@ -191,7 +192,7 @@ USB 케이블 없이 같은 일을 한다: 게임 넣기 · 실행 · 멈춤 · 
 
 | 칸 | 하는 일 |
 |---|---|
-| DEVICE ▼ | 이름표 오른쪽 원 = 연결 상태 (붙으면 녹색 원, 아니면 흐린 빈 원). 막혀 있으면 (다른 Studio 창 · PC 도구가 포트를 쥠) 그 까닭 「port busy — …」. 꽂힌 보드 목록 (USB 일련번호로 두 포트를 묶음, 2 초마다 다시 찾음) — 고르면 그 보드에 붙는다. 부트로더로 떠 있는 보드는 고를 수 없음. 붙으면 `[USB] MONO42 V261219R5  cu.usbmodem…` · `[BLE] MONO42 V261224R17`. 근처의 BLE 기기도 같은 목록에 (아래 「BLE 연결」) |
+| DEVICE ▼ | 이름표 오른쪽 원 = 연결 상태 (붙으면 녹색 원, 아니면 흐린 빈 원). 막혀 있으면 (다른 Studio 창 · PC 도구가 포트를 쥠) 그 까닭 「port busy — …」. 꽂힌 보드 목록 (USB 일련번호로 두 포트를 묶음, 2 초마다 다시 찾음) — 고르면 그 보드에 붙는다. 부트로더로 떠 있는 보드는 고를 수 없음. 붙으면 `[USB] MONO42 V261219R5  cu.usbmodem…` · `[BLE] MONO42 V261224R32  AE84`. 근처의 BLE 기기도 같은 목록에 (아래 「BLE 연결」) |
 | Connect / Disconnect / Stop | 연결 켜고 끄기 (Device 메뉴와 같음) — 펌웨어 PC 도구를 쓸 때 Disconnect. 글자는 실제 상태를 따름: 꺼 둠 = Connect, 붙어 있음 = Disconnect, 켜 두었지만 기기가 없어 찾는 중 (USB 뺌 · 오류) = Stop (눌러 찾기 멈춤, 꽂으면 저절로 붙음) |
 | Scan | 꽂힌 보드 · 근처의 BLE 기기 다시 찾기 (BLE 는 5 초) |
 | TARGET ▼ | 게임을 넣을 곳 (저장): **RAM** (PSRAM 에 올려 실행만 — 목록에 안 나옴, 다른 게임을 올리거나 재부팅하면 사라짐, 저장도 RAM 에만, Push 없음) · **SD** (`/games/<id>`) · **FLASH** (내부 플래시 게임 영역, 펌웨어를 올려도 남음). 못 쓰는 칸은 흐리게 — SD 는 카드가 없을 때 (「기기에 SD 카드가 없다」), RAM · FLASH 는 펌웨어 64 전 (DEV_INFO b11 · b10) 이거나 **크기 · 한도를 넘을 때** (RAM: 파일 합 > ram_max 3 MB, FLASH: 필요 자리 > 가장 큰 이어진 빈 자리, 둘 다 파일 128 개 · 경로 56 자 아래 · 폴더 48 자 아래 — `devfiles::fit`, 메시지 끝에 「SD 에서 실행 가능」). 골라 둔 것을 못 쓰게 되면 「FLASH ✕」 처럼 표시 · Run / Push 막고, 누르면 알림 창. 추가 파일 (소리 · 노래) 도 RAM · FLASH 에서 된다. 내장 게임과 같은 id 도 RAM · FLASH 로는 보내서 그 판을 실행 (자리를 밝혀서) |

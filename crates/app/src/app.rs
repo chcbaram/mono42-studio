@@ -1911,7 +1911,11 @@ impl App {
                 r.on_hover_text(if connected { "connected" } else { "not connected" });
             }
             let sel = match (&status, &info) {
-                (Status::Connected, Some(i)) => label(&port, &format!("{} {}", i.model, i.version)),
+                // BLE 는 MAC 끝 네 자리만 (방 화면의 이름과 같다) — 다 쓰면 칸을 넘친다
+                (Status::Connected, Some(i)) => match crate::ble::mac(&port) {
+                    Some(m) => format!("[BLE] {} {}  {:02X}{:02X}", i.model, i.version, m[4], m[5]),
+                    None => label(&port, &format!("{} {}", i.model, i.version)),
+                },
                 (Status::Looking, _) if want_ble => "[BLE] looking…".to_string(),
                 (Status::Looking, _) => "looking…".to_string(),
                 (Status::Paused, _) => "paused (Device update)".to_string(),
@@ -1936,7 +1940,7 @@ impl App {
                 // BLE: 붙은 기기는 광고를 멈춰 찾은 목록에 없다 — 따로 보인다
                 let ble_on = connected && crate::ble::is_ble(&port);
                 if ble_on {
-                    let _ = ui.selectable_label(true, "[BLE] MONO42").on_hover_text(&port);
+                    let _ = ui.selectable_label(true, label(&port, "MONO42")).on_hover_text(&port);
                 }
                 for f in near.iter().filter(|f| !(ble_on && f.port == port)) {
                     let text = format!("{}{}", label(&f.port, &f.name), f.rssi.map_or(String::new(), |r| format!("  {r} dBm")));

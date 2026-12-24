@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/app", "crates/runtime-sys", "crates/assets", "crates/mcp", "crates/proto"]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 license = "MIT"
 authors = ["Hancheol Cho"]
