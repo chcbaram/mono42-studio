@@ -112,7 +112,7 @@ pub const DEV_FLAG_MIRROR: u32 = 1 << 9;
 pub const DEV_FLAG_FLASH_GAMES: u32 = 1 << 10; // 플래시 게임 설치 (/flash/games, 펌웨어 64)
 pub const DEV_FLAG_RAM_RUN: u32 = 1 << 11; // RAM 실행 (/ram/games, 펌웨어 64)
 pub const DEV_FLAG_HW_INFO: u32 = 1 << 12; // DEV_HW · DEV_INFO model_id · hw_rev (펌웨어 66)
-pub const DEV_FLAG_BLE: u32 = 1 << 13; // BLE (자리, 펌웨어 66)
+pub const DEV_FLAG_BLE: u32 = 1 << 13; // BLE 모듈이 있다 — 무선으로 붙을 수 있는 기기 (켜졌는지는 아님, 펌웨어 35)
 pub const DEV_FLAG_WIFI: u32 = 1 << 14; // WiFi (자리, 펌웨어 66)
 /// Studio 가 아는 장치 프로토콜 판. 1 = flags u16 (V261219R25 까지), 2 = flags u32 (R26 부터, 뒤 칸 +2 B).
 pub const DEV_PROTO_MAX: u16 = 2;
@@ -124,6 +124,8 @@ pub const ERR_BUILTIN: u16 = 0x0064;
 pub const ERR_GAME_RUNNING: u16 = 0x0065;
 pub const ERR_NO_SPACE: u16 = 0x0063;
 pub const ERR_NO_MEM: u16 = 0x0069;
+pub const ERR_CH_BUSY: u16 = 0x0078; // 다른 길 (USB · BLE) 로 붙은 PC 가 쓰는 중 (펌웨어 67)
+pub const ERR_USB_ONLY: u16 = 0x0079; // BLE 로는 안 되는 명령 (펌웨어 굽기 등)
 
 pub const TARGET_FW: u8 = 0; // 앱 (TAG 4 KB + 이미지)
 pub const TARGET_BOOT: u8 = 1; // 읽기만
@@ -179,6 +181,8 @@ pub fn err_name(err: u16) -> &'static str {
         0x0069 => "NO_MEM",
         0x006A => "NOT_EMPTY",
         0x006B => "NO_SESSION",
+        0x0078 => "CH_BUSY",
+        0x0079 => "USB_ONLY",
         _ => "?",
     }
 }

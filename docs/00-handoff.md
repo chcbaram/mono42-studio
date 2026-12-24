@@ -8,7 +8,7 @@
 MONO42 (RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트) 용 게임을 **만들고, 시뮬레이터로 돌려 보고, 기기에 넣고, 관리하는** 데스크톱 앱.
 AI 제작은 Claude Code 가 Studio 의 MCP 도구 · `run` 명령으로 한다 (구독 안에서 무료, API 키 방식은 TODO).
 
-## 2. 지금 상태 (2026-12-19)
+## 2. 지금 상태 (2026-12-24)
 
 | 부분 | 상태 | 문서 |
 |---|---|---|
@@ -19,6 +19,7 @@ AI 제작은 Claude Code 가 Studio 의 MCP 도구 · `run` 명령으로 한다 
 | 포팅 도구 | `tools/png2sprite.py` (그림 → 스프라이트), `tools/pd2m42.py` (Playdate 게임), `tools/png2cover.py` (그림 → 표지 `cover.pbm` 200×150 1비트, cart.json `cover`) | 11, 13 |
 | 기기 | 첫 보드 나옴, 펌웨어 (mono42 `firmware/`, 300 MHz · FreeRTOS SMP) 가 런타임을 고정 커밋으로 받아 이식 중 (04 문서 「런타임 가져오기」). 지금까지 런타임을 Pico 2 에서 실측 (`tools/pico-bench/`): hook 없앰 · 그리기 바이트 단위 · 스프라이트 비트 평면 · C `poly` (정수 — double 보다 3.5 배) · `iso` 장면. 게임 기준 **27 fps** (LCD 실측 26.7 Hz, 04 문서 — 게임은 `fps()` 로 읽음). 시뮬레이터 예산 (보수적): 평균 2.5 만 명령 · 한 프레임 4 만 · 플레이 중 힙 160 KB (넘으면 device est 의 Lua 에 작은 PSRAM 배율, 12 문서 「PSRAM 힙」) | 04, 07, 12 |
 | 기기 업데이트 · CLI | Device ▸ Device update… — 로컬 빌드의 펌웨어, 글꼴 자산 (M42A — Studio 내장 글꼴로 직접 만듦, `mkasset.py` 와 같은 바이트 · `mono42-studio asset`) 을 USB CDC 1 패킷으로, 바뀐 64 KB 블록만 (`mono42-studio device info · check · update`). 아래 패널 DEVICE CLI 탭 = 기기 CDC 0 명령줄. Device ▸ Connect (CDC 1 열어 두고 PING · 알림 · 시계) · 도구 줄 (기기 고르기 · TARGET RAM · SD · FLASH (펌웨어 64 R27 — 플래시 설치 · RAM 실행, 크기 검사 · 진행 창) · Run / Stop 한 단추 · Push · Shot · 원격 Touch / Tilt · Mirror (기기 화면 → 시뮬레이터 패널, 펌웨어 V261219R17) · 🎮 Controller (기기 버튼 · 터치 · 기울기로 시뮬레이터, GRAB, 펌웨어 V261219R12), 기기 게임 로그 → CONSOLE, 펌웨어 62) · **Device games…** (기기 게임 목록 · Install / Update 바뀐 파일만 · Delete · 저장 받기 / 넣기 / 지우기, `mono42-studio device games · install`, 펌웨어 60 · 61). 실기기 확인 (2026-12-19) | 14 |
+| 기기 BLE 연결 (펌웨어 35) | Scan ▸ DEVICE 목록의 `[BLE]` · CLI `device ble` · `device --ble …`. 업데이트 · CLI 탭 말고는 USB 와 같음 (`ble.rs`) | 14 |
 | 게임 내보내기 · 가져오기 | File ▸ Export game… · Import game… — `.m42game` (zip) 한 파일, `CLAUDE.md` · `.mcp.json` · `save.m42` 빼고, 풀 때 경로 · 크기 검사 · 이름 겹치면 `-2`. CLI `export` · `import` | 06 |
 | 기기 정보 (펌웨어 66) | Device ▸ Device info… · CLI `device hw` — DEV_INFO 178 · 202 B (model_id · hw_rev · hw_rev_src · 공장 serial), DEV_HW 부품 표 (모르는 kind 건너뜀). UI 켜고 끄기는 flags 로만 (b12 HW_INFO · b13 BLE · b14 WIFI) | 14 |
 | 보류 | 길동 (`games/gildong`, 예제 목록에서 뺌) | |
@@ -57,7 +58,8 @@ RP2350B (M33 ×2, 150 MHz, SRAM 520 KB) · 플래시 16 MB · PSRAM 8 MB · ST73
 5. API v1 확정 문서 — 지금 기준은 `crates/app/assets/project/CLAUDE.md`
 6. 네이티브 앱 구조 → 게임보이 에뮬레이터 (Peanut-GB, MIT) · Doom (rp2040-doom, GPL 주의 · Freedoom)
 7. **기기 연동 다음 단계** (14 문서, 사용자 대기): 실측 (STATS 의 DEV REAL) 으로 기기 어림 (devspeed) 계수 맞추기 — molly 어림 30.8 ms · 실측 19.9 ms, Device games 창 Install 에 대상 (SD · FLASH) 고르기, 기기 버튼 · 터치로 컨트롤러 모드 손 확인, GitHub 릴리스에서 펌웨어 받기. 됨 (2026-12-19): 연결 · 게임 창 · 도구 줄 · 원격 Touch / Tilt · Controller · Mirror · TARGET RAM / SD / FLASH · 진행 창 · 기기 실측 STATS (DEV REAL · REAL MAX · DEV HEAP)
-8. 필요할 때: Studio 한 / 영 전환, 여러 점 터치, 자이로
+8. **무선 모듈 업데이트 화면** (펌웨어 35-5, 명령 0x0400 ~ 0x0405, 참조 `tools/rf.py`) → 새 보드 세팅 (부트로더 → 앱 → 자산 → 공장 설정 → 모듈 → 점검)
+9. 필요할 때: Studio 한 / 영 전환, 여러 점 터치, 자이로
 
 ## 7. 일하는 방식
 

@@ -5,6 +5,7 @@
 
 mod app;
 mod audio;
+mod ble;
 mod cli;
 mod dev;
 mod conn;

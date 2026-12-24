@@ -24,6 +24,11 @@ vt100 = "0.18.1"
 cpal = "0.18.2"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 gilrs = "0.11.2"
+# 기기 BLE 연결 (ble.rs) — tokio 는 btleplug 이 쓰는 비동기를 돌리는 데만
+btleplug = "0.13.7"
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "time", "macros"] }
+futures = { version = "0.3", default-features = false, features = ["std"] }
+uuid = { version = "1", default-features = false }
 zip = { version = "7.3.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -54,8 +54,7 @@ impl InfoDlg {
                     match (&status, &info) {
                         (Status::Connected, Some(i)) => {
                             theme::dot(ui, true, Tone::Ok);
-                            ui.label(format!("{} {}", i.model, i.version));
-                            ui.label(theme::text(ui, &port, Tone::Dim));
+                            ui.label(crate::device::port_label(&port, &format!("{} {}", i.model, i.version)));
                         }
                         (Status::Error(e), _) => {
                             theme::dot(ui, false, Tone::Err);

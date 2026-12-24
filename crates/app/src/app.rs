@@ -316,6 +316,10 @@ impl App {
         }
         if std::env::var("MONO42_DIALOG").as_deref() == Ok("devbar") {
             app.conn.set_enabled(true);
+            // MONO42_BLE=1 이면 처음 찾은 BLE 기기로
+            if std::env::var_os("MONO42_BLE").is_some() {
+                app.conn.select(Some(crate::ble::PREFIX.into()));
+            }
         }
         // 시험용: MONO42_REMOTE_TILT=x,y (g) — 원격 기울기를 켜고 그 값으로
         if let Some((x, y)) = std::env::var("MONO42_REMOTE_TILT").ok().and_then(|v| {
@@ -1804,6 +1808,10 @@ impl App {
     /// 버튼은 글자가 바뀌어도 폭이 그대로 (`fixed_button`).
     fn device_bar(&mut self, ui: &mut egui::Ui) {
         use crate::conn::Status;
+        let (near, ble_err, want_ble) = {
+            let s = self.conn.lock();
+            (s.ble.clone(), s.ble_err.clone(), s.want.as_deref().is_some_and(crate::ble::is_ble))
+        };
         let (status, info, boards, port, job, last, games, store) = {
             let s = self.conn.lock();
             (s.status(), s.info.clone(), s.boards.clone(), s.port.clone(), s.job.clone(), s.last.clone(), s.games.clone(), s.store.clone())
@@ -1812,7 +1820,7 @@ impl App {
         let idle = job.is_none();
         let game_ok = connected && info.as_ref().is_some_and(|i| i.has(mono42_proto::DEV_FLAG_GAME));
         let files_ok = connected && info.as_ref().is_some_and(|i| i.has(mono42_proto::DEV_FLAG_FILES));
-        let short = |p: &str| p.trim_start_matches("/dev/").to_string();
+        let label = crate::device::port_label;
         ui.horizontal(|ui| {
             theme::field(ui, "device");
             // 연결 표시: 붙었으면 녹색 원, 아니면 흐린 빈 원
@@ -1827,7 +1835,8 @@ impl App {
                 r.on_hover_text(if connected { "connected" } else { "not connected" });
             }
             let sel = match (&status, &info) {
-                (Status::Connected, Some(i)) => format!("{} {}  [USB {}]", i.model, i.version, short(&port)),
+                (Status::Connected, Some(i)) => label(&port, &format!("{} {}", i.model, i.version)),
+                (Status::Looking, _) if want_ble => "[BLE] looking…".to_string(),
                 (Status::Looking, _) => "looking…".to_string(),
                 (Status::Paused, _) => "paused (Device update)".to_string(),
                 (Status::Error(e), _) => e.clone(),
@@ -1843,10 +1852,26 @@ impl App {
                 }
                 for b in &boards {
                     let on = connected && port == b.data;
-                    let label = format!("MONO42  [USB {}]{}", short(&b.data), if b.boot { "  (bootloader)" } else { "" });
-                    if ui.add_enabled(!b.boot, egui::Button::selectable(on, label)).on_hover_text(format!("serial {}", b.serial)).clicked() {
+                    let text = format!("{}{}", label(&b.data, "MONO42"), if b.boot { "  (bootloader)" } else { "" });
+                    if ui.add_enabled(!b.boot, egui::Button::selectable(on, text)).on_hover_text(format!("serial {}", b.serial)).clicked() {
                         self.conn.select(Some(b.data.clone()));
                     }
+                }
+                // BLE: 붙은 기기는 광고를 멈춰 찾은 목록에 없다 — 따로 보인다
+                let ble_on = connected && crate::ble::is_ble(&port);
+                if ble_on {
+                    let _ = ui.selectable_label(true, "[BLE] MONO42").on_hover_text(&port);
+                }
+                for f in near.iter().filter(|f| !(ble_on && f.port == port)) {
+                    let text = format!("{}{}", label(&f.port, &f.name), f.rssi.map_or(String::new(), |r| format!("  {r} dBm")));
+                    if ui.selectable_label(false, text).on_hover_text(&f.port).clicked() {
+                        self.conn.select(Some(f.port.clone()));
+                    }
+                }
+                if let Some(e) = &ble_err {
+                    ui.label(theme::text(ui, e.clone(), Tone::Dim));
+                } else if near.is_empty() && !ble_on {
+                    ui.label(theme::text(ui, "BLE: 기기의 무선을 켜고 Scan", Tone::Dim));
                 }
             });
             if let Status::Error(e) = &status {
@@ -1860,12 +1885,12 @@ impl App {
             } else if connected {
                 (labels[1], "연결 끊기 — 펌웨어 PC 도구를 쓸 때는 Disconnect")
             } else {
-                (labels[2], "기기를 찾는 중 (꽂으면 저절로 붙음) — 눌러 찾기를 멈춤")
+                (labels[2], "기기를 찾는 중 (꽂거나, BLE 로 골랐으면 기기의 무선을 켜면 저절로 붙음) — 눌러 찾기를 멈춤")
             };
             if ui.add_enabled_ui(idle, |ui| theme::fixed_button(ui, label, &labels)).inner.on_hover_text(tip).clicked() {
                 self.conn.set_enabled(!on);
             }
-            if theme::fixed_button(ui, "Scan", &["Scan"]).on_hover_text("꽂힌 보드 다시 찾기").clicked() {
+            if theme::fixed_button(ui, "Scan", &["Scan"]).on_hover_text("꽂힌 보드 · 근처의 BLE 기기 (무선을 켠 것) 찾기 — 5 초").clicked() {
                 self.conn.scan();
             }
             ui.separator();

@@ -20,6 +20,8 @@ fn err_text(what: &str, err: u16) -> String {
         p::ERR_BUILTIN => " — 내장 게임은 지울 수 없다 (저장만)",
         p::ERR_GAME_RUNNING => " — 기기에서 그 게임이 돌고 있다. 런처로 나간 뒤 다시",
         0x0063 => " — SD 빈 곳이 모자란다",
+        p::ERR_CH_BUSY => " — 다른 PC (USB 가 먼저) 가 이 기기를 쓰는 중",
+        p::ERR_USB_ONLY => " — USB 케이블로만 된다",
         0x0069 => " — 파일이 4 MB 를 넘는다",
         _ => "",
     };
@@ -94,12 +96,24 @@ pub fn put(l: &mut Link, path: &str, data: &[u8], on: &mut dyn FnMut(usize)) -> 
     let commit = staged(path) && path.ends_with("/cart.json");
     let end_wait = if commit { 180 * SEC } else { 20 * SEC };
     let r = (|| {
-        for off in (0..data.len()).step_by(PIECE) {
-            let mut d = (off as u32).to_le_bytes().to_vec();
-            d.extend_from_slice(&data[off..(off + PIECE).min(data.len())]);
-            call(l, p::CMD_PUT_DATA, &d, 5 * SEC, &format!("PUT {path}"))?;
-            on((off + PIECE).min(data.len()));
-        }
+        l.pipe(
+            p::CMD_PUT_DATA,
+            data.len().div_ceil(PIECE),
+            5 * SEC,
+            &mut |i| {
+                let off = i * PIECE;
+                let mut d = (off as u32).to_le_bytes().to_vec();
+                d.extend_from_slice(&data[off..(off + PIECE).min(data.len())]);
+                d
+            },
+            &mut |i, r| {
+                if r.err != 0 {
+                    return Err(err_text(&format!("PUT {path}"), r.err));
+                }
+                on(((i + 1) * PIECE).min(data.len()));
+                Ok(())
+            },
+        )?;
         let e = call(l, p::CMD_PUT_END, &[], end_wait, &format!("PUT {path}"))?;
         if e.len() >= 8 && (u32le(&e, 0) as usize != data.len() || u32le(&e, 4) != crc) {
             return Err(format!("{path}: 기기가 받은 것이 다르다"));
@@ -130,15 +144,27 @@ pub fn get(l: &mut Link, path: &str) -> Result<Vec<u8>, String> {
     }
     let (size, crc) = (u32le(&h, 0) as usize, u32le(&h, 4));
     let mut out = Vec::with_capacity(size);
-    while out.len() < size {
-        let mut d = (out.len() as u32).to_le_bytes().to_vec();
-        d.extend_from_slice(&(PIECE.min(size - out.len()) as u16).to_le_bytes());
-        let part = call(l, p::CMD_GET_DATA, &d, 5 * SEC, &format!("GET {path}"))?;
-        if part.is_empty() {
-            break;
-        }
-        out.extend_from_slice(&part);
-    }
+    l.pipe(
+        p::CMD_GET_DATA,
+        size.div_ceil(PIECE),
+        5 * SEC,
+        &mut |i| {
+            let off = i * PIECE;
+            let mut d = (off as u32).to_le_bytes().to_vec();
+            d.extend_from_slice(&(PIECE.min(size - off) as u16).to_le_bytes());
+            d
+        },
+        &mut |i, r| {
+            if r.err != 0 {
+                return Err(err_text(&format!("GET {path}"), r.err));
+            }
+            if r.data.len() != PIECE.min(size - i * PIECE) {
+                return Err(format!("GET {path}: 조각이 짧다"));
+            }
+            out.extend_from_slice(&r.data);
+            Ok(())
+        },
+    )?;
     if out.len() != size || p::crc32(&out) != crc {
         return Err(format!("{path}: 받은 것의 CRC 가 다르다"));
     }
@@ -339,23 +365,27 @@ pub fn mirror(l: &mut Link, on: bool) -> Result<u16, String> {
 /// 기기 화면 (LCD 에 보이는 그대로, 400×300 1비트 15000 B).
 pub fn shot(l: &mut Link) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(p::SHOT_BYTES);
-    loop {
-        let mut d = (out.len() as u16).to_le_bytes().to_vec();
-        d.extend_from_slice(&(PIECE as u16).to_le_bytes());
-        let r = call(l, p::CMD_SHOT, &d, 5 * SEC, "SHOT")?;
-        if r.len() < 4 {
-            return Err("SHOT 응답이 짧다".into());
-        }
-        let total = u16::from_le_bytes([r[0], r[1]]) as usize;
-        if r.len() == 4 {
-            break;
-        }
-        out.extend_from_slice(&r[4..]);
-        if out.len() >= total {
-            out.truncate(total);
-            break;
-        }
-    }
+    l.pipe(
+        p::CMD_SHOT,
+        p::SHOT_BYTES.div_ceil(PIECE),
+        5 * SEC,
+        &mut |i| {
+            let mut d = ((i * PIECE) as u16).to_le_bytes().to_vec();
+            d.extend_from_slice(&(PIECE as u16).to_le_bytes());
+            d
+        },
+        &mut |i, r| {
+            if r.err != 0 {
+                return Err(err_text("SHOT", r.err));
+            }
+            // [total u16][offset u16] + data
+            if r.data.len() < 4 || u16::from_le_bytes([r.data[2], r.data[3]]) as usize != i * PIECE {
+                return Err("SHOT 응답이 맞지 않는다".into());
+            }
+            out.extend_from_slice(&r.data[4..]);
+            Ok(())
+        },
+    )?;
     if out.len() != p::SHOT_BYTES {
         return Err(format!("SHOT: {} B (15000 이어야)", out.len()));
     }

@@ -1,4 +1,4 @@
-//! 기기 연결 (USB CDC 1 = DATA 채널, cmd 패킷) 과 업데이트 (펌웨어 · 자산 = 글꼴).
+//! 기기 연결 (USB CDC 1 = DATA 채널 또는 BLE, cmd 패킷) 과 업데이트 (펌웨어 · 자산 = 글꼴).
 //!
 //! 흐름은 펌웨어 `firmware/mono42-fw/tools/download.py` 와 같다 (docs/14-device-update.md):
 //! 1. 64 KB 블록마다 FW_CRC 로 견준다 (앱이 돌고 있으면 앱에서). 모두 같으면 리셋 없이 끝.
@@ -124,10 +124,51 @@ fn wait_port(pids: &[u16], timeout: Duration) -> Option<String> {
     None
 }
 
+/// 바이트가 오가는 길.
+enum Wire {
+    Usb(Box<dyn serialport::SerialPort>),
+    Ble(crate::ble::Port),
+}
+
+/// 읽기 한 번이 기다리는 시간.
+const READ_WAIT: Duration = Duration::from_millis(20);
+
+impl Wire {
+    fn write_all(&mut self, b: &[u8]) -> std::io::Result<()> {
+        use std::io::Write;
+        match self {
+            Wire::Usb(p) => {
+                p.write_all(b)?;
+                let _ = p.flush();
+                Ok(())
+            }
+            Wire::Ble(p) => p.write_all(b),
+        }
+    }
+
+    /// 온 것이 없으면 TimedOut.
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        use std::io::Read;
+        match self {
+            Wire::Usb(p) => p.read(buf),
+            Wire::Ble(p) => p.read(buf, READ_WAIT),
+        }
+    }
+}
+
+/// 기기 이름을 화면 글로 — 붙은 길을 맨 앞에: `[USB] MONO42  cu.usbmodem…` · `[BLE] MONO42`.
+pub fn port_label(port: &str, name: &str) -> String {
+    if crate::ble::is_ble(port) {
+        format!("[BLE] {name}")
+    } else {
+        format!("[USB] {name}  {}", port.trim_start_matches("/dev/"))
+    }
+}
+
 /// 열린 cmd 채널 하나.
 pub struct Link {
     pub port_name: String,
-    port: Box<dyn serialport::SerialPort>,
+    port: Wire,
     ps: p::Parser,
     /// 응답을 기다리다 받은 기기 알림 (DEV_EVENT) — `take_events` 로 가져간다
     events: Vec<p::Event>,
@@ -140,14 +181,19 @@ impl Link {
     }
 
     /// `open` 인데 다시 해 보는 시간을 정한다 (0 이면 한 번만 — 연결 스레드가 막힌 포트를 바로 알리게).
+    /// `ble:<id>` 면 BLE 로 붙는다 (`ble:` 은 처음 찾은 기기).
     pub fn open_within(name: &str, wait: Duration) -> Result<Self, String> {
+        if crate::ble::is_ble(name) {
+            let (port_name, port) = crate::ble::open(name, wait)?;
+            return Ok(Link { port_name, port: Wire::Ble(port), ps: p::Parser::default(), events: Vec::new() });
+        }
         let t0 = Instant::now();
         loop {
-            match serialport::new(name, 115_200).timeout(Duration::from_millis(20)).open() {
+            match serialport::new(name, 115_200).timeout(READ_WAIT).open() {
                 Ok(mut port) => {
                     // 기기 런처가 CDC 1 의 DTR 로 Studio 연결 아이콘을 켠다 (펌웨어 53)
                     let _ = port.write_data_terminal_ready(true);
-                    return Ok(Link { port_name: name.into(), port, ps: p::Parser::default(), events: Vec::new() });
+                    return Ok(Link { port_name: name.into(), port: Wire::Usb(port), ps: p::Parser::default(), events: Vec::new() });
                 }
                 Err(e) if t0.elapsed() >= wait => return Err(format!("{name}: {e}")),
                 Err(_) => std::thread::sleep(Duration::from_millis(200)),
@@ -157,9 +203,50 @@ impl Link {
 
     /// 명령 하나를 보내고 같은 cmd 의 응답을 기다린다 (LOG 패킷은 건너뜀).
     pub fn request(&mut self, cmd: u16, data: &[u8], timeout: Duration) -> Result<p::Packet, String> {
-        use std::io::{Read, Write};
-        self.port.write_all(&p::build(cmd, data)).map_err(|e| format!("보내기: {e}"))?;
-        let _ = self.port.flush();
+        self.send(cmd, data)?;
+        self.wait(cmd, timeout)
+    }
+
+    fn send(&mut self, cmd: u16, data: &[u8]) -> Result<(), String> {
+        self.port.write_all(&p::build(cmd, data)).map_err(|e| format!("보내기: {e}"))
+    }
+
+    /// 같은 명령 `n` 개 (`make(i)` 가 데이터) 의 응답을 차례로 `on(i, 데이터)` 에 준다.
+    /// BLE 는 왕복이 30 ms 라 답을 기다리지 않고 몇 개 먼저 보낸다 (기기는 온 차례대로 답한다). `on` 이 준 오류 · 기기 오류에서 멈춘다.
+    pub fn pipe(
+        &mut self,
+        cmd: u16,
+        n: usize,
+        timeout: Duration,
+        make: &mut dyn FnMut(usize) -> Vec<u8>,
+        on: &mut dyn FnMut(usize, p::Packet) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let ahead = match self.port {
+            Wire::Usb(_) => 1,
+            Wire::Ble(_) => BLE_AHEAD,
+        };
+        let (mut sent, mut got) = (0, 0);
+        let mut bad = None;
+        // 오류가 나면 더 보내지 않고, 먼저 보낸 것의 답은 마저 받는다 (뒤 명령의 답과 섞이지 않게)
+        while got < sent || (bad.is_none() && got < n) {
+            while bad.is_none() && sent < n && sent - got < ahead {
+                self.send(cmd, &make(sent))?;
+                sent += 1;
+            }
+            let r = self.wait(cmd, timeout)?;
+            if bad.is_none() {
+                bad = on(got, r).err();
+            }
+            got += 1;
+        }
+        bad.map_or(Ok(()), Err)
+    }
+
+    fn wait(&mut self, cmd: u16, timeout: Duration) -> Result<p::Packet, String> {
+        // 한 번에 여러 답이 왔을 수 있다 — 먼저 받아 둔 것부터
+        if let Some(pk) = self.take_resp(cmd) {
+            return Ok(pk);
+        }
         let t0 = Instant::now();
         let mut buf = [0u8; 4096];
         while t0.elapsed() < timeout {
@@ -169,14 +256,21 @@ impl Link {
                 Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
                 Err(e) => return Err(format!("받기: {e}")),
             }
-            while let Some(pk) = self.ps.next_packet() {
-                if pk.typ == p::TYPE_RESP && pk.cmd == cmd {
-                    return Ok(pk);
-                }
-                self.keep_event(pk);
+            if let Some(pk) = self.take_resp(cmd) {
+                return Ok(pk);
             }
         }
         Err(format!("cmd 0x{cmd:04X} 응답 없음"))
+    }
+
+    fn take_resp(&mut self, cmd: u16) -> Option<p::Packet> {
+        while let Some(pk) = self.ps.next_packet() {
+            if pk.typ == p::TYPE_RESP && pk.cmd == cmd {
+                return Some(pk);
+            }
+            self.keep_event(pk);
+        }
+        None
     }
 
     fn keep_event(&mut self, pk: p::Packet) {
@@ -189,7 +283,6 @@ impl Link {
 
     /// 들어와 있는 알림을 읽는다 (`wait` 동안 기다림).
     pub fn poll_events(&mut self, wait: Duration) -> Result<Vec<p::Event>, String> {
-        use std::io::Read;
         let t0 = Instant::now();
         let mut buf = [0u8; 4096];
         loop {
@@ -226,10 +319,15 @@ impl Link {
 }
 
 const SEC: Duration = Duration::from_secs(1);
+/// BLE 로 답을 기다리지 않고 먼저 보내는 명령 수 (1000 B 조각이면 8 KB — 기기가 받아 두는 12 KB 아래, tools/files.py 와 같다).
+const BLE_AHEAD: usize = 8;
+/// BLE 로 붙을 때 기기를 찾는 시간 (명령줄).
+const BLE_FIND: Duration = Duration::from_secs(8);
+const USB_NEEDED: &str = "기기를 찾지 못했다 (USB CAFE:4D42 / 4D43 — 업데이트는 USB 케이블로만)";
 
-/// 기기 상태만 읽는다.
+/// 기기 상태만 읽는다 (USB).
 pub fn probe_now() -> Result<Board, String> {
-    let port = find_data_port(&[p::PID_APP, p::PID_BOOT]).ok_or("기기를 찾지 못했다 (USB CAFE:4D42 / 4D43)")?;
+    let port = find_data_port(&[p::PID_APP, p::PID_BOOT]).ok_or(USB_NEEDED)?;
     Link::open(&port)?.board()
 }
 
@@ -394,7 +492,7 @@ fn run(job: &Job, sink: Sink) -> Result<String, String> {
         return Err("보낼 파일이 없다".into());
     }
 
-    let port = find_data_port(&[p::PID_APP, p::PID_BOOT]).ok_or("기기를 찾지 못했다 (USB CAFE:4D42 / 4D43)")?;
+    let port = find_data_port(&[p::PID_APP, p::PID_BOOT]).ok_or(USB_NEEDED)?;
     let mut l = Link::open(&port)?;
     let b = l.board()?;
     c.log(format!("연결: {port}  {} {} [{}]", b.info.name, b.info.version, if b.info.is_boot() { "BOOT" } else { "APP" }));
@@ -484,14 +582,17 @@ fn run(job: &Job, sink: Sink) -> Result<String, String> {
 }
 
 /// 61 파일 · 게임 명령 (창 없이 시험). 해당 없으면 None.
-fn files_cli(sub: &str, args: &[String]) -> Option<Result<String, String>> {
+fn files_cli(sub: &str, args: &[String], ble: bool) -> Option<Result<String, String>> {
     use crate::devfiles as f;
-    if !matches!(sub, "hw" | "games" | "install" | "game-rm" | "save-get" | "save-put" | "save-del" | "get" | "store" | "run") {
+    if !matches!(sub, "hw" | "games" | "install" | "game-rm" | "save-get" | "save-put" | "save-del" | "get" | "store" | "run" | "shot") {
         return None;
     }
     let run = || -> Result<String, String> {
-        let port = find_data_port(&[p::PID_APP]).ok_or("기기 (앱) 를 찾지 못했다")?;
-        let mut l = Link::open(&port)?;
+        let mut l = if ble {
+            Link::open_within(crate::ble::PREFIX, BLE_FIND)?
+        } else {
+            Link::open(&find_data_port(&[p::PID_APP]).ok_or("기기 (앱) 를 찾지 못했다 (무선이면 --ble)")?)?
+        };
         let i = f::dev_info(&mut l)?;
         let arg = |n: usize| args.get(n).cloned().ok_or_else(|| format!("{sub}: 인자가 모자란다"));
         // --to sd | flash | ram (펌웨어 64, 없으면 SD · 실행은 자리 지정 없음)
@@ -577,6 +678,12 @@ fn files_cli(sub: &str, args: &[String]) -> Option<Result<String, String>> {
                     s += &format!("{:9} {:8} {:14} chip {:<3} {}\n", pt.kind_name(), pt.state_name(), pt.name, pt.chip, pt.attr_text());
                 }
                 Ok(s)
+            }
+            "shot" => {
+                let out = arg(0)?;
+                let fb = f::shot(&mut l)?;
+                std::fs::write(&out, f::shot_png(&fb)?).map_err(|e| e.to_string())?;
+                Ok(format!("화면 → {out}"))
             }
             "store" => {
                 let s = f::store_info(&mut l)?;
@@ -676,13 +783,37 @@ pub fn asset_cli(args: &[String]) -> Result<String, String> {
     Ok(format!("{} -> {out}\n  {}", asset_desc(&b)?, names.join("\n  ")))
 }
 
+/// 근처의 BLE 기기 (4 초 찾기).
+fn ble_cli() -> Result<String, String> {
+    crate::ble::scan(4 * SEC);
+    std::thread::sleep(Duration::from_millis(3800));
+    let (v, err) = crate::ble::list();
+    if let Some(e) = err {
+        return Err(e);
+    }
+    if v.is_empty() {
+        return Err("BLE 로 보이는 MONO42 가 없다 — 기기의 무선을 켠다 (런처 위에서 쓸어내리기 ▸ 무선)".into());
+    }
+    Ok(v.iter().map(|f| format!("{}  {}  {}", f.name, f.port, f.rssi.map_or("-".into(), |r| format!("{r} dBm")))).collect::<Vec<_>>().join("\n"))
+}
+
 /// `mono42-studio device info | check | update [--fw FILE] [--fonts FILE|builtin] [--full]`.
 pub fn cli(args: &[String]) -> Result<String, String> {
     let usage = "device info | check | update [--fw mono42-fw-app.bin] [--fonts asset.bin|builtin] [--full]\n\
-                 device hw | games | store | install PROJECT_DIR [--to sd|flash|ram] | run [ID] [--to …] | game-rm ID [--keep-save] [--to …] | save-get ID OUT | save-put ID FILE | save-del ID | get PATH OUT";
+                 device hw | games | store | install PROJECT_DIR [--to sd|flash|ram] | run [ID] [--to …] | game-rm ID [--keep-save] [--to …] | save-get ID OUT | save-put ID FILE | save-del ID | get PATH OUT | shot OUT.png\n\
+                 device ble            BLE 로 보이는 기기\n\
+                 device --ble …        USB 대신 BLE 로 (check · update 는 USB 만)";
+    let ble = args.iter().any(|a| a == "--ble");
+    let args: Vec<String> = args.iter().filter(|a| *a != "--ble").cloned().collect();
     let sub = args.first().ok_or(usage)?.as_str();
-    if let Some(r) = files_cli(sub, &args[1..]) {
+    if let Some(r) = files_cli(sub, &args[1..], ble) {
         return r;
+    }
+    if sub == "ble" {
+        return ble_cli();
+    }
+    if ble && sub != "info" {
+        return Err("펌웨어 · 글꼴 업데이트는 USB 케이블로만 된다".into());
     }
     let mut job = Job::default();
     let mut it = args[1..].iter();
@@ -708,7 +839,7 @@ pub fn cli(args: &[String]) -> Result<String, String> {
     };
     match sub {
         "info" => {
-            let b = probe_now()?;
+            let b = if ble { Link::open_within(crate::ble::PREFIX, BLE_FIND)?.board()? } else { probe_now()? };
             let i = &b.info;
             Ok(format!(
                 "port {}\n{} {} [{}] cmd_ver {}\nfirmware {} · {} B · crc {:08X}\nboot 0x{:08X} {} KB · app 0x{:08X} max {} KB · fonts 0x{:08X} {} KB",

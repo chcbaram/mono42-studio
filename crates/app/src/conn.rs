@@ -1,10 +1,11 @@
-//! 기기 연결 (USB CDC 1 을 열어 둔다): 1 초마다 PING (런처 상단 Studio 아이콘), 기기 알림 (게임 시작 · 끝 · 목록 바뀜 · SD),
+//! 기기 연결 (USB CDC 1 또는 BLE 를 열어 둔다): 1 초마다 PING (런처 상단 Studio 아이콘), 기기 알림 (게임 시작 · 끝 · 목록 바뀜 · SD),
 //! 붙을 때 시계 맞추기, 화면이 부탁한 일 (게임 넣기 · 지우기 · 저장) 을 차례로. 펌웨어 60 · 61, docs/14-device-update.md.
 //!
 //! 포트는 한 프로그램만 열 수 있어서, 업데이트 창이 열려 있는 동안은 놓는다 (`pause`).
 //! 펌웨어 PC 도구 (download.py · files.py) 를 쓰려면 Device ▸ Disconnect.
 
-use crate::device::{boards, BoardPorts, Link};
+use crate::ble;
+use crate::device::{boards, port_label, BoardPorts, Link};
 use crate::devfiles as f;
 use eframe::egui;
 use mono42_proto as p;
@@ -57,7 +58,10 @@ pub struct Shared {
     pub log: Vec<String>,
     /// 꽂힌 보드들 (도구 줄 DEVICE 고르기)
     pub boards: Vec<BoardPorts>,
-    /// 고른 보드 (데이터 포트). None = 처음 찾은 것
+    /// 근처의 BLE 기기 · 블루투스 오류 (Scan 을 누르거나 BLE 기기를 고른 뒤에만 찾는다)
+    pub ble: Vec<ble::Found>,
+    pub ble_err: Option<String>,
+    /// 고른 보드 (데이터 포트 · `ble:<id>`). None = 처음 찾은 것
     pub want: Option<String>,
     /// 기기 게임의 로그 · 오류 (CONSOLE 로 — 화면이 가져간다), (글, 오류인가)
     pub game_log: Vec<(String, bool)>,
@@ -93,6 +97,8 @@ pub struct DevStat {
     pub recent_fps: f32,
 }
 
+/// Scan 을 누르면 BLE 기기를 찾는 시간.
+const BLE_SCAN: Duration = Duration::from_secs(5);
 /// 기기 통계 알림 주기.
 const STAT_MS: u16 = 500;
 
@@ -144,7 +150,7 @@ impl Conn {
         let _ = self.tx.send(Req::Pause(on));
     }
 
-    /// 보드 고르기 (데이터 포트). 연결도 켠다.
+    /// 보드 고르기 (데이터 포트 · `ble:<id>`). 연결도 켠다.
     pub fn select(&mut self, port: Option<String>) {
         self.lock().want = port.clone();
         let _ = self.tx.send(Req::Select(port));
@@ -153,7 +159,7 @@ impl Conn {
         }
     }
 
-    /// 꽂힌 보드 다시 찾기.
+    /// 꽂힌 보드 · 근처의 BLE 기기 다시 찾기.
     pub fn scan(&self) {
         let _ = self.tx.send(Req::Scan);
     }
@@ -185,7 +191,8 @@ impl Conn {
         match (s.status(), &s.info) {
             (Status::Connected, Some(i)) => {
                 let run = if i.cur_game.is_empty() { String::new() } else { format!(" · ▶ {}", i.cur_game) };
-                (format!("DEVICE {} {}{run}", i.model, i.version), true)
+                let way = if ble::is_ble(&s.port) { "[BLE]" } else { "[USB]" };
+                (format!("DEVICE {way} {} {}{run}", i.model, i.version), true)
             }
             (Status::Connected, None) => ("DEVICE connected".into(), true),
             (Status::Looking, _) => ("DEVICE looking…".into(), false),
@@ -236,11 +243,17 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
     let mut mfb = vec![0u8; p::SHOT_BYTES];
     let mut mcount = (Instant::now(), 0u32);
     let mut next_scan = Instant::now();
+    let mut ble_until = Instant::now();
+    // BLE 는 못 붙은 뒤 다시 찾는 동안에도 까닭 (다른 PC 가 쓰는 중 등) 을 보여 둔다
+    let mut hold_err = Instant::now();
     let scan = |s: &Arc<Mutex<Shared>>| {
         let b = boards();
+        let (near, err) = ble::list();
         let mut g = s.lock().unwrap_or_else(|e| e.into_inner());
-        if g.boards != b {
+        if g.boards != b || g.ble != near || g.ble_err != err {
             g.boards = b;
+            g.ble = near;
+            g.ble_err = err;
             drop(g);
             ctx.request_repaint();
         }
@@ -274,12 +287,19 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
             Some(Req::Select(port)) => {
                 if link.as_ref().is_some_and(|l| Some(&l.port_name) != port.as_ref()) && port.is_some() {
                     link = None;
-                    set(&mut |s| s.status = Some(Status::Looking));
+                    set(&mut |s| {
+                        s.status = Some(Status::Looking);
+                        s.info = None;
+                        s.games.clear();
+                    });
                 }
                 want = port;
+                hold_err = Instant::now();
                 next_look = Instant::now();
             }
             Some(Req::Scan) => {
+                ble::scan(BLE_SCAN);
+                ble_until = Instant::now() + BLE_SCAN;
                 next_scan = Instant::now();
                 next_look = Instant::now();
             }
@@ -331,7 +351,8 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
         }
 
         if Instant::now() >= next_scan {
-            next_scan = Instant::now() + Duration::from_secs(2);
+            // BLE 를 찾는 동안은 나타나는 대로 보이게 자주
+            next_scan = Instant::now() + Duration::from_millis(if Instant::now() < ble_until { 300 } else { 2000 });
             scan(&sh);
         }
         if !enabled || paused {
@@ -353,12 +374,22 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
                 continue;
             }
             next_look = Instant::now() + Duration::from_secs(1);
-            let list = boards();
             let pick = match &want {
-                Some(w) => list.iter().find(|b| &b.data == w && !b.boot),
-                None => list.iter().find(|b| !b.boot),
+                Some(w) if ble::is_ble(w) => {
+                    ble::scan(Duration::from_secs(3)); // 고른 기기가 들릴 때까지 이어서 찾는다
+                    if let (false, Some(e)) = (ble::find(w).is_some(), ble::list().1) {
+                        set(&mut |s| s.status = Some(Status::Error(e.clone())));
+                        continue;
+                    }
+                    ble::find(w).map(|f| f.port)
+                }
+                Some(w) => boards().iter().find(|b| &b.data == w && !b.boot).map(|b| b.data.clone()),
+                None => boards().iter().find(|b| !b.boot).map(|b| b.data.clone()),
             };
-            let Some(port) = pick.map(|b| b.data.clone()) else {
+            let Some(port) = pick else {
+                if Instant::now() < hold_err {
+                    continue;
+                }
                 set(&mut |s| {
                     if s.status() != Status::Looking {
                         s.status = Some(Status::Looking);
@@ -374,7 +405,7 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
                     set(&mut |s| {
                         s.status = Some(Status::Connected);
                         s.port = port.clone();
-                        log(s, format!("연결: {} {} ({port})", info.model, info.version));
+                        log(s, format!("연결: {}", port_label(&port, &format!("{} {}", info.model, info.version))));
                         s.info = Some(info.clone());
                     });
                     refresh(&mut l, &set);
@@ -391,6 +422,9 @@ fn worker(rx: Receiver<Req>, sh: Arc<Mutex<Shared>>, ctx: egui::Context, mut ena
                 }
                 Err(e) => {
                     next_look = Instant::now() + Duration::from_secs(3);
+                    if ble::is_ble(&port) {
+                        hold_err = Instant::now() + Duration::from_secs(8);
+                    }
                     set(&mut |s| {
                         if s.status() != Status::Error(e.clone()) {
                             log(s, e.clone());
@@ -603,10 +637,13 @@ fn release(l: &mut Link, touch: Option<Option<(i16, i16)>>, tilt: Option<Option<
 /// 포트를 열고 DEV_INFO 를 받는다.
 fn open(port: &str) -> Result<(Link, p::DevInfo), String> {
     let mut l = Link::open_within(port, Duration::from_millis(300))
-        .map_err(|e| format!("port busy — {e} (다른 Studio 창 · download.py · files.py 등이 쥐고 있으면 놓는다)"))?;
+        .map_err(|e| if ble::is_ble(port) { e } else { format!("port busy — {e} (다른 Studio 창 · download.py · files.py 등이 쥐고 있으면 놓는다)") })?;
     let r = l.request(p::CMD_DEV_INFO, &[], Duration::from_secs(2))?;
     if r.err == p::ERR_CMD_NO_CMD {
         return Err("기기 펌웨어가 장치 프로토콜 (펌웨어 60) 전이다 — Device update 로 올린다".into());
+    }
+    if r.err == p::ERR_CH_BUSY {
+        return Err("busy — 다른 PC 가 쓰는 중 (USB 우선)".into());
     }
     if r.err != 0 {
         return Err(format!("DEV_INFO: err 0x{:04X}", r.err));
