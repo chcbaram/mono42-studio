@@ -1392,11 +1392,17 @@ local function drawMenu()
   txt("멈춤", 200 - textW("멈춤") // 2, y0 + 8)
   for i, s in ipairs(MENU) do
     local label = s
-    if i == 3 then label = "◀ 스테이지 " .. menu.stage .. " ▶" end
-    if i == 4 then label = "◀ 속도 " .. SPEEDS[speedIdx][1] .. " ▶" end
-    if i == 5 then label = "◀ 진동 " .. (vibeOn and "켬" or "끔") .. " ▶" end
+    if i == 3 then label = "스테이지 " .. menu.stage end
+    if i == 4 then label = "속도 " .. SPEEDS[speedIdx][1] end
+    if i == 5 then label = "진동 " .. (vibeOn and "켬" or "끔") end
     local y = y0 + 30 + (i - 1) * 22
-    txt(label, x0 + 30, y)
+    if i >= 3 then -- 좌우로 바꾸는 줄: 화살표는 양 끝 같은 여백, 글은 그 사이 가운데
+      local xl, xr = x0 + 30, x1 - 28 - textW("▶") -- 28: 글자 폭에 든 오른쪽 빈칸 2 px 를 빼면 왼쪽과 같은 30
+      txt("◀", xl, y); txt("▶", xr, y)
+      txt(label, (xl + xr + textW("▶") - textW(label)) // 2, y)
+    else
+      txt(label, x0 + 30, y)
+    end
     if menu.sel == i then circ(x0 + 18, y + 8, 3, 1, true) end
   end
 end
