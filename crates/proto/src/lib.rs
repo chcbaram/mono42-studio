@@ -93,6 +93,16 @@ pub const MIRROR_END: u8 = 1 << 1; // 이 프레임의 마지막 조각
 pub const INPUT_GRAB: u8 = 1 << 0; // 실제 버튼을 기기 런처 · 게임에서 뺀다
 pub const INPUT_CHANGES: u8 = 1 << 1; // 바뀔 때만 (그래도 1 초마다)
 
+// 무선 모듈 0x04xx (펌웨어 35-5, firmware/docs/35-ble.md 8절) — USB 로만
+pub const CMD_RF_INFO: u16 = 0x0400; // -> RfInfo 32 B
+pub const CMD_RF_BEGIN: u16 = 0x0401; // [size:4][crc:4][chip:2][flags:2 RF_UNLOCK]
+pub const CMD_RF_DATA: u16 = 0x0402; // [offset:4][data] 차례대로
+pub const CMD_RF_END: u16 = 0x0403; // crc 를 보고 굽기 시작 (응답은 바로)
+pub const CMD_RF_ABORT: u16 = 0x0404; // 받던 것을 버림 (굽는 중이면 RF_BUSY)
+pub const CMD_RF_STAT: u16 = 0x0405; // -> RfStat 12 B
+pub const RF_CHIP_NRF52840: u16 = 12;
+/// 보호가 걸렸으면 모듈 전체를 지워 풀고 굽는다.
+pub const RF_UNLOCK: u16 = 1 << 0;
 
 /// PUT 한 파일 최대 (기기 PSRAM 에 모은다).
 pub const PUT_MAX: usize = 4 * 1024 * 1024;
@@ -114,6 +124,7 @@ pub const DEV_FLAG_RAM_RUN: u32 = 1 << 11; // RAM 실행 (/ram/games, 펌웨어 
 pub const DEV_FLAG_HW_INFO: u32 = 1 << 12; // DEV_HW · DEV_INFO model_id · hw_rev (펌웨어 66)
 pub const DEV_FLAG_BLE: u32 = 1 << 13; // BLE 모듈이 있다 — 무선으로 붙을 수 있는 기기 (켜졌는지는 아님, 펌웨어 35)
 pub const DEV_FLAG_WIFI: u32 = 1 << 14; // WiFi (자리, 펌웨어 66)
+pub const DEV_FLAG_RF_UPDATE: u32 = 1 << 15; // 무선 모듈을 구울 수 있다 (0x04xx, 펌웨어 35-5)
 /// Studio 가 아는 장치 프로토콜 판. 1 = flags u16 (V261219R25 까지), 2 = flags u32 (R26 부터, 뒤 칸 +2 B).
 pub const DEV_PROTO_MAX: u16 = 2;
 
@@ -124,6 +135,7 @@ pub const ERR_BUILTIN: u16 = 0x0064;
 pub const ERR_GAME_RUNNING: u16 = 0x0065;
 pub const ERR_NO_SPACE: u16 = 0x0063;
 pub const ERR_NO_MEM: u16 = 0x0069;
+pub const ERR_RF_LOCKED: u16 = 0x0071; // 무선 모듈에 보호가 걸려 있다
 pub const ERR_CH_BUSY: u16 = 0x0078; // 다른 길 (USB · BLE) 로 붙은 PC 가 쓰는 중 (펌웨어 67)
 pub const ERR_USB_ONLY: u16 = 0x0079; // BLE 로는 안 되는 명령 (펌웨어 굽기 등)
 
@@ -181,6 +193,12 @@ pub fn err_name(err: u16) -> &'static str {
         0x0069 => "NO_MEM",
         0x006A => "NOT_EMPTY",
         0x006B => "NO_SESSION",
+        0x0070 => "RF_NO_MODULE",
+        0x0071 => "RF_LOCKED",
+        0x0072 => "RF_BAD_IMAGE",
+        0x0073 => "RF_BUSY",
+        0x0074 => "RF_WRITE",
+        0x0075 => "RF_BOOT",
         0x0078 => "CH_BUSY",
         0x0079 => "USB_ONLY",
         _ => "?",
@@ -629,6 +647,73 @@ impl DevHw {
         }
         Ok(DevHw { ver: d[0], model_id: u16_at(d, 2), hw_rev: d[4], hw_rev_src: d[5], model: cstr(&d[6..38]), parts })
     }
+}
+
+/// 무선 모듈 상태 (RF_INFO). 판 · 주소는 `state` 가 준비됨일 때만.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RfInfo {
+    /// 0 찾는 중 · 1 준비됨 · 2 답 없음 · 3 굽는 중
+    pub state: u8,
+    pub chip: u16,
+    pub mac: [u8; 6],
+    pub version: String,
+}
+
+impl RfInfo {
+    pub const READY: u8 = 1;
+
+    pub fn parse(d: &[u8]) -> Result<Self, String> {
+        if d.len() < 32 {
+            return Err(alloc::format!("RF_INFO 가 짧다 ({} B)", d.len()));
+        }
+        Ok(RfInfo { state: d[0], chip: u16_at(d, 4), mac: [d[10], d[11], d[12], d[13], d[14], d[15]], version: cstr(&d[16..32]) })
+    }
+}
+
+/// 모듈 굽기 진행 (RF_STAT).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RfStat {
+    /// 0 쉼 · 1 받는 중 · 2 쓰는 중 · 3 모듈이 뜨기를 기다림 · 4 끝 · 5 실패
+    pub phase: u8,
+    pub percent: u8,
+    pub err: u16,
+    pub pages: u16,
+    pub written: u16,
+    pub ms: u32,
+}
+
+impl RfStat {
+    pub const WRITE: u8 = 2;
+    pub const BOOT: u8 = 3;
+    pub const DONE: u8 = 4;
+
+    pub fn parse(d: &[u8]) -> Result<Self, String> {
+        if d.len() < 12 {
+            return Err(alloc::format!("RF_STAT 이 짧다 ({} B)", d.len()));
+        }
+        Ok(RfStat { phase: d[0], percent: d[1], err: u16_at(d, 2), pages: u16_at(d, 4), written: u16_at(d, 6), ms: u32_at(d, 8) })
+    }
+}
+
+/// 모듈 이미지 (플래시 0 부터의 .bin) 를 검사하고 안에 적힌 판 (`N261224R12`) 을 찾는다. 판을 못 찾으면 빈 글.
+/// 구울 수 있는지는 기기가 다시 본다 — 여기서는 다른 파일을 잘못 고른 것을 거른다.
+pub fn rf_image_version(b: &[u8]) -> Result<String, String> {
+    const MAX: usize = 992 * 1024; // 끝 32 KB 는 등록 자리
+    if b.len() < 0x200 || b.len() > MAX {
+        return Err(alloc::format!("nRF52840 이미지가 아니다 ({} B — 992 KB 까지)", b.len()));
+    }
+    let (sp, reset) = (u32_at(b, 0), u32_at(b, 4));
+    if !(0x2000_0000..=0x2004_0000).contains(&sp) || reset & 1 == 0 || reset as usize >= b.len() {
+        return Err("nRF52840 이미지가 아니다 (벡터가 맞지 않음)".into());
+    }
+    // 'N' + 숫자 6 + 'R' + 숫자 1 ~ 3
+    for (i, w) in b.windows(9).enumerate() {
+        if w[0] == b'N' && w[7] == b'R' && w[1..7].iter().all(u8::is_ascii_digit) && w[8].is_ascii_digit() {
+            let n = b[i + 8..].iter().take(3).take_while(|c| c.is_ascii_digit()).count();
+            return Ok(String::from_utf8_lossy(&b[i..i + 8 + n]).into_owned());
+        }
+    }
+    Ok(String::new())
 }
 
 impl DevPart {
@@ -1334,6 +1419,24 @@ mod tests {
         assert!(!m.builtin && m.has_save && !m.running);
         assert_eq!((m.id.as_str(), m.title.as_str(), m.size, m.save_size), ("molly", "몰리", 1000, 60));
     }
+
+    #[test]
+    fn rf_packets_and_image() {
+        let mut d = vec![1u8, 0, 1, 0, 12, 0, 2, 0, 0, 0, 1, 2, 3, 4, 5, 6];
+        d.extend_from_slice(b"N261224R12\0\0\0\0\0\0");
+        let i = RfInfo::parse(&d).unwrap();
+        assert_eq!((i.state, i.chip, i.mac, i.version.as_str()), (RfInfo::READY, RF_CHIP_NRF52840, [1, 2, 3, 4, 5, 6], "N261224R12"));
+        assert!(RfInfo::parse(&d[..31]).is_err());
+        let s = RfStat::parse(&[4, 100, 0x74, 0, 71, 0, 31, 0, 0x10, 0x27, 0, 0]).unwrap();
+        assert_eq!((s.phase, s.percent, s.err, s.pages, s.written, s.ms), (RfStat::DONE, 100, 0x74, 71, 31, 10000));
+
+        let mut b = vec![0u8; 0x1000];
+        b[..8].copy_from_slice(&[0xC0, 0x4F, 0x01, 0x20, 0xE1, 0x05, 0, 0]);
+        assert_eq!(rf_image_version(&b).unwrap(), "");
+        b[0x300..0x30A].copy_from_slice(b"N261224R12");
+        assert_eq!(rf_image_version(&b).unwrap(), "N261224R12");
+        b[2] = 0x08; // RP2350 의 스택 자리
+        assert!(rf_image_version(&b).is_err());
+        assert!(rf_image_version(&[0; 16]).is_err());
+    }
 }
-
-

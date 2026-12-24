@@ -22,6 +22,8 @@ pub enum Msg {
     Board(Board),
     /// 끝: Ok(요약) / Err(까닭)
     Done(Result<String, String>),
+    /// 무선 모듈에 보호가 걸려 있다 (뒤이어 Done(Err))
+    ModuleLocked,
 }
 
 #[derive(Debug, Clone)]
@@ -29,6 +31,10 @@ pub struct Board {
     pub port: String,
     pub info: p::Info,
     pub version: p::Version,
+    /// 무선 모듈 (앱이 돌고 있고 기기가 모듈 굽기를 알 때만)
+    pub module: Option<p::RfInfo>,
+    /// 기기에 든 글꼴 자산의 crc (앱이 돌 때만)
+    pub asset_crc: Option<u32>,
 }
 
 /// 보낼 것.
@@ -38,6 +44,10 @@ pub struct Job {
     pub app: Option<Vec<u8>>,
     /// 자산 (M42A, 글꼴)
     pub asset: Option<Vec<u8>>,
+    /// 무선 모듈 이미지 (nRF52840 .bin) — 펌웨어 · 글꼴 뒤에, 앱을 거쳐 굽는다
+    pub module: Option<Vec<u8>>,
+    /// 모듈에 보호가 걸렸으면 전체를 지우고 굽는다
+    pub unlock: bool,
     /// 견주지 않고 모두 쓴다
     pub full: bool,
     /// 견주기만 (쓰지 않는다)
@@ -314,7 +324,7 @@ impl Link {
     pub fn board(&mut self) -> Result<Board, String> {
         let info = p::Info::parse(&self.ok(p::CMD_INFO, &[], Duration::from_secs(2), "INFO")?)?;
         let version = p::Version::parse(&self.ok(p::CMD_VERSION, &[], Duration::from_secs(2), "VERSION")?)?;
-        Ok(Board { port: self.port_name.clone(), info, version })
+        Ok(Board { port: self.port_name.clone(), info, version, module: None, asset_crc: None })
     }
 }
 
@@ -328,7 +338,55 @@ const USB_NEEDED: &str = "기기를 찾지 못했다 (USB CAFE:4D42 / 4D43 — �
 /// 기기 상태만 읽는다 (USB).
 pub fn probe_now() -> Result<Board, String> {
     let port = find_data_port(&[p::PID_APP, p::PID_BOOT]).ok_or(USB_NEEDED)?;
-    Link::open(&port)?.board()
+    let mut l = Link::open(&port)?;
+    let mut b = l.board()?;
+    app_state(&mut l, &mut b)?;
+    Ok(b)
+}
+
+/// 앱이 돌 때만 알 수 있는 것 (글꼴 · 무선 모듈) 을 채운다. 막 켜졌으면 모듈을 찾을 때까지 조금 기다린다.
+fn app_state(l: &mut Link, b: &mut Board) -> Result<(), String> {
+    if b.info.is_boot() {
+        return Ok(());
+    }
+    let r = l.request(p::CMD_DEV_INFO, &[], 2 * SEC)?;
+    if r.err != 0 {
+        return Ok(()); // 펌웨어 60 전
+    }
+    let d = p::DevInfo::parse(&r.data)?;
+    b.asset_crc = Some(d.asset_crc);
+    if !d.has(p::DEV_FLAG_RF_UPDATE) {
+        return Ok(());
+    }
+    let t0 = Instant::now();
+    loop {
+        let i = p::RfInfo::parse(&l.ok(p::CMD_RF_INFO, &[], 2 * SEC, "RF_INFO")?)?;
+        if i.state != 0 || t0.elapsed() > 3 * SEC {
+            b.module = Some(i);
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// 모듈 상태 한 줄: `N261224R12 · nRF52840 · AA:BB:…`.
+pub fn module_text(i: &p::RfInfo) -> String {
+    match i.state {
+        p::RfInfo::READY => {
+            let mac: Vec<String> = i.mac.iter().map(|b| format!("{b:02X}")).collect();
+            let chip = if i.chip == p::RF_CHIP_NRF52840 { "nRF52840".to_string() } else { format!("chip {}", i.chip) };
+            format!("{} · {chip} · {}", i.version, mac.join(":"))
+        }
+        0 => "looking…".into(),
+        3 => "writing…".into(),
+        _ => "no answer (비었거나 다른 펌웨어 — 구우면 된다)".into(),
+    }
+}
+
+/// 모듈 이미지 한 줄 설명.
+pub fn module_desc(b: &[u8]) -> Result<String, String> {
+    let v = p::rf_image_version(b)?;
+    Ok(format!("{} · {} KB · crc {:08X}", if v.is_empty() { "판 모름" } else { &v }, b.len() / 1024, p::crc32(b)))
 }
 
 fn chan_sink(tx: &Sender<Msg>, ctx: &eframe::egui::Context) -> impl Fn(Msg) {
@@ -372,6 +430,8 @@ pub type Sink<'a> = &'a dyn Fn(Msg);
 
 struct Ctx<'a> {
     sink: Sink<'a>,
+    /// 전체 진행 막대에서 이 일의 몫 (시작, 폭)
+    part: (f32, f32),
 }
 
 impl Ctx<'_> {
@@ -379,7 +439,7 @@ impl Ctx<'_> {
         (self.sink)(Msg::Log(s.into()));
     }
     fn progress(&self, f: f32, s: impl Into<String>) {
-        (self.sink)(Msg::Progress(f, s.into()));
+        (self.sink)(Msg::Progress(self.part.0 + self.part.1 * f, s.into()));
     }
     fn board(&self, b: Board) {
         (self.sink)(Msg::Board(b));
@@ -477,8 +537,133 @@ fn write_target(l: &mut Link, t: &Target, blocks: &[usize], c: &Ctx, base: f32, 
     Ok(())
 }
 
+/// 펌웨어 · 글꼴 (부트로더) 다음에 무선 모듈 (앱).
 fn run(job: &Job, sink: Sink) -> Result<String, String> {
-    let c = Ctx { sink };
+    if let Some(m) = &job.module {
+        p::rf_image_version(m)?; // 잘못 고른 파일이면 아무것도 시작하기 전에 멈춘다
+    }
+    let fw = job.app.is_some() || job.asset.is_some();
+    let mut out = Vec::new();
+    if fw || job.module.is_none() {
+        out.push(run_fw(job, &Ctx { sink, part: (0.0, if job.module.is_some() { 0.5 } else { 1.0 }) })?);
+    }
+    if let Some(m) = &job.module {
+        let part = if fw { (0.5, 0.5) } else { (0.0, 1.0) };
+        out.push(run_module(m, job, &Ctx { sink, part }).map_err(|e| match out.first() {
+            Some(done) => format!("{e}  (펌웨어 · 글꼴은 됐다: {done})"),
+            None => e,
+        })?);
+    }
+    Ok(out.join(" · "))
+}
+
+/// 무선 모듈 굽기 (펌웨어 `tools/rf.py flash` 와 같음): 이미지를 앱에 모두 보내면 앱이 SWD 로 다른 4 KB 만 쓴다.
+fn run_module(img: &[u8], job: &Job, c: &Ctx) -> Result<String, String> {
+    let port = find_data_port(&[p::PID_APP, p::PID_BOOT]).ok_or(USB_NEEDED)?;
+    let mut l = Link::open(&port)?;
+    let mut b = l.board()?;
+    if b.info.is_boot() {
+        return Err("무선 모듈은 앱이 돌 때만 굽는다 — 기기가 부트로더에 있다 (펌웨어를 같이 보내거나 RESET)".into());
+    }
+    app_state(&mut l, &mut b)?;
+    let Some(now) = b.module.clone() else {
+        return Err("기기 펌웨어가 무선 모듈 굽기 (V261224R12) 전이다 — 펌웨어부터 올린다".into());
+    };
+    c.board(b.clone());
+    let ver = p::rf_image_version(img)?;
+    let ver = if ver.is_empty() { "판 모름".to_string() } else { ver };
+    let old = if now.state == p::RfInfo::READY { now.version.clone() } else { "답 없음".into() };
+    c.log(format!("module: 기기 {old} · 파일 {ver} ({} KB)", img.len() / 1024));
+    if job.check_only {
+        c.progress(1.0, "견주기 끝");
+        let same = if old == ver { "판이 같다" } else { "판이 다르다" };
+        return Ok(format!("module {old} → {ver}: {same} (내용은 구울 때 4 KB 마다 견준다)"));
+    }
+
+    let fail = |e: u16| {
+        let hint = match e {
+            0x0070 => " — 모듈이 답하지 않는다 (SWD)",
+            p::ERR_RF_LOCKED => " — 모듈에 보호가 걸려 있다. 전체를 지우고 굽기를 켜야 한다",
+            0x0072 => " — nRF52840 이미지가 아니다",
+            0x0073 => " — 이미 굽는 중이다. 잠시 뒤 다시",
+            0x0074 => " — 쓰기 실패. 다시 구우면 된다",
+            0x0075 => " — 구웠지만 모듈이 답하지 않는다 (다른 펌웨어인가)",
+            _ => "",
+        };
+        if e == p::ERR_RF_LOCKED {
+            (c.sink)(Msg::ModuleLocked);
+        }
+        Err(format!("무선 모듈: err 0x{e:04X} {}{hint}", p::err_name(e)))
+    };
+    // 1. 보내기 (기기 PSRAM 에 모은다)
+    let max = p::DevInfo::parse(&l.ok(p::CMD_DEV_INFO, &[], 2 * SEC, "DEV_INFO")?)?.max_data as usize;
+    let piece = max.clamp(68, 1024) - 4;
+    let mut d = (img.len() as u32).to_le_bytes().to_vec();
+    d.extend_from_slice(&p::crc32(img).to_le_bytes());
+    d.extend_from_slice(&p::RF_CHIP_NRF52840.to_le_bytes());
+    d.extend_from_slice(&(if job.unlock { p::RF_UNLOCK } else { 0 }).to_le_bytes());
+    let r = l.request(p::CMD_RF_BEGIN, &d, 5 * SEC)?;
+    if r.err != 0 {
+        return fail(r.err);
+    }
+    let n = img.len().div_ceil(piece);
+    let mut err = 0u16;
+    let r = l.pipe(
+        p::CMD_RF_DATA,
+        n,
+        5 * SEC,
+        &mut |i| {
+            let off = i * piece;
+            let mut d = (off as u32).to_le_bytes().to_vec();
+            d.extend_from_slice(&img[off..(off + piece).min(img.len())]);
+            d
+        },
+        &mut |i, r| {
+            if r.err != 0 {
+                err = r.err;
+                return Err(String::new());
+            }
+            if i % 16 == 0 {
+                c.progress(0.15 * (i + 1) as f32 / n as f32, "module 보내기");
+            }
+            Ok(())
+        },
+    );
+    if let Err(e) = r {
+        let _ = l.request(p::CMD_RF_ABORT, &[], 2 * SEC);
+        return if err != 0 { fail(err) } else { Err(e) };
+    }
+    // 2. 굽기 — 여기부터는 선이 빠져도 기기가 끝까지 한다
+    let r = l.request(p::CMD_RF_END, &[], 10 * SEC)?;
+    if r.err != 0 {
+        return fail(r.err);
+    }
+    let t0 = Instant::now();
+    let st = loop {
+        let s = p::RfStat::parse(&l.ok(p::CMD_RF_STAT, &[], 10 * SEC, "RF_STAT")?)?;
+        match s.phase {
+            p::RfStat::WRITE => c.progress(0.15 + 0.8 * s.percent as f32 / 100.0, format!("module 쓰기 {} % ({} / {} 페이지 다름)", s.percent, s.written, s.pages)),
+            p::RfStat::BOOT => c.progress(0.96, "모듈이 다시 뜨기를 기다리는 중"),
+            _ => break s,
+        }
+        if t0.elapsed() > 120 * SEC {
+            return Err("무선 모듈: 120 초가 지나도 끝나지 않았다".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    app_state(&mut l, &mut b)?;
+    if st.phase != p::RfStat::DONE {
+        c.board(b);
+        return fail(st.err);
+    }
+    let new = b.module.as_ref().map(|i| i.version.clone()).unwrap_or_default();
+    c.board(b);
+    c.log(format!("module: {} / {} 페이지 씀, {:.1} s, 지금 {new}", st.written, st.pages, st.ms as f32 / 1000.0));
+    c.progress(1.0, "끝");
+    Ok(if st.written == 0 { "무선 모듈도 같다".into() } else { format!("무선 모듈 {new} 됨") })
+}
+
+fn run_fw(job: &Job, c: &Ctx) -> Result<String, String> {
     let mut targets = Vec::new();
     if let Some(img) = &job.app {
         p::AppTag::parse(img)?;
@@ -494,7 +679,8 @@ fn run(job: &Job, sink: Sink) -> Result<String, String> {
 
     let port = find_data_port(&[p::PID_APP, p::PID_BOOT]).ok_or(USB_NEEDED)?;
     let mut l = Link::open(&port)?;
-    let b = l.board()?;
+    let mut b = l.board()?;
+    app_state(&mut l, &mut b)?;
     c.log(format!("연결: {port}  {} {} [{}]", b.info.name, b.info.version, if b.info.is_boot() { "BOOT" } else { "APP" }));
     c.board(b.clone());
 
@@ -517,7 +703,7 @@ fn run(job: &Job, sink: Sink) -> Result<String, String> {
     }
     if todo.as_ref().is_some_and(|t| t.is_empty()) {
         c.progress(1.0, "바뀐 것이 없다");
-        return Ok("기기와 같다 — 보낼 것 없음".into());
+        return Ok("펌웨어 · 글꼴은 이미 같다".into());
     }
     if job.check_only {
         c.progress(1.0, "견주기 끝");
@@ -562,7 +748,7 @@ fn run(job: &Job, sink: Sink) -> Result<String, String> {
     for (i, bl) in &todo {
         let base = 0.08 + 0.82 * done as f32 / total as f32;
         let span = 0.82 * bl.len() as f32 / total as f32;
-        write_target(&mut l, &targets[*i], bl, &c, base, span)?;
+        write_target(&mut l, &targets[*i], bl, c, base, span)?;
         done += bl.len();
     }
 
@@ -573,7 +759,8 @@ fn run(job: &Job, sink: Sink) -> Result<String, String> {
     std::thread::sleep(Duration::from_millis(300));
     let port = wait_port(&[p::PID_APP], Duration::from_secs(20)).ok_or("앱 포트 (CAFE:4D42) 가 나타나지 않았다")?;
     let mut l = Link::open(&port)?;
-    let b = l.board()?;
+    let mut b = l.board()?;
+    app_state(&mut l, &mut b)?;
     let s = format!("{} {}", b.info.name, b.info.version);
     c.log(format!("앱: {s}"));
     c.board(b);
@@ -799,7 +986,7 @@ fn ble_cli() -> Result<String, String> {
 
 /// `mono42-studio device info | check | update [--fw FILE] [--fonts FILE|builtin] [--full]`.
 pub fn cli(args: &[String]) -> Result<String, String> {
-    let usage = "device info | check | update [--fw mono42-fw-app.bin] [--fonts asset.bin|builtin] [--full]\n\
+    let usage = "device info | check | update [--fw mono42-fw-app.bin] [--fonts asset.bin|builtin] [--full] [--module zephyr.bin [--unlock]]\n\
                  device hw | games | store | install PROJECT_DIR [--to sd|flash|ram] | run [ID] [--to …] | game-rm ID [--keep-save] [--to …] | save-get ID OUT | save-put ID FILE | save-del ID | get PATH OUT | shot OUT.png\n\
                  device ble            BLE 로 보이는 기기\n\
                  device --ble …        USB 대신 BLE 로 (check · update 는 USB 만)";
@@ -829,12 +1016,21 @@ pub fn cli(args: &[String]) -> Result<String, String> {
                 });
             }
             "--full" => job.full = true,
+            "--module" => job.module = Some(std::fs::read(it.next().ok_or(usage)?).map_err(|e| format!("--module: {e}"))?),
+            "--unlock" => job.unlock = true,
             _ => return Err(usage.into()),
         }
     }
+    let last = std::cell::RefCell::new(String::new());
     let print = |m: Msg| match m {
         Msg::Log(s) => println!("{s}"),
-        Msg::Progress(f, s) => println!("  {:3.0}% {s}", f * 100.0),
+        Msg::Progress(f, s) => {
+            let line = format!("  {:3.0}% {s}", f * 100.0);
+            if *last.borrow() != line {
+                println!("{line}");
+                *last.borrow_mut() = line;
+            }
+        }
         _ => {}
     };
     match sub {
@@ -842,7 +1038,7 @@ pub fn cli(args: &[String]) -> Result<String, String> {
             let b = if ble { Link::open_within(crate::ble::PREFIX, BLE_FIND)?.board()? } else { probe_now()? };
             let i = &b.info;
             Ok(format!(
-                "port {}\n{} {} [{}] cmd_ver {}\nfirmware {} · {} B · crc {:08X}\nboot 0x{:08X} {} KB · app 0x{:08X} max {} KB · fonts 0x{:08X} {} KB",
+                "port {}\n{} {} [{}] cmd_ver {}\nfirmware {} · {} B · crc {:08X}\nboot 0x{:08X} {} KB · app 0x{:08X} max {} KB · fonts 0x{:08X} {} KB\nmodule {}",
                 b.port,
                 i.name,
                 i.version,
@@ -856,7 +1052,8 @@ pub fn cli(args: &[String]) -> Result<String, String> {
                 i.firm_addr,
                 i.max_fw_size / 1024,
                 i.data_addr,
-                i.data_size / 1024
+                i.data_size / 1024,
+                b.module.as_ref().map_or("-".into(), module_text)
             ))
         }
         "check" | "update" => {

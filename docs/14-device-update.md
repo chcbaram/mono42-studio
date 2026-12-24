@@ -55,11 +55,32 @@ DATA 포트를 열 때 DTR 을 켠다 — 기기 런처 상단 바의 Studio 연
 
 ![](images/device-update.png)
 
-- DEVICE: 붙은 기기 (앱 / 부트로더) · 펌웨어 버전 · 포트, Refresh
-- SEND FW: 켜기 · 경로 · Browse… · 파일 설명 (버전 · 크기 · CRC, 틀리면 빨강)
-- SEND FONTS: **Built-in fonts (Studio)** (기본 — Studio 에 든 글꼴로 만든 묶음, 항목 이름 · 크기 · CRC, Save as… 로 asset.bin 저장) 또는 **File** (펌웨어 도구가 만든 asset.bin 등)
-- 경로 · 글꼴 출처는 저장된다 (`device_fw_bin` · `device_asset_bin` · `device_asset_file`)
-- Check (견주기만) · Update · Close, 진행 막대 · 결과 · 기록. 하는 중에는 닫히지 않는다
+표 하나로 본다: 체크 · **ON DEVICE** (기기 것) · **NEW** (보낼 것) · same / update · File….
+
+| 줄 | 기기 것 | 보낼 것 |
+|---|---|---|
+| Firmware | 앱 판 | `mono42-fw-app.bin` |
+| Fonts | 자산 crc | 「Studio 내장」 (기본) 또는 File… 로 고른 asset.bin (「내장」 단추로 되돌림) |
+| Wireless | 모듈 판 (비었거나 다른 펌웨어면 no answer) | 모듈 이미지 (아래 「무선 모듈」) |
+
+- NEW 를 가리키면 경로 · 크기 · crc. 종류가 다른 파일은 빨간 not firmware · not fonts · not nRF52840, 못 읽으면 can't read (가리키면 까닭) 이고 체크할 수 없다
+- same / update 는 판과 crc 로 본다 (모듈은 판만). 실제로는 보낼 때 블록마다 견준다
+- DETAILS (접어 둠): Write all blocks · 내장 글꼴 저장 · 기록. 견주기만 하는 Check 는 표가 대신해서 창에서 뺐다 (명령줄에는 있음)
+- 경로 · 글꼴 출처는 저장된다 (`device_fw_bin` · `device_asset_bin` · `device_asset_file` · `device_rf_bin`). `MONO42_FW_BIN` 등으로 채운 시험용 경로는 저장하지 않는다
+- 하는 중에는 닫히지 않는다
+
+## 무선 모듈 (nRF52840) — 펌웨어 35-5 · V261224R12 부터
+
+Device update 창의 Wireless 줄 또는 `--module FILE`. 파일은 mono42 저장소 `firmware/mono42-rf-nrf52` 의 빌드 결과 `zephyr.bin` (플래시 0 부터). 정본은 mono42 `firmware/docs/35-ble.md` 8절, 참조 `tools/rf.py`.
+
+- 펌웨어 · 글꼴과 같이 고르면 **그것을 먼저** 하고 앱으로 돌아온 뒤 모듈을 굽는다 (모듈은 부트로더가 아니라 앱이 SWD 로 굽는다)
+- 이미지를 기기 PSRAM 에 모두 보내고 (RF_BEGIN · DATA · END, crc 확인) 기기가 4 KB 마다 견줘 다른 곳만 쓴다. **RF_END 뒤에는 선이 빠져도 끝까지 굽는다.** 진행은 RF_STAT 100 ms 마다
+- 보내기 전에 파일을 본다: 벡터 (스택이 nRF52840 SRAM 안 · 리셋 주소가 이미지 안) · 992 KB 까지 → RP2350 펌웨어를 잘못 고르면 여기서 멈춘다. 판은 이미지 안의 `N261224R12` 글자에서 찾는다
+- Check 는 판 글자만 견준다 (내용을 읽는 명령이 없다). 내용은 구울 때 견준다
+- 보호가 걸린 모듈 (RF_LOCKED 0x0071) 이면 「Erase the whole module first」 가 나타난다 (명령은 `--unlock`). 모듈의 등록까지 모두 지운다
+- flags b15 `RF_UPDATE` 가 없으면 (옛 펌웨어) 펌웨어부터 올리라고 한다. BLE 로는 안 된다 (USB_ONLY)
+
+실측 (2026-12-24, V261224R17 · N261224R12, 283 KB): 같은 이미지 4.0 s (0 / 71 페이지), 31 페이지 다름 8.8 s. 출고 펌웨어를 구우면 RF_BOOT 로 알리고, 답 없는 모듈에 다시 구우면 살아난다. 확인 못 함: 보호가 걸린 모듈 · 완전히 빈 모듈.
 
 ## 명령줄
 
@@ -67,6 +88,7 @@ DATA 포트를 열 때 DTR 을 켠다 — 기기 런처 상단 바의 Studio 연
 mono42-studio device info
 mono42-studio device check  --fw build/mono42-fw-app.bin --fonts builtin   # builtin = Studio 내장 글꼴로 만든 묶음
 mono42-studio device update --fw build/mono42-fw-app.bin --fonts asset.bin [--full]
+mono42-studio device update --module zephyr.bin [--unlock]                  # 무선 모듈
 ```
 
 창과 같은 코드 (`device::run`) 를 쓴다.
