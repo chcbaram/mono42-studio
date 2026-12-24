@@ -37,7 +37,8 @@ void m42_draw_frame_end(void);
 
 /* ── 게임 저장 (m42_save.c) ── */
 /* 새 VM 에 `save` 표를 만들고 저장 파일(M42_SAVE_FILE)을 읽는다. 파일이 깨졌으면 기록에 알리고 빈 저장으로. */
-void m42_save_open(lua_State *l, m42_read_fn reader, void *ctx);
+/* temp = 1: 파일을 읽지도 쓰지도 않는다 (2인용 — 저장은 기기마다 다르다). */
+void m42_save_open(lua_State *l, m42_read_fn reader, void *ctx, int temp);
 /* 바뀐 것이 있으면 파일로 쓴다. force = 0 이면 M42_SAVE_EVERY 프레임에 한 번까지만. 오류는 기록에 남긴다. */
 void m42_save_flush(lua_State *l, int force, uint32_t frame);
 
@@ -55,6 +56,7 @@ void m42_ui_open(lua_State *l);
 int  m42_ui_frame(lua_State *l);
 /* draw() 뒤에 대화창 · 메뉴를 그 위에 그린다. */
 void m42_ui_draw(lua_State *l);
+void m42_ui_reset(lua_State *l);
 
 /* ── 소리 (m42_snd.c) ── `snd` 표. 채널 · 음성을 비운다 */
 void m42_snd_open(lua_State *l);
@@ -65,5 +67,17 @@ void m42_midi_reset(void);
 void m42_midi_sample(void);
 void m42_midi_register(lua_State *l); /* snd 표가 맨 위에 있을 때 */
 void m42_io_open(lua_State *l);
+
+/* ── 기기 둘이 같이 (m42_net.c) ── `net` 표 */
+void m42_net_open(lua_State *l);
+int  m42_net_lockstep(void); /* 버튼 맞추기 중 (mode "input") */
+void m42_net_vm_load(void);  /* 난수 씨앗을 정하는 자리 */
+int  m42_net_frame_begin(lua_State *l, int fps); /* update 앞. -1 = 오류 (메시지가 스택 맨 위) */
+void m42_net_frame_end(void);                    /* update 뒤, draw 앞 */
+
+/* ── m42_btn.c ── */
+void     m42_input_reset(void);
+uint32_t m42_rnd_state(void);
+void     m42_rnd_swap(void); /* 계산용 ↔ 그리기용 난수 (2인용) */
 
 #endif /* M42_INTERNAL_H_ */

@@ -16,7 +16,7 @@
  *   font([name]) -> 이전 이름   font_height() -> 줄 높이
  *   sprite(name, {"..##..", ...} 또는 [[ 줄들 ]]) -> w, h   spr(name,x,y,[{flip=bool, flipy=bool, scale=n}])
  *   sprite_capture(name, x, y, w, h, [{key=0|1}]) -> w, h   (지금 화면 → 스프라이트)
- *   btn(k)  btnp(k)        k = "up" "down" "left" "right" "a" "b" "start" "select" (또는 0..7)
+ *   btn(k, [p])  btnp(k, [p])   p = 1 (생략) · 2 번 사람 (net),  k = "up" "down" "left" "right" "a" "b" "start" "select" (또는 0..7)
  *   touch() touchp() touchr() -> x, y (닿아 있음 · 막 닿음 · 막 뗌) 아니면 nil
  *   vibrate(ms | {켬, 끔, …}, [세기])  vibrating()  tilt() -> x, y, z   date()   (m42_io.c)
  *   time()  frame()  rnd([n])  log(fmt, ...)  print(...)
@@ -532,8 +532,15 @@ static int l_spr(lua_State *l)
 
 /* ── 입력 · 시간 · 난수 · 기록 ── */
 
-static int l_btn(lua_State *l)  { lua_pushboolean(l, m42_btn(check_btn(l, 1))); return 1; }
-static int l_btnp(lua_State *l) { lua_pushboolean(l, m42_btnp(check_btn(l, 1))); return 1; }
+/* p 를 빼면 1 번 사람 (내 버튼이 아니다 — 2인용에서 두 기기의 뜻이 같아야 한다) */
+static int check_player(lua_State *l, int i)
+{
+  lua_Integer p = luaL_optinteger(l, i, 1);
+  luaL_argcheck(l, p >= 1 && p <= M42_PLAYERS, i, "player: 1 or 2");
+  return (int)p;
+}
+static int l_btn(lua_State *l)  { lua_pushboolean(l, m42_btn_p(check_btn(l, 1), check_player(l, 2))); return 1; }
+static int l_btnp(lua_State *l) { lua_pushboolean(l, m42_btnp_p(check_btn(l, 1), check_player(l, 2))); return 1; }
 static int push_touch(lua_State *l, int (*f)(int *, int *))
 {
   int x, y;
@@ -760,6 +767,7 @@ static void set_error(const char *where)
   lua_pop(L, 1);
   running = 0;
   m42_log("ERROR %s", err_msg);
+  m42_net_quit(M42_NET_END_ERROR); /* 상대에게 알린다 (2인용일 때만) */
 }
 
 /* 전역 함수 name 이 있으면 부른다. 0 성공. */
@@ -809,6 +817,7 @@ int m42_vm_load(const char *src, size_t len, const char *name)
   m42_log_clear();
   m42_font_use("default");
   m42_rnd_seed(0);
+  m42_net_vm_load(); /* 2인용이면 방 주인의 씨앗으로 */
   strip_bytes = 0;
   err_msg[0]  = '\0';
   frames      = 0;
@@ -847,12 +856,13 @@ int m42_vm_load(const char *src, size_t len, const char *name)
 #endif
   interrupted = 0;
   /* 저장 파일도 명령 수 한도 안에서 읽는다 (파일 안의 끝없는 반복) */
-  m42_save_open(L, reader, reader_ctx);
+  m42_save_open(L, reader, reader_ctx, m42_net_lockstep()); /* 2인용: 저장은 기기마다 달라 빈 것으로, 파일에 쓰지도 않는다 */
   m42_map_open(L);
   m42_iso_open(L);
   m42_ui_open(L);
   m42_snd_open(L);
   m42_io_open(L);
+  m42_net_open(L);
   instr_frame = 0;
 
   char chunk[64];
@@ -890,6 +900,11 @@ int m42_vm_frame(void)
   if (frames > 0) m42_vibe_advance(1000 / fps);
   frames++;
   m42_draw_frame_begin();
+  if (m42_net_frame_begin(L, fps) < 0)
+  {
+    set_error("net: ");
+    return 1;
+  }
   /* 대화창 · 메뉴 · ui.run 이 열려 있으면 그쪽이 입력을 받고, 게임 update() 는 쉰다 */
   int u = m42_ui_frame(L);
   if (u < 0)
@@ -898,8 +913,14 @@ int m42_vm_frame(void)
     return 1;
   }
   if (u == 0 && call_global("update")) return 1;
-  if (call_global("draw")) return 1;
-  m42_ui_draw(L);
+  m42_net_frame_end(); /* 검사는 그리기 앞에서 닫는다: draw() 안의 net.check 는 넣지 않는다 */
+  /* 2인용에서 그리기는 기기마다 달라도 된다 (카메라): rnd() 를 불러도 계산 쪽 난수가 움직이지 않게 따로 쓴다 */
+  int swap = m42_net_lockstep();
+  if (swap) m42_rnd_swap();
+  int bad = call_global("draw");
+  if (!bad) m42_ui_draw(L);
+  if (swap) m42_rnd_swap();
+  if (bad) return 1;
   m42_save_flush(L, 0, frames);
   m42_clock_tick(fps);
   instr_last = instr_frame;

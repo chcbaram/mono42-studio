@@ -26,6 +26,7 @@ MONO42(RP2350B 휴대용 게임기, 4.2″ RLCD 400×300 1비트)용 게임을 �
 | [11-playdate.md](11-playdate.md) | **Playdate 게임 옮기기**: 다른 점, 순서 (`tools/pd2m42.py` · 호환 층 `playdate.lua`), 조사한 후보 · 라이선스, 1-Bit Fantasy 시험 결과 (호환 층 대응표 · 힙 590 KB) |
 | [12-device-speed.md](12-device-speed.md) | **기기 속도 실측** (Pico 2): hook → 타이머, 그리기 바이트 단위, 스프라이트 비트 평면, C `poly` 전후, SRAM 실행 · 오버클럭, 메모리 배치 (SRAM 먼저 · PSRAM), `OPS_BUDGET` 근거 (`tools/pico-bench/`) |
 | [14-device-update.md](14-device-update.md) | **기기 업데이트 · 기기 CLI**: Device ▸ Device update… (펌웨어 · 글꼴 자산을 USB 로, 64 KB 블록 견주기), `mono42-studio device` 명령, 글꼴 자산 M42A 만들기 (`mono42-studio asset`), 기기 연결 · Device games (게임 넣기 · 지우기 · 저장), 패킷 프로토콜 (`crates/proto`), 아래 패널 DEVICE CLI 탭 |
+| [15-net.md](15-net.md) | **기기 둘이 같이 하기 `net`**: Lua 함수, 지킬 것, 어긋남 맞추기, 시뮬레이터 두 개 (`run --link` · 두 번째 창), 시험 결과 |
 | [13-cover.md](13-cover.md) | **게임 표지**: 카트의 `cover.pbm` (PBM P4 200×150 1비트, cart.json `cover`), ai-img 로 생성 → `tools/png2cover.py` |
 
 ## 지금 상태 (2026-12-06)

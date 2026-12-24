@@ -86,9 +86,10 @@ void m42_tilt_set(int x_mg, int y_mg, int z_mg)
 
 void m42_tilt(int *x_mg, int *y_mg, int *z_mg)
 {
-  if (x_mg) *x_mg = tilt_x;
-  if (y_mg) *y_mg = tilt_y;
-  if (z_mg) *z_mg = tilt_z;
+  int off = m42_net_lockstep(); /* 2인용: 놓은 판 */
+  if (x_mg) *x_mg = off ? 0 : tilt_x;
+  if (y_mg) *y_mg = off ? 0 : tilt_y;
+  if (z_mg) *z_mg = off ? 1000 : tilt_z;
 }
 
 void m42_clock_set(int64_t sec)
@@ -112,7 +113,7 @@ void m42_clock_tick(int fps)
 int m42_clock(int64_t *sec)
 {
   if (sec) *sec = clk_base + clk_frames / clk_fps;
-  return clk_ok;
+  return clk_ok && !m42_net_lockstep(); /* 2인용: 두 기기의 시계가 달라 모르는 것으로 */
 }
 
 /* 1970-01-01 부터 날 수 → 년 · 월 · 일 (그레고리력, H. Hinnant civil_from_days) */

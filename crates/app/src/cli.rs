@@ -10,7 +10,7 @@ use crate::shell::{self, Buttons};
 use crate::sim::Sim;
 
 pub const NEW_USAGE: &str = "usage: new DIR [--template NAME] [--title TITLE]";
-pub const RUN_USAGE: &str = "usage: run DIR [--frames N] [--press SPEC] [--png FILE] [--scale N] [--wav FILE] [--trace MS] [--profile FROM-TO|all]";
+pub const RUN_USAGE: &str = "usage: run DIR [--frames N] [--press SPEC] [--png FILE] [--scale N] [--wav FILE] [--trace MS] [--profile FROM-TO|all]\n       run DIR --link SPEC|random[:SEED] [--press SPEC|random[:SEED]] [--frames N] [--data TEXT] [--delay 1-3] [--lag MS] [--jitter MS] [--loss PERCENT] [--pace 1] [--png FILE]";
 
 /// 옵션 이름 → 값. `--flag VALUE` 꼴만.
 fn opts(args: &[String], usage: &str, allowed: &[&str]) -> Result<(String, Vec<(String, String)>), String> {
@@ -129,9 +129,29 @@ impl Press {
 /// 프로젝트를 Sim 에 불러온다 (require 용 파일 묶음 + 첫 파일). 앱과 `run` 이 같이 쓴다.
 /// `use_save`: 프로젝트의 저장 파일(`save.m42`)에서 이어 한다 (Studio 플레이). 창 없이 시험할 때는 늘 빈 저장 (같은 입력 → 같은 결과).
 pub fn load_project(sim: &mut Sim, p: &Project, override_file: Option<(&str, &str)>, use_save: bool) {
-    let mut files = p.lua_files();
+    let Bundle { files, entry, fps } = bundle(p, override_file);
     // 음성 (snd.voice): 폴더 프로젝트는 파일을 그때그때 조금씩 읽고, 메모리 프로젝트는 묶음에 넣어 둔다
     sim.set_sound_root(p.dir.clone());
+    let src = files.get(&entry).map(|d| String::from_utf8_lossy(d).into_owned());
+    sim.fps = fps;
+    match src {
+        Some(src) => {
+            let save = if use_save { p.read(mono42_runtime_sys::SAVE_FILE) } else { None };
+            sim.load_files(files, save, &src, &entry)
+        }
+        None => sim.fail(format!("entry {entry} not found")),
+    }
+}
+
+/// 게임을 돌리는 데 드는 것 (두 번째 시뮬레이터에도 이대로 보낸다: net.rs).
+pub struct Bundle {
+    pub files: std::collections::BTreeMap<String, Vec<u8>>,
+    pub entry: String,
+    pub fps: u32,
+}
+
+pub fn bundle(p: &Project, override_file: Option<(&str, &str)>) -> Bundle {
+    let mut files = p.lua_files();
     if p.dir.is_none() {
         files.extend(p.sound_files());
     }
@@ -140,16 +160,7 @@ pub fn load_project(sim: &mut Sim, p: &Project, override_file: Option<(&str, &st
             files.insert(path.to_string(), text.as_bytes().to_vec());
         }
     }
-    let entry = p.cart.entry.clone();
-    let src = files.get(&entry).map(|d| String::from_utf8_lossy(d).into_owned());
-    sim.fps = p.cart.fps.clamp(1, 60);
-    match src {
-        Some(src) => {
-            let save = if use_save { p.read(mono42_runtime_sys::SAVE_FILE) } else { None };
-            sim.load_files(files, save, &src, &entry)
-        }
-        None => sim.fail(format!("entry {entry} not found")),
-    }
+    Bundle { files, entry: p.cart.entry.clone(), fps: p.cart.fps.clamp(1, 60) }
 }
 
 /// 한 번 돌린 결과 (`run` 명령 · MCP `sim_run` · `sim_explore` 가 같이 쓴다).
@@ -418,8 +429,55 @@ pub fn parse_profile(s: &str, frames: u32) -> Result<(u32, u32), String> {
     }
 }
 
+/// `run DIR --link SPEC`: 시뮬레이터 둘을 이어 돌리고 (2인용으로 바로 시작) 두 계산이 같은지 본다.
+fn link_run(dir: &str, o: &[(String, String)], theirs: &str) -> Result<(String, bool), String> {
+    use crate::net;
+    let num = |k: &str, d: u32| get(o, k).map_or(Ok(d), |s| s.parse::<u32>().map_err(|_| format!("bad {k}")));
+    let frames = num("--frames", 600)?;
+    let delay = num("--delay", 1)?.clamp(1, 3) as u8;
+    let lag = net::Lag { ms: num("--lag", 0)?, jitter: num("--jitter", 0)?, loss: num("--loss", 0)?.min(100) };
+    net::Input::parse(theirs)?; // 두 번째 쪽에서 틀리면 알아보기 어렵다
+    let mine = net::Input::parse(get(o, "--press").unwrap_or(""))?;
+    let p = Project::open(Path::new(dir))?;
+    let data = get(o, "--data").unwrap_or("").as_bytes().to_vec();
+    let start = net::Start::new(&p, None, mono42_runtime_sys::NET_INPUT, data, delay, lag);
+    let r = net::run_linked(&start, frames, mine, theirs, num("--pace", 0)? != 0)?;
+    let ok = r.ok(frames);
+    let mut out = String::new();
+    for (n, s) in [(1, &r.a), (2, &r.b)] {
+        for l in s.log.iter().filter(|l| !l.starts_with("── ")) {
+            out.push_str(&format!("P{n}| {l}\n"));
+        }
+    }
+    for (n, s) in [(1, &r.a), (2, &r.b)] {
+        out.push_str(&format!(
+            "-- P{n}: {} frames · check {:04x} · waited {} · resync {}{}\n",
+            s.frames, s.check, s.late, s.resyncs,
+            if s.ended != 0 { format!(" · {}", net::end_text(s.ended)) } else { String::new() }
+        ));
+        if let Some(e) = &s.error {
+            out.push_str(&format!("-- P{n} ERROR\n{e}\n"));
+        }
+    }
+    out.push_str(&format!(
+        "-- {} · screens {} · {:.1} s\n",
+        if ok { "IN SYNC" } else { "NOT IN SYNC" },
+        if r.a.screen == r.b.screen { "same" } else { "differ" },
+        r.secs
+    ));
+    if let Some(png) = get(o, "--png") {
+        let scale: usize = num("--scale", 2)?.clamp(1, 8) as usize;
+        std::fs::write(png, encode_png(&r.fb, scale)).map_err(|e| format!("{png}: {e}"))?;
+        out.push_str(&format!("-- screen (P1): {png}\n"));
+    }
+    Ok((out, ok))
+}
+
 pub fn run_cmd(args: &[String]) -> Result<(String, bool), String> {
-    let (dir, o) = opts(args, RUN_USAGE, &["--frames", "--press", "--png", "--scale", "--wav", "--trace", "--profile"])?;
+    let (dir, o) = opts(args, RUN_USAGE, &["--frames", "--press", "--png", "--scale", "--wav", "--trace", "--profile", "--link", "--data", "--delay", "--lag", "--jitter", "--loss", "--pace"])?;
+    if let Some(theirs) = get(&o, "--link") {
+        return link_run(&dir, &o, theirs);
+    }
     let trace: Option<f32> = get(&o, "--trace").map(|s| s.parse().map_err(|_| "bad --trace (ms)")).transpose()?;
     let frames: u32 = get(&o, "--frames").map_or(Ok(120), |s| s.parse()).map_err(|_| "bad --frames")?;
     let scale: usize = get(&o, "--scale").map_or(Ok(2), |s| s.parse()).map_err(|_| "bad --scale")?;

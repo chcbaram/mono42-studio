@@ -37,6 +37,60 @@ pub struct DrawStat {
     pub polys: u32,
 }
 
+/// `net.start` 의 data · `net.send` 한 번의 최대 크기 (`M42_NET_DATA_MAX`).
+pub const NET_DATA_MAX: usize = 200;
+/// `net.start` 의 mode.
+pub const NET_INPUT: u8 = 0;
+pub const NET_MSG: u8 = 1;
+
+/// 끝난 까닭 (`M42_NET_END_*`).
+pub const NET_END_STOP: u8 = 1;
+pub const NET_END_LEFT: u8 = 2;
+pub const NET_END_LOST: u8 = 3;
+pub const NET_END_DESYNC: u8 = 4;
+pub const NET_END_ERROR: u8 = 5;
+
+/// 연결 상태 (`m42_net_stat_t`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NetStat {
+    pub on: u8,
+    pub mode: u8,
+    pub me: u8,
+    pub ended: u8,
+    pub peer_paused: u8,
+    pub syncing: u8,
+    pub wait_ms: u32,
+    pub frame: u32,
+    pub late: u32,
+    pub resyncs: u32,
+    pub check: u16,
+}
+
+/// [`Vm::net_step`] 의 답.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetStep {
+    /// 연결이 없다
+    Off,
+    /// 버튼이 들어갔다: [`Vm::net_frame`]
+    Ready,
+    /// 상대 버튼을 기다린다: 조금 뒤에 다시
+    Wait,
+    /// 끝났다 (까닭 = `net_stat().ended`)
+    Ended,
+}
+
+/// 연결 정보 (`m42_net_cfg_t`). 두 쪽이 `me` · `peer` 말고는 같아야 한다.
+#[derive(Debug, Clone)]
+pub struct NetCfg {
+    pub mode: u8,
+    pub me: u8,
+    pub delay: u8,
+    pub seed: u32,
+    pub data: Vec<u8>,
+    pub peer: String,
+}
+
 pub mod ffi {
     use std::ffi::{c_char, c_int, c_void};
 
@@ -47,6 +101,28 @@ pub mod ffi {
     /// `m42_stream_fn`: 음성 파일을 조금씩 읽을 때.
     pub type StreamFn =
         unsafe extern "C" fn(ctx: *mut c_void, path: *const c_char, offset: u32, buf: *mut c_void, len: u32) -> c_int;
+
+    /// `m42_net_send_fn`: 상대에게 보낼 메시지.
+    pub type SendFn = unsafe extern "C" fn(ctx: *mut c_void, msg: *const u8, len: c_int) -> c_int;
+
+    /// `m42_net_cfg_t`
+    #[repr(C)]
+    pub struct NetCfgRaw {
+        pub mode: u8,
+        pub me: u8,
+        pub delay: u8,
+        pub seed: u32,
+        pub data: *const c_char,
+        pub data_len: u16,
+        pub peer: *const c_char,
+    }
+    /// `m42_net_req_t`
+    #[repr(C)]
+    pub struct NetReqRaw {
+        pub mode: u8,
+        pub data_len: u16,
+        pub data: [u8; super::NET_DATA_MAX],
+    }
 
     unsafe extern "C" {
         pub fn m42_api_version() -> u32;
@@ -82,6 +158,17 @@ pub mod ffi {
         pub fn m42_vm_set_reader(f: Option<ReadFn>, ctx: *mut c_void);
         pub fn m42_vm_set_writer(f: Option<WriteFn>, ctx: *mut c_void);
         pub fn m42_vm_save_flush();
+        pub fn m42_net_set_sender(f: Option<SendFn>, ctx: *mut c_void);
+        pub fn m42_net_begin(cfg: *const NetCfgRaw) -> c_int;
+        pub fn m42_net_end();
+        pub fn m42_net_recv(msg: *const u8, len: c_int);
+        pub fn m42_net_lost();
+        pub fn m42_net_pause(on: c_int);
+        pub fn m42_net_quit(why: c_int);
+        pub fn m42_net_poll();
+        pub fn m42_net_step(buttons: u8, now_ms: u32) -> c_int;
+        pub fn m42_net_request(r: *mut NetReqRaw) -> c_int;
+        pub fn m42_net_stat(s: *mut super::NetStat);
         pub fn m42_snd_mix(out: *mut i16, n: c_int);
         pub fn m42_snd_set_stream(f: Option<StreamFn>, ctx: *mut c_void);
     }
@@ -196,6 +283,15 @@ unsafe extern "C" fn write_save(_ctx: *mut c_void, path: *const c_char, data: *c
     0
 }
 
+/// 상대에게 보낼 메시지 (런타임이 넣고, 호스트가 [`Vm::net_take_out`] 으로 꺼내 나른다).
+static NET_OUT: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+
+unsafe extern "C" fn net_send(_ctx: *mut c_void, msg: *const u8, len: c_int) -> c_int {
+    let m = unsafe { std::slice::from_raw_parts(msg, len as usize) }.to_vec();
+    NET_OUT.lock().unwrap_or_else(|e| e.into_inner()).push(m);
+    0
+}
+
 /// 내장 글꼴 (`runtime/fonts/README.md`). 런타임은 데이터를 복사하지 않고 가리키므로 `'static` 이어야 한다.
 pub const BUILTIN_FONTS: &[(&str, &[u8])] = &[
     ("galmuri9", include_bytes!("../../../runtime/fonts/galmuri9.m42f")),
@@ -219,6 +315,7 @@ fn register_builtin_fonts() {
         }
         unsafe { ffi::m42_vm_set_reader(Some(read_file), std::ptr::null_mut()) };
         unsafe { ffi::m42_vm_set_writer(Some(write_save), std::ptr::null_mut()) };
+        unsafe { ffi::m42_net_set_sender(Some(net_send), std::ptr::null_mut()) };
         unsafe { ffi::m42_snd_set_stream(Some(stream_file), std::ptr::null_mut()) };
     });
 }
@@ -326,6 +423,73 @@ impl Vm {
 
     pub fn close(&mut self) {
         unsafe { ffi::m42_vm_close() }
+    }
+
+    // ── 기기 둘이 같이 (docs/15-net.md) ──
+
+    /// 상대와 붙었다. mode 가 [`NET_INPUT`] 이면 이어서 게임을 처음부터 [`Vm::load`].
+    pub fn net_begin(&mut self, c: &NetCfg) -> Result<(), String> {
+        NET_OUT.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let peer = std::ffi::CString::new(c.peer.replace('\0', "")).unwrap_or_default();
+        let raw = ffi::NetCfgRaw {
+            mode: c.mode,
+            me: c.me,
+            delay: c.delay,
+            seed: c.seed,
+            data: c.data.as_ptr() as *const c_char,
+            data_len: c.data.len() as u16,
+            peer: peer.as_ptr(),
+        };
+        if unsafe { ffi::m42_net_begin(&raw) } == 0 { Ok(()) } else { Err("net: bad settings".into()) }
+    }
+    /// 연결 정리. `net.stop(글)` 로 끝났으면 다음에 불러오는 게임이 `net.data()` 로 그 글을 받는다.
+    pub fn net_end(&mut self) {
+        unsafe { ffi::m42_net_end() }
+    }
+    /// 이번 프레임의 내 버튼을 넣고, 계산해도 되는지 묻는다.
+    pub fn net_step(&mut self, buttons: u8, now_ms: u32) -> NetStep {
+        match unsafe { ffi::m42_net_step(buttons, now_ms) } {
+            1 => NetStep::Ready,
+            2 => NetStep::Wait,
+            3 => NetStep::Ended,
+            _ => NetStep::Off,
+        }
+    }
+    /// [`NetStep::Ready`] 뒤의 한 프레임 (버튼은 `net_step` 이 넣었다).
+    pub fn net_frame(&mut self) -> Result<(), String> {
+        let (down, x, y) = self.touch.map_or((0, 0, 0), |(x, y)| (1, x, y));
+        unsafe { ffi::m42_touch_set(down, x, y) };
+        if self.running() && unsafe { ffi::m42_vm_frame() } == 0 { Ok(()) } else { Err(self.error()) }
+    }
+    pub fn net_recv(&mut self, msg: &[u8]) {
+        unsafe { ffi::m42_net_recv(msg.as_ptr(), msg.len() as c_int) }
+    }
+    /// 보낼 메시지를 모두 꺼낸다 (차례대로 나른다).
+    pub fn net_take_out(&mut self) -> Vec<Vec<u8>> {
+        unsafe { ffi::m42_net_poll() };
+        std::mem::take(&mut *NET_OUT.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+    pub fn net_lost(&mut self) {
+        unsafe { ffi::m42_net_lost() }
+    }
+    pub fn net_pause(&mut self, on: bool) {
+        unsafe { ffi::m42_net_pause(on as c_int) }
+    }
+    pub fn net_quit(&mut self, why: u8) {
+        unsafe { ffi::m42_net_quit(why as c_int) }
+    }
+    /// 게임이 `net.start` 를 불렀나: (mode, data).
+    pub fn net_request(&mut self) -> Option<(u8, Vec<u8>)> {
+        let mut r = ffi::NetReqRaw { mode: 0, data_len: 0, data: [0; NET_DATA_MAX] };
+        if unsafe { ffi::m42_net_request(&mut r) } == 0 {
+            return None;
+        }
+        Some((r.mode, r.data[..r.data_len as usize].to_vec()))
+    }
+    pub fn net_stat(&self) -> NetStat {
+        let mut s = NetStat::default();
+        unsafe { ffi::m42_net_stat(&mut s) };
+        s
     }
 
     pub fn running(&self) -> bool {
@@ -923,6 +1087,180 @@ mod tests {
         assert_eq!(vm.drain_log(), vec!["400 300", "false", "false"]);
         vm.frame(0).unwrap();
         assert_eq!((vm.pixel(0, 0), vm.pixel(399, 1), vm.pixel(200, 299)), (0, 1, 1));
+    }
+
+    // ── net (docs/15-net.md) ── 상대는 내가 보낸 버튼 메시지를 되돌려 주는 것으로 흉내 낸다 (같은 계산을 한 셈)
+
+    fn net_cfg(mode: u8) -> NetCfg {
+        NetCfg { mode, me: 1, delay: 1, seed: 77, data: b"hello".to_vec(), peer: "AB".into() }
+    }
+    /// n 프레임. 되돌리기 전에 `f` 가 메시지를 고친다.
+    fn net_run(vm: &mut Vm, n: u32, f: impl Fn(&mut Vec<u8>)) -> NetStep {
+        let mut last = NetStep::Off;
+        for i in 0..n {
+            last = vm.net_step(1, i);
+            for mut m in vm.net_take_out() {
+                if m[0] == 1 {
+                    f(&mut m);
+                    vm.net_recv(&m);
+                }
+            }
+            if last == NetStep::Ready {
+                vm.net_frame().unwrap();
+            }
+        }
+        last
+    }
+
+    #[test]
+    fn net_start_is_a_request_and_single_player_has_one_player() {
+        let mut vm = Vm::lock();
+        vm.load(
+            "function update() log('%s %s %d %s', tostring(btn('up')), tostring(btn('up', 2)), net.me(), tostring(net.on()))
+             net.start{ data = 'x=1' } end",
+            "t.lua",
+        )
+        .unwrap();
+        vm.frame(1).unwrap();
+        assert_eq!(vm.drain_log(), ["true false 1 false"]);
+        assert_eq!(vm.net_request(), Some((NET_INPUT, b"x=1".to_vec())));
+        assert_eq!(vm.net_request(), None);
+        assert!(vm.load("btn('up', 3)", "t.lua").unwrap_err().contains("player: 1 or 2"));
+    }
+
+    #[test]
+    fn net_lockstep_hides_device_inputs_and_keeps_the_save_file() {
+        let mut vm = Vm::lock();
+        vm.set_clock(1000);
+        vm.set_save(Some(b"return { best = 7 }".to_vec()));
+        vm.net_begin(&net_cfg(NET_INPUT)).unwrap();
+        vm.set_touch(Some((10, 10)));
+        vm.set_tilt(0.5, 0.0);
+        vm.load(
+            "function update()
+               if frame() == 2 then
+                 save.set('best', 1)
+                 log('%s %s %s %d %s', tostring(touch()), tostring(date()), net.data(), tilt() * 1000 // 1, tostring(save.get('best')))
+                 log('%s %s', tostring(btn('up', 1)), tostring(btn('down', 2)))
+               end
+               if frame() == 40 then net.stop('bye') end
+             end",
+            "t.lua",
+        )
+        .unwrap();
+        let end = net_run(&mut vm, 60, |m| m[3] = 2); // 상대는 아래를 누른다
+        assert_eq!(end, NetStep::Ended);
+        assert_eq!(vm.drain_log(), ["nil nil hello 0 1", "true true"]);
+        assert_eq!(vm.net_stat().ended, NET_END_STOP);
+        vm.net_end();
+        vm.flush_save();
+        // 다시 1인용: 저장이 그대로고 net.stop 의 글을 한 번만 받는다
+        let one = "log('%s %s %s', tostring(save.get('best')), tostring(net.data()), tostring(net.on()))";
+        vm.load(one, "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), ["7 bye false"]);
+        assert!(vm.take_save().is_none(), "2인용의 저장이 파일로 가면 안 된다");
+        vm.load(one, "t.lua").unwrap();
+        assert_eq!(vm.drain_log(), ["7 nil false"]);
+        vm.set_touch(None);
+        vm.set_tilt(0.0, 0.0);
+    }
+
+    #[test]
+    fn net_same_seed_same_random_and_draw_does_not_move_it() {
+        let mut vm = Vm::lock();
+        let mut run = |draw: &str| {
+            vm.net_begin(&net_cfg(NET_INPUT)).unwrap();
+            let src = format!("function update() if frame() == 5 then log('%d %d', rnd(1000000), math.random(1000000)) end end function draw() {draw} end");
+            vm.load(&src, "t.lua").unwrap();
+            net_run(&mut vm, 12, |_| {});
+            vm.net_quit(NET_END_LEFT);
+            vm.net_end();
+            vm.drain_log()
+        };
+        let a = run("");
+        assert_eq!(a.len(), 1);
+        assert_eq!(a, run("rnd() math.random(5)"));
+    }
+
+    #[test]
+    fn net_desync_resyncs_from_net_save_or_ends() {
+        let mut vm = Vm::lock();
+        let game = "x = 0 function update() x = x + 1 net.check(x) end";
+        for (more, ended, resyncs) in
+            [("function net_save() return tostring(x) end function net_load(s) x = tonumber(s) end", 0, 1), ("", NET_END_DESYNC, 0)]
+        {
+            vm.net_begin(&net_cfg(NET_INPUT)).unwrap();
+            vm.load(&format!("{game} {more}"), "t.lua").unwrap();
+            net_run(&mut vm, 60, |m| {
+                if m[1] == 20 {
+                    m[4] ^= 1; // 한 번 다른 검사 값
+                }
+            });
+            let st = vm.net_stat();
+            assert_eq!((st.ended, st.resyncs), (ended, resyncs), "{:?}", vm.drain_log());
+            vm.net_quit(NET_END_LEFT);
+            vm.net_end();
+        }
+    }
+
+    #[test]
+    fn net_waits_then_gives_up_and_pause_stops_the_clock() {
+        let mut vm = Vm::lock();
+        vm.net_begin(&net_cfg(NET_INPUT)).unwrap();
+        vm.load("function update() end", "t.lua").unwrap();
+        net_run(&mut vm, 10, |_| {});
+        assert_eq!(vm.net_step(0, 100), NetStep::Ready);
+        vm.net_frame().unwrap();
+        vm.net_take_out(); // 이번 버튼부터 상대에게 가지 않는다
+        while vm.net_step(0, 100) == NetStep::Ready {
+            vm.net_frame().unwrap();
+        }
+        assert_eq!(vm.net_step(0, 1100), NetStep::Wait);
+        assert_eq!(vm.net_stat().wait_ms, 1000);
+        vm.net_recv(&[4, 1]); // 상대가 멈췄다
+        assert_eq!(vm.net_step(0, 60_000), NetStep::Wait);
+        assert_eq!(vm.net_step(0, 90_000), NetStep::Wait);
+        vm.net_recv(&[4, 0]);
+        assert_eq!(vm.net_step(0, 90_000), NetStep::Wait);
+        assert_eq!(vm.net_step(0, 95_001), NetStep::Ended);
+        assert_eq!(vm.net_stat().ended, NET_END_LOST);
+        vm.net_end();
+    }
+
+    #[test]
+    fn net_bad_messages_end_the_link() {
+        let mut vm = Vm::lock();
+        for bad in [&[1u8, 9, 0, 0, 0, 0][..], &[1, 1], &[2, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF], &[3, 0, 0, 1]] {
+            vm.net_begin(&net_cfg(NET_INPUT)).unwrap();
+            vm.load("", "t.lua").unwrap();
+            vm.net_recv(bad);
+            assert_eq!(vm.net_stat().ended, NET_END_LOST, "{bad:?}");
+            vm.net_end();
+        }
+        vm.net_recv(&[1, 0, 0, 0, 0, 0]); // 끝난 뒤에 와도 괜찮다
+    }
+
+    #[test]
+    fn net_msg_mode_sends_and_receives_text() {
+        let mut vm = Vm::lock();
+        vm.net_begin(&net_cfg(NET_MSG)).unwrap();
+        vm.load(
+            "function init() log('%s', tostring(net.send('hi'))) end
+             function update() local m = net.recv() if m then log('%s from %s', m, net.peer()) end end",
+            "t.lua",
+        )
+        .unwrap();
+        assert_eq!(vm.net_take_out(), [b"\x06hi".to_vec()]);
+        vm.net_recv(b"\x06one");
+        vm.net_recv(b"\x06two");
+        for t in 0..3 {
+            assert_eq!(vm.net_step(0, t), NetStep::Ready);
+            vm.net_frame().unwrap();
+        }
+        assert_eq!(vm.drain_log(), ["true", "one from AB", "two from AB"]);
+        vm.net_lost();
+        assert_eq!(vm.net_step(0, 9), NetStep::Ended);
+        vm.net_end();
     }
 
     #[test]

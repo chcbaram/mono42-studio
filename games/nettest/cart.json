@@ -1,0 +1,11 @@
+{
+  "id": "nettest",
+  "title": "둘이 별 줍기",
+  "author": "BARAM",
+  "version": "0.1.0",
+  "api": 1,
+  "fps": 27,
+  "entry": "main.lua",
+  "template": "blank",
+  "builtin": false
+}

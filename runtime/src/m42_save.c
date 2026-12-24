@@ -31,6 +31,7 @@ static m42_write_fn writer;
 static void        *writer_ctx;
 static size_t       total; /* 모든 줄의 대략 크기 (M42_SAVE_MAX 검사) */
 static int          dirty;
+static int          no_file; /* 2인용: 파일을 읽지도 쓰지도 않는다 */
 static uint32_t     last_flush;
 static char         err_buf[96];
 
@@ -427,7 +428,7 @@ static int read_file(lua_State *l)
   return 0;
 }
 
-void m42_save_open(lua_State *l, m42_read_fn reader, void *ctx)
+void m42_save_open(lua_State *l, m42_read_fn reader, void *ctx, int temp)
 {
   static const luaL_Reg fns[] = {
     { "set", l_save_set }, { "get", l_save_get }, { "keys", l_save_keys }, { "clear", l_save_clear }, { NULL, NULL },
@@ -436,12 +437,13 @@ void m42_save_open(lua_State *l, m42_read_fn reader, void *ctx)
   lua_setfield(l, LUA_REGISTRYINDEX, SAVE_KEY);
   total      = 0;
   dirty      = 0;
+  no_file    = temp;
   last_flush = 0u - M42_SAVE_EVERY; /* 첫 저장은 바로 */
   luaL_newlib(l, fns);
   lua_setglobal(l, "save");
 
   size_t      len = 0;
-  const char *src = reader ? reader(ctx, M42_SAVE_FILE, &len) : NULL;
+  const char *src = reader && !temp ? reader(ctx, M42_SAVE_FILE, &len) : NULL;
   if (src == NULL) return;
   if (len > M42_SAVE_MAX + 1024)
   {
@@ -492,7 +494,7 @@ static int write_file(lua_State *l)
 
 void m42_save_flush(lua_State *l, int force, uint32_t frame)
 {
-  if (!dirty || !writer) return;
+  if (!dirty || !writer || no_file) return;
   if (!force && frame - last_flush < M42_SAVE_EVERY) return;
   dirty      = 0;
   last_flush = frame;

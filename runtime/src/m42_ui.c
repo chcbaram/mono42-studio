@@ -565,13 +565,19 @@ static int l_busy(lua_State *l)
 static int l_close(lua_State *l)
 {
   if (co_thread(l) == l) return luaL_error(l, "ui.close: can't close the running ui.run script from inside");
+  m42_ui_reset(l);
+  return 0;
+}
+
+/* 열린 대화창 · 메뉴 · ui.run 을 모두 닫는다 (2인용에서 다시 맞출 때) */
+void m42_ui_reset(lua_State *l)
+{
   close_dialog(l);
   close_menu(l);
   unref(l, &ui.done);
   unref(l, &ui.co);
   ui.wait    = 0;
   ui.co_wait = 0;
-  return 0;
 }
 
 /* ui.font([name]) → 이전 이름 — 대화창 · 메뉴 글꼴 ("default" · "galmuri11" · "galmuri11b" · "galmuri9" · "neodgm") */

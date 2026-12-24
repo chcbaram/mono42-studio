@@ -47,6 +47,7 @@
 | `src/m42_snd.c` | 소리 `snd.*`: 합성 4 채널 + WAV 음성 채널 + 악기 음 8 개, `m42_snd_mix` (아래 "소리") |
 | `src/m42_midi.c` | MIDI 파일 재생 `snd.midi` · `snd.midi_time` (아래 "MIDI 파일 재생") |
 | `src/m42_io.c` | 진동 `vibrate` · 기울기 `tilt` (아래 "진동 · 기울기") |
+| `src/m42_net.c` | 기기 둘이 같이 `net.*`: 프레임 맞추기 · 어긋남 검사 ([15-net.md](15-net.md)) |
 | `src/m42_internal.h` | 맵 · 대화창 · 저장 · 소리 · 진동을 m42_lua.c 에 잇는 내부 헤더 (`m42_*_open`) |
 | `fonts/` | 내장 `.m42f` 글꼴 (Galmuri 9 · 11, OFL). `.c` 없음 — 호스트가 등록 |
 | `lua/src/` | Lua 5.4.9 원본. 쓰지 않는 `lua.c luac.c linit.c liolib.c loslib.c loadlib.c ldblib.c` 는 뺐다 |
@@ -70,6 +71,7 @@
 | 아이소 세상 | `iso.new` `w:style` `w:set` `w:draw` | 칸마다 블록 모양, 어떤 각도에서든 깊이 순으로 한 번에 그리기 (움직이는 것은 그 사이에 Lua 함수로) |
 | 대화창 · 메뉴 | `ui.dialog` `ui.menu` `ui.ask` `ui.run` | 초상화 대화 · 고르기, 차례대로 쓰는 이벤트 |
 | 저장 | `save.set` `save.get` | 기기를 꺼도 남는다 (16 KB) |
+| 둘이 같이 | `net.start` `net.on` `btn(k, p)` `net.check` | 두 기기가 버튼을 주고받으며 같은 게임을 돈다 ([15-net.md](15-net.md)) |
 | 시간 · 난수 | `time` `frame` `fps` `date` `rnd` | 27 fps, 현지 시각 · 날짜 · 요일, 같은 입력 → 같은 결과 |
 | 모듈 · 기록 | `require` `log` `print` | 파일 나누기, Studio 콘솔 · 시험 출력 |
 
@@ -100,7 +102,7 @@
 | `sprite(name, rows)` → w, h | 스프라이트 정의. `rows` = 같은 길이 문자열 목록, 또는 줄바꿈으로 나눈 글 하나 (`[[` … `]]`, 줄 앞뒤 빈칸 · 빈 줄 무시 — 표보다 Lua 메모리가 덜 든다). `#` 검정, `o` 흰색(불투명), `:` 회색 25%, `+` 50%, `%` 75%, 그 밖(`.` 등) 투명. 최대 400×300 (화면 한 장) |
 | `sprite_capture(name, x, y, w, h, [{key = 0 \| 1}])` → w, h | 지금 화면의 사각형을 스프라이트로 (검정 · 흰색 코드, `key` 색 · 화면 밖 = 투명, `clip` 은 따르지 않음). 여러 도형으로 그린 모양을 떠 두고 `spr` 한 번으로 (2026-12-13) |
 | `spr(name, x, y, [{flip=, flipy=, scale=}])` | 스프라이트 그리기. 없는 이름이면 오류 |
-| `btn(k)` / `btnp(k)` | 누르고 있음 / 이번 프레임에 막 눌림. `k` = `"up" "down" "left" "right" "a" "b" "start" "select"` 또는 0~7 |
+| `btn(k, [p])` / `btnp(k, [p])` | 누르고 있음 / 이번 프레임에 막 눌림. `p` = 몇 번 사람 (1 · 2, 생략하면 1, `net` 에서만). `k` = `"up" "down" "left" "right" "a" "b" "start" "select"` 또는 0~7 |
 | `time()` / `frame()` | 불러온 뒤 지난 초 (프레임 수 ÷ fps) / 프레임 수 — 실제 시각이 아니다 |
 | `fps()` → 수 | 초당 프레임 (정수). 게임이 초 · 빠르기를 적을 때 30 을 직접 쓰지 않게 (2026-12-16) |
 | `date()` → 표 | 현지 시각 `{year, month, day, hour, min, sec, wday, yday}` (`wday` 1 = 일요일 … 7 = 토요일). 호스트가 시각을 안 넣었으면 `nil` (아래 "시각") |
@@ -108,6 +110,7 @@
 | `log(fmt, ...)` / `print(...)` | 콘솔 기록. `log` 는 인자가 둘 이상이면 `string.format` |
 | `save.set(k, v)` / `save.get(k, [기본값])` | 게임 저장 (기기를 꺼도 남음). 아래 "게임 저장" |
 | `save.keys()` / `save.clear()` | 저장된 열쇠 목록 (정렬) / 모두 지움 |
+| `net.start` · `net.on` · `net.me` · `net.data` · `net.peer` · `net.check` · `net.stop` · `net.send` · `net.recv` | 2인용 ([15-net.md](15-net.md)) |
 | `require(name)` → 값 | 프로젝트 안 다른 Lua 파일 (`"story"` → `story.lua`, `"data.items"` → `data/items.lua`). 한 번만 실행. 파일은 호스트가 `m42_vm_set_reader` 로 준다 (06 문서) |
 
 표준 라이브러리: `string` · `table` · `math` · `utf8` · `coroutine` · base (단 `dofile` · `loadfile` 없음).

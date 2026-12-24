@@ -52,6 +52,15 @@ pub struct Sim {
     audio_frames: u64,
     /// 지금까지 만든 소리 중 가장 큰 값 (시험 · 통계: 소리가 났나).
     pub audio_peak: i16,
+    /// 상대 시뮬레이터와 이어진 줄 (net.rs). 있으면 두 버튼이 모인 프레임만 돈다.
+    pub(crate) net: Option<crate::net::Wire>,
+    net_loading: bool,
+    net_paused: bool,
+    pub(crate) net_t0: Instant,
+    /// 게임이 `net.start` 를 불렀다: (mode, data). 호스트가 꺼내 상대를 붙인다.
+    pub net_want: Option<(u8, Vec<u8>)>,
+    /// 연결이 끝났다: (mode, 까닭). mode INPUT 이었으면 호스트가 게임을 다시 불러온다.
+    pub net_ended: Option<(u8, u8)>,
 }
 
 /// 창 없이 시험할 때의 시각: 2026-01-01 (목) 09:00:00. 같은 입력이면 같은 결과가 나오게 고정.
@@ -81,7 +90,39 @@ impl Sim {
             audio_made: 0,
             audio_frames: 0,
             audio_peak: 0,
+            net: None,
+            net_loading: false,
+            net_paused: false,
+            net_t0: Instant::now(),
+            net_want: None,
+            net_ended: None,
         }
+    }
+
+    pub(crate) fn vm_net(&mut self) -> &mut Vm {
+        &mut self.vm
+    }
+
+    /// 상대와 붙었다. 바로 이어서 게임을 불러온다 (그 load 는 연결을 끊지 않는다).
+    pub(crate) fn net_start(&mut self, cfg: &mono42_runtime_sys::NetCfg, wire: crate::net::Wire) {
+        self.net_leave();
+        if let Err(e) = self.vm.net_begin(cfg) {
+            self.push(e, true);
+            return;
+        }
+        self.net = Some(wire);
+        self.net_loading = true;
+        self.net_paused = false;
+        self.net_ended = None;
+        self.net_t0 = Instant::now();
+    }
+    pub(crate) fn net_loaded(&mut self) {
+        self.net_loading = false;
+    }
+
+    /// 다음에 화면을 깨울 때까지: 이어져 있으면 온 버튼을 바로 쓰게 짧게.
+    pub fn net_repaint(&self) -> Duration {
+        if self.net.is_some() { Duration::from_millis(4) } else { Duration::from_secs(1) / self.fps.max(1) }
     }
 
     fn push(&mut self, text: String, err: bool) {
@@ -102,6 +143,10 @@ impl Sim {
 
     /// 스크립트를 불러 `init()` 까지. 실패하면 오류를 남기고 멈춘다.
     pub fn load(&mut self, src: &str, name: &str) {
+        if !std::mem::take(&mut self.net_loading) {
+            self.net_leave(); // 하던 2인용은 여기서 끝난다
+        }
+        self.net_want = None;
         self.vm.set_fps(self.fps);
         let r = self.vm.load(src, name);
         self.push(format!("── load {name} ──"), false);
@@ -186,6 +231,13 @@ impl Sim {
 
     /// 지난 시간만큼 게임 프레임을 돌린다. 돌았으면 true (화면을 다시 올려야 함).
     pub fn tick(&mut self, buttons: Buttons, now: Instant) -> bool {
+        if self.net.is_some() {
+            if self.paused != self.net_paused {
+                self.net_paused = self.paused;
+                self.vm.net_pause(self.paused); // 상대에게 「멈췄다」
+            }
+            self.net_pump();
+        }
         if self.paused || !self.vm.running() {
             self.last = None;
             return false;
@@ -196,16 +248,22 @@ impl Sim {
         if !self.pace {
             self.step = base;
         }
-        self.acc = (self.acc + dt).min(self.step * MAX_CATCH_UP);
+        // 이어져 있으면 몰아서 돌지 않는다 (상대를 기다린 뒤 갑자기 빨라 보인다)
+        self.acc = (self.acc + dt).min(self.step * if self.net.is_some() { 1 } else { MAX_CATCH_UP });
         let mut ran = self.vm.frames() == 0; // 첫 프레임은 바로
         if ran {
             self.acc = Duration::ZERO;
-            self.frame(buttons);
-            self.ran_at.push_back(now);
+            ran = self.frame(buttons);
+            if ran {
+                self.ran_at.push_back(now);
+            }
         }
         while self.acc >= self.step && self.vm.running() {
-            self.acc -= self.step;
-            self.frame(buttons);
+            let step = self.step;
+            if !self.frame(buttons) {
+                break; // 상대 버튼을 기다린다: 이 프레임 몫을 그대로 두고 다음 화면 때 다시
+            }
+            self.acc = self.acc.saturating_sub(step);
             self.ran_at.push_back(now);
             ran = true;
         }
@@ -215,9 +273,22 @@ impl Sim {
         ran
     }
 
-    /// 한 프레임 (멈춤 상태의 한 프레임씩에도 쓴다).
-    pub fn frame(&mut self, buttons: Buttons) {
-        if let Err(e) = self.vm.frame(buttons.0) {
+    /// 한 프레임 (멈춤 상태의 한 프레임씩에도 쓴다). 상대 버튼을 기다리느라 못 돌았으면 false.
+    pub fn frame(&mut self, buttons: Buttons) -> bool {
+        if self.net.is_some() {
+            return self.net_frame(buttons);
+        }
+        self.frame_now(buttons, false);
+        true
+    }
+
+    /// `net` = 버튼은 이미 들어갔다 (net_step).
+    pub(crate) fn frame_now(&mut self, buttons: Buttons, net: bool) {
+        let r = if net { self.vm.net_frame() } else { self.vm.frame(buttons.0) };
+        if let Some(w) = self.vm.net_request() {
+            self.net_want = Some(w);
+        }
+        if let Err(e) = r {
             if self.error.is_none() {
                 self.error = Some(e);
             }

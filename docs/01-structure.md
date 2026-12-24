@@ -23,6 +23,7 @@ mono42-studio/
 │  │  │  ├─ terminal.rs    바깥 터미널 창에서 Claude Code 켜기 (macOS .command · Windows wt · Linux)
 │  │  │  ├─ cli.rs         창 없이: new (틀에서 만들기) · run (돌려서 기록 · 오류 · PNG)
 │  │  │  ├─ sim.rs         시뮬레이터: 런타임을 27 fps (cart.json 의 fps) 로 돌리고 기록 · 오류 · 통계를 모음
+│  │  │  ├─ net.rs         시뮬레이터 두 개 잇기 (2인용, 15 문서)
 │  │  │  ├─ shell.rs       시뮬레이터 본체 모양 (노란 MONO42) · 화면 버튼 입력 · 키보드 배치
 │  │  │  ├─ icon.rs        앱 아이콘을 코드로 그림 (PNG · .icns · .ico)
 │  │  │  ├─ theme.rs       레트로 테마 (baram-can-studio 에서 복사)
@@ -49,6 +50,7 @@ mono42-studio/
 ├─ games/
 │  ├─ baram/               「바람의 펌웨어 수련기」 RPG 킷 판 (게임 폴더 — Studio 에서 열면 플레이, 10 문서)
 │  ├─ bugtap/              버그 잡기 — 터치 API 예제 (02 문서 "터치")
+│  ├─ nettest/             둘이 별 줍기 — 2인용 net 시험 (15 문서, 예제 목록에 없음)
 │  ├─ tiltball/            공 굴리기 — 기울기 · 진동 API 예제 (02 문서 "진동 · 기울기")
 │  ├─ blocks/              블록 쌓기 — 떨어지는 블록 퍼즐 (줄 지우기 · 단계)
 │  ├─ bricks/              벽돌 깨기 — 판으로 공을 튕겨 벽돌을 깸 (방향키 · 끌기 · 기울이기)

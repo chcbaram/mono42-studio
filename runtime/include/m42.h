@@ -174,6 +174,11 @@ extern const char *const m42_btn_names[M42_BTN_COUNT];
 void m42_btn_set(uint8_t mask);
 int  m42_btn(int k);   /* 누르고 있음 */
 int  m42_btnp(int k);  /* 이번 프레임에 막 눌림 */
+/* 두 사람 것 (p = 1 · 2). 위의 둘은 1 번. 2인용에서는 m42_net_step 이 넣는다. */
+#define M42_PLAYERS 2
+void m42_btn_set2(uint8_t p1, uint8_t p2);
+int  m42_btn_p(int k, int p);
+int  m42_btnp_p(int k, int p);
 
 /* ── 터치 (m42_btn.c) ──────────────────────────────────────
  * LCD 터치 한 점. 자리는 화면 픽셀 (0..M42_SCREEN_W-1, 0..M42_SCREEN_H-1 로 자름).
@@ -304,6 +309,74 @@ int         m42_midi_play(const char *path, int loop, int vol, int speed, const 
 void        m42_midi_stop(void);
 int         m42_midi_busy(void);
 uint32_t    m42_midi_length_ms(void);
+
+/* ── 기기 둘이 같이 (m42_net.c, docs/15-net.md) ─────────────
+ * 버튼만 주고받아 두 기기가 똑같이 계산한다. 통신은 호스트가: 메시지를 순서대로 · 빠짐없이 나른다. 모두 VM 과 같은 스레드에서.
+ *
+ *   1. 프레임마다 m42_net_request() 를 본다. START 면 상대를 찾고 (방 화면),
+ *      붙으면 m42_net_begin() → mode INPUT 이면 두 기기 모두 게임을 처음부터 m42_vm_load().
+ *   2. 프레임 때마다 m42_net_step(버튼, ms). READY 면 m42_vm_frame(), WAIT 면 조금 뒤에 다시 step (버튼은 이미 갔다).
+ *   3. 온 메시지는 m42_net_recv(), 끊기면 m42_net_lost(), 게임을 멈추면 m42_net_pause(1) (그동안 step 을 부르지 않는다).
+ *   4. ENDED 면 까닭 (stat.ended) 을 보이고 m42_net_end(). mode INPUT 이었으면 게임을 처음부터 다시 불러온다 (1인용).
+ *      보낼 것이 남았을 수 있으니 연결은 조금 뒤에 끊는다 (그동안 m42_net_poll). */
+#ifndef M42_NET_ATTR
+#define M42_NET_ATTR /* 버퍼 약 4.5 KB 를 둘 곳 (펌웨어: PSRAM) */
+#endif
+#define M42_NET_MSG_MAX   208  /* 메시지 하나 */
+#define M42_NET_DATA_MAX  200  /* net.start 의 data · net.send */
+#define M42_NET_STATE_MAX 1024 /* net_save */
+#define M42_NET_NAME_MAX  23
+#define M42_NET_DELAY_MAX 3
+enum { M42_NET_INPUT, M42_NET_MSG };                            /* mode */
+enum { M42_NET_OFF, M42_NET_READY, M42_NET_WAIT, M42_NET_ENDED }; /* m42_net_step */
+enum { M42_NET_REQ_NONE, M42_NET_REQ_START };                   /* m42_net_request */
+enum /* 끝난 까닭 */
+{
+  M42_NET_END_NONE,
+  M42_NET_END_STOP,   /* 게임이 net.stop() */
+  M42_NET_END_LEFT,   /* 상대가 나갔다 (호스트가 m42_net_quit(LEFT)) */
+  M42_NET_END_LOST,   /* 끊겼다 · 5 초 동안 오지 않는다 */
+  M42_NET_END_DESYNC, /* 어긋났는데 맞출 수 없다 */
+  M42_NET_END_ERROR,  /* 한쪽 게임이 오류로 멈췄다 */
+};
+typedef struct
+{
+  uint8_t     mode, me;    /* me: 1 방 주인 · 2 손님 */
+  uint8_t     delay;       /* 버튼을 늦추는 프레임 1 ~ 3, 두 기기가 같게 */
+  uint32_t    seed;        /* 난수 씨앗, 방 주인이 정해 같게 */
+  const char *data;        /* 방 주인의 net.start 가 넘긴 글 (NULL = 없음) */
+  uint16_t    data_len;
+  const char *peer;        /* 상대 이름 */
+} m42_net_cfg_t;
+typedef struct
+{
+  uint8_t  mode;
+  uint16_t data_len;
+  char     data[M42_NET_DATA_MAX];
+} m42_net_req_t;
+typedef struct
+{
+  uint8_t  on, mode, me, ended;
+  uint8_t  peer_paused; /* 상대가 멈췄다 */
+  uint8_t  syncing;     /* 어긋나서 다시 맞추는 중 */
+  uint32_t wait_ms;     /* 상대 버튼을 기다린 시간 (0.5 초를 넘으면 화면에 알린다) */
+  uint32_t frame, late; /* 계산한 프레임 · 그중 기다린 것 */
+  uint32_t resyncs;
+  uint16_t check;       /* 마지막 프레임의 검사 값 */
+} m42_net_stat_t;
+/* 메시지 하나 보내기. 0 = 맡았다, 그 밖 = 바쁘다 (런타임이 들고 있다가 다음 step · poll 에 다시). */
+typedef int (*m42_net_send_fn)(void *ctx, const uint8_t *msg, int len);
+void m42_net_set_sender(m42_net_send_fn fn, void *ctx);
+int  m42_net_begin(const m42_net_cfg_t *cfg); /* 0 성공, -1 값이 틀림 */
+void m42_net_end(void);
+void m42_net_recv(const uint8_t *msg, int len);
+void m42_net_lost(void);
+void m42_net_pause(int on);
+void m42_net_quit(int why); /* 상대에게 알리고 끝낸다 */
+void m42_net_poll(void);    /* 남은 것 보내기 (step 을 부르지 않는 동안) */
+int  m42_net_step(uint8_t buttons, uint32_t now_ms);
+int  m42_net_request(m42_net_req_t *r);
+void m42_net_stat(m42_net_stat_t *s);
 
 /* 스크립트를 불러 init() 까지 부른다 (이전 게임 · 스프라이트는 지운다). 0 성공, 실패면 m42_vm_error. */
 int         m42_vm_load(const char *src, size_t len, const char *name);

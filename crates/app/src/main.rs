@@ -22,6 +22,7 @@ mod info_ui;
 mod link;
 mod perf;
 mod mcp_tools;
+mod net;
 mod project;
 mod release;
 mod setup;
@@ -118,6 +119,14 @@ fn main() -> eframe::Result {
                     eprintln!("{cmd}: {e}");
                     std::process::exit(1);
                 }
+            }
+            return Ok(());
+        }
+        // `mono42-studio peer PORT`: 2인용의 두 번째 시뮬레이터 (net.rs 가 띄운다)
+        Some("peer") => {
+            if let Err(e) = net::peer_cmd(&args[2..]) {
+                eprintln!("peer: {e}");
+                std::process::exit(1);
             }
             return Ok(());
         }

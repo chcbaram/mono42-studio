@@ -178,6 +178,8 @@ pub struct App {
     /// 받은 기기 입력 (컨트롤러 모드 · 연결일 때만)
     dev_input: Option<mono42_proto::Input>,
     sim: Sim,
+    /// 두 번째 창이 붙기를 기다리는 중 (poll_net)
+    net_wait: Option<(crate::net::Start, std::sync::mpsc::Receiver<Result<crate::net::Wire, String>>)>,
     sim_tex: Option<TextureHandle>,
     about: bool,
     mcp_dlg: bool,
@@ -283,6 +285,7 @@ impl App {
             device_target: get(KEY_DEVICE_TARGET).as_deref().and_then(crate::devfiles::Target::parse).unwrap_or(crate::devfiles::Target::Sd),
             dev_sizes: None,
             sim: Sim::new(),
+            net_wait: None,
             sim_tex: None,
             about: false,
             mcp_dlg: false,
@@ -754,6 +757,47 @@ impl App {
         ctx.memory_mut(|m| m.surrender_focus(editor_id()));
     }
 
+    /// 게임의 2인용 (docs/15-net.md): `net.start` 를 부르면 두 번째 창을 띄워 잇고, 끝나면 1인용으로 다시 불러온다.
+    fn poll_net(&mut self, ctx: &egui::Context) {
+        if let Some((mode, data)) = self.sim.net_want.take() {
+            if self.net_wait.is_none() && self.sim.net.is_none() {
+                let (f, e) = (self.open_file.clone(), self.editor.clone());
+                let start =
+                    crate::net::Start::new(&self.project, Some((&f, &e)), mode, data, 1, crate::net::Lag::default());
+                let (tx, rx) = std::sync::mpsc::channel();
+                let (s, wake) = (start.clone(), ctx.clone());
+                std::thread::spawn(move || {
+                    let _ = tx.send(crate::net::spawn(&s, &[], false));
+                    wake.request_repaint();
+                });
+                self.sim.note("net: opening player 2 window", false);
+                self.net_wait = Some((start, rx));
+            }
+        }
+        if let Some((start, rx)) = &self.net_wait {
+            if let Ok(r) = rx.try_recv() {
+                match r {
+                    Ok(wire) => {
+                        let pending = self.sim.flush_save();
+                        start.host(&mut self.sim, wire);
+                        self.sim.note("net: player 2 joined", false);
+                        self.net_wait = None;
+                        self.write_save(pending);
+                    }
+                    Err(e) => {
+                        self.sim.note(format!("net: {e}"), true);
+                        self.net_wait = None;
+                    }
+                }
+            }
+        }
+        if let Some((mode, _)) = self.sim.net_ended.take() {
+            if mode == rt::NET_INPUT && self.sim.error.is_none() {
+                self.run(ctx);
+            }
+        }
+    }
+
     /// 게임이 쓴 저장을 프로젝트의 `save.m42` 로. 자기가 쓴 것을 "바깥 변경" 으로 보지 않게 감시 상태도 맞춘다.
     fn write_save(&mut self, data: Option<Vec<u8>>) {
         let Some(data) = data else { return };
@@ -1111,6 +1155,9 @@ impl App {
                 // 창의 게임을 그 자리에서 이어서 n 프레임 돌린다 (실시간이 아니라 바로). 프레임 번호는 지금부터 0.
                 let press = crate::cli::parse_press(args.get("press").and_then(Value::as_str).unwrap_or(""))?;
                 let n = uint("frames", 30, 900) as u32;
+                if self.sim.net.is_some() {
+                    return Err("2인용으로 이어져 있다 — 시험은 `run DIR --link` 로".into());
+                }
                 if !self.sim.vm().running() {
                     return Err(format!("시뮬레이터가 멈춰 있다: {}", self.sim.error.clone().unwrap_or_default()));
                 }
@@ -2299,6 +2346,10 @@ impl App {
                 ("SIM paused".to_string(), Tone::Warn)
             };
             ui.label(theme::text(ui, s, t));
+            if let Some(n) = self.sim.net_status() {
+                theme::sep(ui);
+                ui.label(theme::text(ui, n, Tone::Ok));
+            }
             theme::sep(ui);
             ui.label(theme::text(ui, format!("LUA {} KB", self.sim.vm().heap_used().div_ceil(1024)), Tone::Normal));
             theme::sep(ui);
@@ -2963,6 +3014,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
+        self.sim.net_leave();
         self.save_current();
         let pending = self.sim.flush_save();
         self.write_save(pending);
@@ -3006,6 +3058,7 @@ impl eframe::App for App {
         }
         self.sim.set_clock(pc_clock() + self.clock_off); // date() = PC 의 현지 시각 (+ STATS 에서 바꾼 만큼)
         self.sim.tick(self.keys | self.mouse, std::time::Instant::now());
+        self.poll_net(ctx);
         let sound = self.sim.take_audio(usize::MAX);
         if self.sound_on && self.sim.running() {
             self.audio.push(&sound);
@@ -3015,7 +3068,7 @@ impl eframe::App for App {
         let saved = self.sim.take_save();
         self.write_save(saved);
         if self.sim.running() {
-            ctx.request_repaint_after(std::time::Duration::from_secs(1) / self.sim.fps);
+            ctx.request_repaint_after(self.sim.net_repaint());
         } else if self.project.dir.is_some() {
             // 멈춰 있어도 파일 감시는 돈다
             ctx.request_repaint_after(WATCH_EVERY);

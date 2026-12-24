@@ -16,6 +16,7 @@ AI 제작은 Claude Code 가 Studio 의 MCP 도구 · `run` 명령으로 한다 
 | 런타임 (C + Lua 5.4, 기기 · PC 같은 소스) | 그리기 · 글꼴 (default · galmuri9 · 11 · 11b · neodgm, 05) · 스프라이트 (400×300, 128 KB) · 맵 · 대화창 · 저장 · 소리 · MIDI · 터치 · 진동 · 기울기 · 시각, Lua 힙 1 MB. `clip` 밖은 계산 안 함, `screen_load(dx, dy, [x, y, w, h])` 밀어서 · 사각형만 되살리기, `pattern_origin` · `sprite_capture` · 아이소 세상 `iso` (C 가 블록 세상을 어떤 각도로든 깊이 순으로) | 02, 05, 09 |
 | AI 도구 | MCP (`sim_run` · `sim_explore` …), `run` 명령 (`--trace` · `--profile` 함수 · 줄 프로파일러), 프로젝트 `CLAUDE.md` | 06, 07, 12 |
 | 예제 (File ▸ Examples) | baram (RPG 킷) · bugtap · tiltball · blocks · bricks · timer · piano · jukebox · **cube** (표지 `cover.pbm` · 진동, 2026-12-18). 기본 펌웨어 내장 여부는 `cart.json` 의 `builtin` (Game info 창 · `tools/builtin-games.py`, 06 문서) 진동은 한 프레임 이하도 켜지게 고침 (02 문서) | 10, `games/*/design.md` |
+| 2인용 `net` | 런타임 `m42_net.c` (버튼만 주고받기 · 어긋남 검사 · 다시 맞추기, 기기와 같은 코드), `run --link` 로 둘을 돌려 견주기, 게임이 `net.start` 를 부르면 두 번째 창. 시험 게임 `games/nettest`. 기기에는 아직 붙이지 않음 (펌웨어 68-4) | 15 |
 | 포팅 도구 | `tools/png2sprite.py` (그림 → 스프라이트), `tools/pd2m42.py` (Playdate 게임), `tools/png2cover.py` (그림 → 표지 `cover.pbm` 200×150 1비트, cart.json `cover`) | 11, 13 |
 | 기기 | 첫 보드 나옴, 펌웨어 (mono42 `firmware/`, 300 MHz · FreeRTOS SMP) 가 런타임을 고정 커밋으로 받아 이식 중 (04 문서 「런타임 가져오기」). 지금까지 런타임을 Pico 2 에서 실측 (`tools/pico-bench/`): hook 없앰 · 그리기 바이트 단위 · 스프라이트 비트 평면 · C `poly` (정수 — double 보다 3.5 배) · `iso` 장면. 게임 기준 **27 fps** (LCD 실측 26.7 Hz, 04 문서 — 게임은 `fps()` 로 읽음). 시뮬레이터 예산 (보수적): 평균 2.5 만 명령 · 한 프레임 4 만 · 플레이 중 힙 160 KB (넘으면 device est 의 Lua 에 작은 PSRAM 배율, 12 문서 「PSRAM 힙」) | 04, 07, 12 |
 | 기기 업데이트 · CLI | Device ▸ Device update… — 로컬 빌드의 펌웨어, 글꼴 자산 (M42A — Studio 내장 글꼴로 직접 만듦, `mkasset.py` 와 같은 바이트 · `mono42-studio asset`) 을 USB CDC 1 패킷으로, 바뀐 64 KB 블록만 (`mono42-studio device info · check · update`). 아래 패널 DEVICE CLI 탭 = 기기 CDC 0 명령줄. Device ▸ Connect (CDC 1 열어 두고 PING · 알림 · 시계) · 도구 줄 (기기 고르기 · TARGET RAM · SD · FLASH (펌웨어 64 R27 — 플래시 설치 · RAM 실행, 크기 검사 · 진행 창) · Run / Stop 한 단추 · Push · Shot · 원격 Touch / Tilt · Mirror (기기 화면 → 시뮬레이터 패널, 펌웨어 V261219R17) · 🎮 Controller (기기 버튼 · 터치 · 기울기로 시뮬레이터, GRAB, 펌웨어 V261219R12), 기기 게임 로그 → CONSOLE, 펌웨어 62) · **Device games…** (기기 게임 목록 · Install / Update 바뀐 파일만 · Delete · 저장 받기 / 넣기 / 지우기, `mono42-studio device games · install`, 펌웨어 60 · 61). 실기기 확인 (2026-12-19) | 14 |
@@ -59,7 +60,8 @@ RP2350B (M33 ×2, 150 MHz, SRAM 520 KB) · 플래시 16 MB · PSRAM 8 MB · ST73
 6. 네이티브 앱 구조 → 게임보이 에뮬레이터 (Peanut-GB, MIT) · Doom (rp2040-doom, GPL 주의 · Freedoom)
 7. **기기 연동 다음 단계** (14 문서, 사용자 대기): 실측 (STATS 의 DEV REAL) 으로 기기 어림 (devspeed) 계수 맞추기 — molly 어림 30.8 ms · 실측 19.9 ms, Device games 창 Install 에 대상 (SD · FLASH) 고르기, 기기 버튼 · 터치로 컨트롤러 모드 손 확인. 됨 (2026-12-19): 연결 · 게임 창 · 도구 줄 · 원격 Touch / Tilt · Controller · Mirror · TARGET RAM / SD / FLASH · 진행 창 · 기기 실측 STATS (DEV REAL · REAL MAX · DEV HEAP)
 8. TODO (보류, 사용자 2026-12-24): 압축해서 보내기 (mono42 `firmware/docs/35-ble.md` 14절). 됨 (2026-12-24, 14 문서): 무선 모듈 업데이트 · GitHub 릴리스에서 받기 · 새 보드 세팅 (부트로더 업데이트도 여기). 새 보드 세팅은 다른 보드에서도 됐다 (사용자 확인), 윈도우 · 통째로 빈 보드는 확인 필요
-9. 필요할 때: Studio 한 / 영 전환, 여러 점 터치, 자이로
+9. **CUBE 2인용** (펌웨어 69 단계, 15 문서): 로봇마다 상태 한 벌 · 꾸밈용 난수는 `draw()` 로 · 스테이지. 고칠 곳은 펌웨어 `firmware/docs/68-device-link.md` 6절
+10. 필요할 때: Studio 한 / 영 전환, 여러 점 터치, 자이로
 
 ## 7. 일하는 방식
 

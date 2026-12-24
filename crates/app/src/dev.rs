@@ -22,15 +22,24 @@ pub struct Shot {
 
 impl Shot {
     pub fn from_env() -> Option<Self> {
-        let path = std::env::var("MONO42_SCREENSHOT").ok().filter(|p| !p.is_empty())?;
-        let ms = std::env::var("MONO42_SCREENSHOT_WAIT_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(1500);
+        Self::from("MONO42_SCREENSHOT")
+    }
+
+    /// 2인용의 두 번째 창 (net.rs): `MONO42_PEER_SCREENSHOT` · `…_WAIT_MS` · `…_HOLD`.
+    pub fn peer_from_env() -> Option<Self> {
+        Self::from("MONO42_PEER_SCREENSHOT")
+    }
+
+    fn from(key: &str) -> Option<Self> {
+        let path = std::env::var(key).ok().filter(|p| !p.is_empty())?;
+        let ms = std::env::var(format!("{key}_WAIT_MS")).ok().and_then(|s| s.parse().ok()).unwrap_or(1500);
         Some(Self {
             path,
             start: Instant::now(),
             wait: Duration::from_millis(ms),
             requested: false,
             done: Arc::new(AtomicBool::new(false)),
-            hold: crate::shell::parse(&std::env::var("MONO42_SCREENSHOT_HOLD").unwrap_or_default()),
+            hold: crate::shell::parse(&std::env::var(format!("{key}_HOLD")).unwrap_or_default()),
             clicks: std::env::var("MONO42_CLICKS")
                 .unwrap_or_default()
                 .split(';')

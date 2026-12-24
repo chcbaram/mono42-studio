@@ -794,6 +794,13 @@
 ** without modifying the main part of the file.
 */
 
+/*
+** MONO42: 두 기기가 같은 계산을 하도록 (m42_net.c) 시각 · 주소로 정하던 씨앗을 고정한다.
+** 글 열쇠의 pairs() 순서와 table.sort 의 같은 값 순서가 켤 때마다 같아진다.
+*/
+#define luai_makeseed(L)	((void)(L), 0x4D343221u)
+#define l_randomizePivot()	(~0u)
+
 
 
 
