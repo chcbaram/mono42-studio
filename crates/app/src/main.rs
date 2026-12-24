@@ -23,6 +23,7 @@ mod link;
 mod perf;
 mod mcp_tools;
 mod project;
+mod release;
 mod shell;
 mod sim;
 mod term;

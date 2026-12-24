@@ -19,6 +19,7 @@ const KEY_FRAME: &str = "device_frame";
 const KEY_FW_BIN: &str = "device_fw_bin";
 const KEY_ASSET_BIN: &str = "device_asset_bin";
 const KEY_RF_BIN: &str = "device_rf_bin";
+const KEY_UPDATE_SRC: &str = "device_update_src";
 /// 글꼴 자산을 파일에서 (true) 또는 Studio 내장 글꼴로 만들어 (false, 기본).
 const KEY_ASSET_FILE: &str = "device_asset_file";
 /// 기기 연결 (CDC 1 을 열어 두고 PING) 을 켜 두었나.
@@ -143,6 +144,8 @@ pub struct App {
     fw_bin: String,
     asset_bin: String,
     rf_bin: String,
+    /// 업데이트 창: GitHub 릴리스에서 (true) · 고른 파일 (false)
+    update_github: bool,
     asset_file: bool,
     /// 기기 연결 (conn.rs) 과 Device games 창.
     conn: crate::conn::Conn,
@@ -256,6 +259,8 @@ impl App {
             fw_bin: get(KEY_FW_BIN).unwrap_or_default(),
             asset_bin: get(KEY_ASSET_BIN).unwrap_or_default(),
             rf_bin: get(KEY_RF_BIN).unwrap_or_default(),
+            // 처음에는 GitHub. 전부터 파일을 골라 쓰던 사람은 그대로 파일
+            update_github: get(KEY_UPDATE_SRC).map_or_else(|| get(KEY_FW_BIN).is_none_or(|v| v.is_empty()), |v| v == "github"),
             asset_file: get(KEY_ASSET_FILE).is_some_and(|v| v == "1"),
             conn: crate::conn::Conn::new(&cc.egui_ctx, get(KEY_DEVICE_CONNECT).is_some_and(|v| v == "1")),
             games_dlg: None,
@@ -357,10 +362,13 @@ impl App {
                 app.asset_bin = f;
                 app.asset_file = true;
             }
+            if let Ok(f) = std::env::var("MONO42_UPDATE_SRC") {
+                app.update_github = f == "github";
+            }
             if let Ok(f) = std::env::var("MONO42_RF_BIN") {
                 app.rf_bin = f;
             }
-            app.update_dlg = Some(crate::update_ui::UpdateDlg::new(app.fw_bin.clone(), app.asset_bin.clone(), app.asset_file, app.rf_bin.clone(), &cc.egui_ctx));
+            app.update_dlg = Some(crate::update_ui::UpdateDlg::new(app.fw_bin.clone(), app.asset_bin.clone(), app.asset_file, app.rf_bin.clone(), app.update_github, &cc.egui_ctx));
         }
         if let Some(e) = open_err {
             app.sim.note(format!("지난 프로젝트를 열지 못함: {e}"), true);
@@ -1681,7 +1689,7 @@ impl App {
             });
             theme::menu_top(ui, "Device", false, false, |ui, m| {
                 if ui.button(m.item("Device update…")).clicked() && self.update_dlg.is_none() {
-                    self.update_dlg = Some(crate::update_ui::UpdateDlg::new(self.fw_bin.clone(), self.asset_bin.clone(), self.asset_file, self.rf_bin.clone(), ui.ctx()));
+                    self.update_dlg = Some(crate::update_ui::UpdateDlg::new(self.fw_bin.clone(), self.asset_bin.clone(), self.asset_file, self.rf_bin.clone(), self.update_github, ui.ctx()));
                 }
                 if ui.button(m.item("Device games…")).clicked() && self.games_dlg.is_none() {
                     if !self.conn.enabled() {
@@ -2911,10 +2919,11 @@ impl eframe::App for App {
         storage.set_string(KEY_RLCD, if self.rlcd_view { "1" } else { "0" }.to_string());
         storage.set_string(KEY_FRAME, if self.device_frame { "1" } else { "0" }.to_string());
         // MONO42_FW_BIN 등으로 채운 시험용 경로는 남기지 않는다
-        if !["MONO42_FW_BIN", "MONO42_ASSET_BIN", "MONO42_RF_BIN"].iter().any(|k| std::env::var_os(k).is_some()) {
+        if !["MONO42_FW_BIN", "MONO42_ASSET_BIN", "MONO42_RF_BIN", "MONO42_UPDATE_SRC"].iter().any(|k| std::env::var_os(k).is_some()) {
             storage.set_string(KEY_FW_BIN, self.fw_bin.clone());
             storage.set_string(KEY_ASSET_BIN, self.asset_bin.clone());
             storage.set_string(KEY_RF_BIN, self.rf_bin.clone());
+            storage.set_string(KEY_UPDATE_SRC, if self.update_github { "github" } else { "files" }.into());
             storage.set_string(KEY_ASSET_FILE, if self.asset_file { "1" } else { "0" }.into());
         }
         storage.set_string(KEY_DEVICE_CONNECT, if self.connect_pref { "1" } else { "0" }.into());
@@ -3065,6 +3074,7 @@ impl eframe::App for App {
             self.fw_bin = d.fw.path.clone();
             self.asset_bin = d.asset.path.clone();
             self.rf_bin = d.module.path.clone();
+            self.update_github = d.github;
             self.asset_file = d.asset_file;
             if !open {
                 self.update_dlg = None;

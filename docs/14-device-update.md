@@ -8,7 +8,7 @@ Studio 에서 USB 로 기기 펌웨어와 글꼴 자산을 올리고 (Device ▸
 |---|---|---|
 | 1 | 로컬 빌드 폴더의 파일을 골라 올림: 펌웨어 `mono42-fw-app.bin` (앱 TAG 포함), 글꼴 자산 (펌웨어 도구가 만든 M42A) | **됨** (2026-12-19) |
 | 2 | 글꼴 자산을 Studio 가 직접 만듦 (`mkasset.py` 와 같은 M42A, Rust) — 아래 「글꼴 자산 만들기」 | **됨** (2026-12-19) |
-| 3 | GitHub 릴리스에서 펌웨어 받기 | 할 일 |
+| 3 | GitHub 릴리스에서 펌웨어 · 글꼴 · 무선 모듈 받기 — 아래 「GitHub 릴리스」 | **됨** (2026-12-24) |
 | 4 | 기기 연결 · 기기 게임 관리 (아래 「기기 연결 · 게임 관리」): Device ▸ Connect (PING), Device games… (게임 넣기 · 업데이트 · 지우기 · 저장) — 펌웨어 60 · 61 | **됨** (2026-12-19) |
 | 5 | 도구 줄: 기기 고르기 · Connect / Disconnect · Scan │ Run · Stop · Push · Shot, 기기 게임 로그를 CONSOLE 로 — 펌웨어 62 | **됨** (2026-12-19) |
 
@@ -55,7 +55,7 @@ DATA 포트를 열 때 DTR 을 켠다 — 기기 런처 상단 바의 Studio 연
 
 ![](images/device-update.png)
 
-표 하나로 본다: 체크 · **ON DEVICE** (기기 것) · **NEW** (보낼 것) · same / update · File….
+표 하나로 본다: 체크 · **ON DEVICE** (기기 것) · **NEW** (보낼 것) · same / update / older · File…. 보낼 것은 **SOURCE** 에서 고른다: GitHub (최신 릴리스) · Files (직접 고른 파일). 아래 표는 Files 일 때.
 
 | 줄 | 기기 것 | 보낼 것 |
 |---|---|---|
@@ -67,7 +67,22 @@ DATA 포트를 열 때 DTR 을 켠다 — 기기 런처 상단 바의 Studio 연
 - same / update 는 판과 crc 로 본다 (모듈은 판만). 실제로는 보낼 때 블록마다 견준다
 - DETAILS (접어 둠): Write all blocks · 내장 글꼴 저장 · 기록. 견주기만 하는 Check 는 표가 대신해서 창에서 뺐다 (명령줄에는 있음)
 - 경로 · 글꼴 출처는 저장된다 (`device_fw_bin` · `device_asset_bin` · `device_asset_file` · `device_rf_bin`). `MONO42_FW_BIN` 등으로 채운 시험용 경로는 저장하지 않는다
+- older = 기기 것이 더 새것 (체크하면 옛 판으로 되돌린다)
 - 하는 중에는 닫히지 않는다
+
+## GitHub 릴리스
+
+펌웨어 저장소가 릴리스마다 이미지와 `manifest.json` 을 올린다 (정본: mono42 `firmware/docs/47-release.md`). 코드는 `crates/app/src/release.rs`.
+
+- 목록 주소는 늘 `…/chcbaram/mono42/releases/latest/download/manifest.json`. GitHub API 를 쓰지 않아 로그인 · 횟수 제한이 없다. 보내는 것은 파일 요청뿐이다 (User-Agent `mono42-studio`)
+- **네트워크는 업데이트 창을 GitHub 로 열거나 Reload 를 누를 때, `--latest` · `device release` 때만** 쓴다. 켤 때 저절로 확인하지 않는다
+- 받은 파일은 크기 · sha256 을 본 뒤 앱 데이터 폴더 `releases/<판>/` 에 두고 다시 쓴다. 목록의 파일 이름은 경로가 될 수 없는 글자만 받는다. 그 뒤는 고른 파일과 같은 검사 (TAG · M42A · 벡터) 와 같은 굽기
+- 기기와 다른 것만 저절로 체크한다. 기기 것이 더 새것이면 (older) 체크하지 않는다
+- 부트로더 (`boot`) 는 표에 없다 — 새 보드 세팅에서 쓴다
+- 출처는 저장된다 (`device_update_src`). 처음은 GitHub, 전부터 펌웨어 파일을 골라 쓰던 사람은 Files
+- 시험: `MONO42_RELEASE_URL=http://127.0.0.1:8000/` (다른 자리의 묶음) · `MONO42_UPDATE_SRC=github|files` (저장하지 않음)
+
+확인 (2026-12-24, 로컬 서버의 묶음): 옛 판 → 새 판 3.3 s, 모두 같으면 체크 없음, 틀린 해시 · 잘린 파일은 거절, 릴리스 없음 · 서버에 못 붙음은 빨간 글. GitHub 의 주소 전달 (리다이렉트) 은 다른 공개 저장소로 확인.
 
 ## 무선 모듈 (nRF52840) — 펌웨어 35-5 · V261224R12 부터
 
@@ -89,6 +104,8 @@ mono42-studio device info
 mono42-studio device check  --fw build/mono42-fw-app.bin --fonts builtin   # builtin = Studio 내장 글꼴로 만든 묶음
 mono42-studio device update --fw build/mono42-fw-app.bin --fonts asset.bin [--full]
 mono42-studio device update --module zephyr.bin [--unlock]                  # 무선 모듈
+mono42-studio device release                                                # 최신 릴리스에 든 것
+mono42-studio device update --latest                                        # 최신 릴리스로 (check 도 됨)
 ```
 
 창과 같은 코드 (`device::run`) 를 쓴다.

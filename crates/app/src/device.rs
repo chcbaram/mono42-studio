@@ -987,6 +987,7 @@ fn ble_cli() -> Result<String, String> {
 /// `mono42-studio device info | check | update [--fw FILE] [--fonts FILE|builtin] [--full]`.
 pub fn cli(args: &[String]) -> Result<String, String> {
     let usage = "device info | check | update [--fw mono42-fw-app.bin] [--fonts asset.bin|builtin] [--full] [--module zephyr.bin [--unlock]]\n\
+                 device update --latest   GitHub 의 최신 릴리스 (펌웨어 · 글꼴 · 무선 모듈) · device release   최신 릴리스 보기\n\
                  device hw | games | store | install PROJECT_DIR [--to sd|flash|ram] | run [ID] [--to …] | game-rm ID [--keep-save] [--to …] | save-get ID OUT | save-put ID FILE | save-del ID | get PATH OUT | shot OUT.png\n\
                  device ble            BLE 로 보이는 기기\n\
                  device --ble …        USB 대신 BLE 로 (check · update 는 USB 만)";
@@ -998,6 +999,11 @@ pub fn cli(args: &[String]) -> Result<String, String> {
     }
     if sub == "ble" {
         return ble_cli();
+    }
+    if sub == "release" {
+        let r = crate::release::latest()?;
+        let files: Vec<String> = r.files.iter().map(|f| format!("{:9} {:11} {:>8} B  {}", f.kind, f.version, f.size, f.name)).collect();
+        return Ok(format!("{} ({})\n{}", r.version, r.date, files.join("\n")));
     }
     if ble && sub != "info" {
         return Err("펌웨어 · 글꼴 업데이트는 USB 케이블로만 된다".into());
@@ -1018,6 +1024,16 @@ pub fn cli(args: &[String]) -> Result<String, String> {
             "--full" => job.full = true,
             "--module" => job.module = Some(std::fs::read(it.next().ok_or(usage)?).map_err(|e| format!("--module: {e}"))?),
             "--unlock" => job.unlock = true,
+            "--latest" => {
+                let r = crate::release::latest()?;
+                println!("GitHub {} ({})", r.version, r.date);
+                let load = |kind: &str| -> Result<Option<Vec<u8>>, String> {
+                    let Some(f) = r.file(kind) else { return Ok(None) };
+                    let path = crate::release::get(&r, f)?;
+                    std::fs::read(&path).map(Some).map_err(|e| format!("{}: {e}", path.display()))
+                };
+                (job.app, job.asset, job.module) = (load("firmware")?, load("fonts")?, load("module")?);
+            }
             _ => return Err(usage.into()),
         }
     }
