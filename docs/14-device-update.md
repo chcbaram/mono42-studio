@@ -290,7 +290,7 @@ USB 케이블 없이 같은 일을 한다: 게임 넣기 · 실행 · 멈춤 · 
 
 창: DEVICE · MODEL (id) · BOARD REV (어디서 읽었나) · SERIAL (공장 일련번호, 없으면 none) · CHIP UID · RUNTIME (rev · API · 화면 · fps · Lua 힙) · FEATURES (켜진 flags 이름, 마우스를 대면 값) · PARTS (부품 · 칩 이름 · 상태 ok 녹색 / fail 빨강 / unknown 노랑 / none 흐림 · attr — MHz, 폭 × 높이, 터치 점, Hz, PSRAM · 플래시 크기). 연결 · Refresh 때 DEV_INFO · 게임 목록 · STORE_INFO 와 같이 다시 읽는다 (`conn::Shared::hw`). 한 칩이 여러 기능이면 (ESP32 = ble · wifi) 같은 chip 이 두 줄로 온다.
 
-실측 (V261219R30, 보드 4FA650B94175F3E0): model 1 · board rev 1 (기본값) · flags 0x00001F3E, 부품 12 — 11 ok, ble (nRF52840) unknown. V261219R31: 시험 공장 기록이 있어 board rev 1 (factory) · serial TEST-0001.
+실측 (V261219R30, 첫 보드): model 1 · board rev 1 (기본값) · flags 0x00001F3E, 부품 12 — 11 ok, ble (nRF52840) unknown. V261219R31: 시험 공장 기록이 있어 board rev 1 (factory) · serial TEST-0001.
 
 공장 설정 쓰기 `DEV_HW_SET` 0x0104 (36 B: magic "M42F" · model_id · hw_rev · rsv · serial 24 · epoch, model_id 0 = 지우기) 는 생산 도구용이라 **Studio 는 상수만 두고 쓰지 않는다** — 넣는다면 확인 단계를 두고 사용자와 정한다.
 
