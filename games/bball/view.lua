@@ -83,16 +83,16 @@ local function turn()
   end
 end
 
--- ── 그림자 (바닥의 원 → 다각형 하나) ──
+-- ── 그림자 ── 바닥의 납작한 원: 둥근 끝의 굵은 선 하나 (꼭짓점 열 개를 Lua 로 계산하면 2대2 에서 1 ms 쯤 든다)
 local SH = {}
-local CIR = {}
-for i = 0, 9 do CIR[i * 2 + 1], CIR[i * 2 + 2] = cos(i * pi / 5), sin(i * pi / 5) end
 function V.shadow(x, y, r, col)
   local X, Y, _, k = v:point(x, y, 0)
   local rx, ry = r * k, r * k * sp
   if ry < 1.2 then ry = 1.2 end
-  for i = 1, 20, 2 do SH[i], SH[i + 1] = X + CIR[i] * rx, Y + CIR[i + 1] * ry end
-  poly(SH, col, true)
+  local e = rx - ry
+  if e < 0 then e = 0 end
+  SH[1], SH[2], SH[3], SH[4], SH[5], SH[6] = X - e, Y, ry, X + e, Y, ry
+  stroke(SH, col)
 end
 
 -- ── 골대 ── 기둥 · 백보드 · 림 뒤쪽 / 림 앞쪽 (공이 그 사이로 지나간다)
@@ -116,8 +116,40 @@ function V.board(solid)
   v:path(IB)
 end
 
+-- 그물이 가만히 있을 때: 반쪽마다 이어진 3D 선 넷 (림 두 줄 · 그물 끝 · 그물 세로줄을 한 붓으로). 보는 각도의 칸이 바뀔 때만 다시 만든다
+local HALF, at = {}, nil
+local function halves()
+  local i0 = floor(-V.yaw / (2 * pi) * NR + 0.5) % NR -- 가까운 쪽 반이 시작하는 마디
+  if i0 == at then return end
+  at = i0
+  for f = 0, 1 do
+    local a, b, e, n, up = {}, {}, {}, {}, true
+    for i = 0, NR // 2 do
+      local w = (i0 + i - f * NR // 2) / NR * 2 * pi
+      local x, y = cos(w), -sin(w)
+      for _, q in ipairs { { a, 0.23, 0 }, { b, 0.23, 0.02 }, { e, 0.13, 0.42 } } do
+        local t = q[1]
+        t[#t + 1], t[#t + 2], t[#t + 3] = HX + x * q[2], HY + y * q[2], HZ - q[3]
+      end
+      for k = 1, 2 do
+        local top = (k == 1) == up
+        local r = top and 0.23 or 0.13
+        n[#n + 1], n[#n + 2], n[#n + 3] = HX + x * r, HY + y * r, HZ - (top and 0 or 0.42)
+      end
+      up = not up
+    end
+    HALF[f] = { a, b, e, n }
+  end
+end
 -- front = false: 먼 쪽 반, true: 가까운 쪽 반. sw = 그물 출렁임 (1 → 0)
 function V.rim(front, sw)
+  if sw <= 0 then
+    halves()
+    if not front then v:line(13.35, HY, HZ, HX + 0.23, HY, HZ) end -- 백보드와 잇는 쇠
+    local t = HALF[front and 0 or 1]
+    v:path(t[1]) v:path(t[2]) v:path(t[3]) v:path(t[4])
+    return
+  end
   if turned ~= V.yaw then turn() end
   local X, Y, _, k = v:point(HX, HY, HZ)
   if k == 0 or X < -20 or X > 420 or Y > 320 then return end

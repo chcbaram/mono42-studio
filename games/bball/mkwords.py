@@ -15,12 +15,14 @@ from PIL import Image, ImageDraw, ImageFont
 WORDS = ("블록! 막혔다! 뺏었다! 가로챘다! 뺏겼다! 상대 2점! 3점! 승리! 패배 에어볼! 아깝다! 빗나갔다! "
          "24초 초과! 11점 먼저! 공격 수비 이겼다! 모두 이겼다! 졌다 "
          "레이업! 덩크! 상대 덩크 필살 덩크! 불꽃 슛! VS 계속 처음부터 상대 고르기 카메라 "
-         "동네 친구 골목대장 3점 슈터 키다리 전설")  # 끝 줄 = 상대 이름 (ai.lua)
-H, SHEAR, OUT, EXT, SS = 58, 0.2, 3, 6, 8  # 글자 크기 · 기울기 · 윤곽 · 두께 (px) · 몇 배로 그려 줄이나
+         "동네 친구 골목대장 3점 슈터 키다리 전설 꼬마 번개 덩크왕 "
+         "3점슛 대회 자유투 덩크 대회 신기록!")  # 끝 두 줄 = 상대 이름 (ai.lua) · 미니 게임 (mini.lua)
+SHEAR, SS = 0.2, 8                         # 기울기 · 몇 배로 그려 줄이나
+SIZE = {"": (58, 3, 6), "s": (27, 2, 3)}   # 이름 앞글자: (글자 크기, 윤곽, 두께 px). s0 ~ s9 = 전광판 점수 (hud.lua)
 GRAY = 0.66                                # 글자 높이의 이 아래는 회색
 
 
-def glyph(ch, ft, top):
+def glyph(ch, ft, top, H, OUT, EXT):
     big = int(H * SS * 1.5)
     w = ft.getlength(ch)
     im = Image.new("L", (int(w) + big, big), 0)
@@ -57,11 +59,14 @@ def pack(row):  # 같은 점이 이어지면 글자 + 개수 (1 은 생략)
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    ft = ImageFont.truetype(sys.argv[1], int(H * SS * 1.08))
-    top = ft.getbbox("블")[1]
-    chars = sorted(set(WORDS) - {" "})
-    gs = {c: glyph(c, ft, top) for c in chars}
-    y0 = min(np.where((g != ".").any(1))[0][0] for g, _, _ in gs.values())
+    gs, y0 = {}, {}
+    for pre, (H, OUT, EXT) in SIZE.items():
+        ft = ImageFont.truetype(sys.argv[1], int(H * SS * 1.08))
+        top = ft.getbbox("블" if pre == "" else "0")[1]
+        for c in sorted(set(WORDS) - {" "}) if pre == "" else "0123456789":
+            gs[pre + c] = glyph(c, ft, top, H, OUT, EXT)
+        y0[pre] = min(np.where((g != ".").any(1))[0][0] for c, (g, _, _) in gs.items() if len(c) == len(pre) + 1)
+    chars = list(gs)
     out = ["-- glyphs.lua — 큰 글에 쓰는 글자 그림. mkwords.py 가 만든다 (직접 고치지 않음). 글꼴: Black Han Sans (SIL OFL 1.1).",
            "-- 글자 = { 나아갈 폭, 그림 왼쪽, 그림 위, 줄마다 점 + 개수 }", "return {"]
     bits = 0
@@ -70,7 +75,7 @@ def main():
         ys, xs = np.where(g != ".")
         t = g[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
         bits += (t.shape[1] + 7) // 8 * 3 * t.shape[0]
-        out.append('["%s"] = { %d, %d, %d, "%s" },' % (c, round(w), xs.min() - round(org), ys.min() - y0, "\\n".join(pack(r) for r in t)))
+        out.append('["%s"] = { %d, %d, %d, "%s" },' % (c, round(w), xs.min() - round(org), ys.min() - y0[c[:-1]], "\\n".join(pack(r) for r in t)))
     out.append("}")
     p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "glyphs.lua")
     open(p, "w", encoding="utf-8").write("\n".join(out) + "\n")

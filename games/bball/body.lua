@@ -73,7 +73,8 @@ end
 for k in pairs(CL) do CL[k] = nil end -- base64 글은 버린다 (require 가 표를 기억하므로 안을 비운다)
 B.clips = C
 
--- 프레임 i 의 표. 마지막 두 장은 기억해 둔다 (다음 프레임에 대개 다시 쓴다)
+-- 프레임 i 의 표. 마지막 두 장은 기억해 둔다 (다음 프레임에 대개 다시 쓴다).
+-- 표를 돌려 쓰며 한 칸씩 채우는 것은 기기에서 더 느렸다 (평균 21.7 → 22.5 ms): 새 표를 한 번에 만드는 쪽이 낫다
 local function frame_of(c, i)
   if c.ib == i then return c.tb end
   if c.ia == i then return c.ta end
@@ -92,8 +93,10 @@ local function split(c, f, loop) -- 소수 프레임 → 앞 · 뒤 프레임과
   local i = floor(f)
   return i, i + 1 < n and i + 1 or i, f - i
 end
+B.rough = false -- 참이면 프레임 사이를 잇지 않고 가까운 장을 그대로 (2대2 에서 공과 먼 두 선수)
 function B.pose(c, f, loop, out)
   local i, j, u = split(c, f, loop)
+  if B.rough then return table.move(frame_of(c, u < 0.5 and i or j), 1, N3, 1, out) end
   local p, q = frame_of(c, i), frame_of(c, j)
   for k = 1, N3 do
     local a = p[k]
@@ -163,6 +166,7 @@ function B.fly(L, k, big) -- 다리와 왼팔
   foot(L, 25, 13, -7) foot(L, 13, 2, -14)
 end
 function B.hand(L, k, name) limb(L, k, 49, 29, 27, name == "lay" and LAY or name == "cock" and COCK or name == "slam" and SLAM or HANG) end
+function B.swing(L, k, dir) limb(L, k, 49, 29, 27, dir) end -- 오른팔을 아무 방향으로 (덩크 대회의 묘기)
 function B.palm(L) return L[55] + (L[55] - L[52]) * 0.3 + 3, L[56] + (L[56] - L[53]) * 0.3, L[57] + (L[57] - L[54]) * 0.3 + 9 end -- 오른손 위 공 자리
 
 -- 수비 팔: 왼팔은 위로, 오른팔은 옆으로 (캡처에 수비 자세가 없어서 얹는다)
@@ -191,12 +195,12 @@ local ZERO, HAND = { 0, 0, 0 }, gray(8)
 function B.body(p)
   local o = p.body
   if not o then o = { MAN, p.L, 0, 0, 0, 0, 0, 0, p.kit, 1, HAND } p.body = o end
-  o[2], o[3], o[4], o[5], o[6], o[7] = p.L, p.x, p.y, p.z, p.th, 0.01 * p.size
+  o[2], o[3], o[4], o[5], o[6], o[7] = p.L, p.x, p.y, p.z + (p.hop or 0), p.th, 0.01 * p.size
   return o
 end
 local ball = { BALL, ZERO, 0, 0, 0, 0, 0.01, 0 }
-function B.ball_body(x, y, z)
-  ball[3], ball[4], ball[5] = x, y, z
+function B.ball_body(x, y, z, c) -- c: 색 (없으면 흰 공)
+  ball[3], ball[4], ball[5], ball[9] = x, y, z, c or 0
   return ball
 end
 

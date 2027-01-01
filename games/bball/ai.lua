@@ -6,18 +6,22 @@ local sqrt, max, min, abs = math.sqrt, math.max, math.min, math.abs
 local DT = V.DT
 
 local A = {}
--- 상대 다섯. size 몸 크기 · kit 유니폼 (1 = 검정) · spd 빠르기 배 · bite 속임수에 처음 걸릴 확률 · blk 블록 배
+-- 상대 여덟, 쉬운 차례로. size 몸 크기 · kit 유니폼 (1 = 검정) · spd 빠르기 배 · bite 속임수에 처음 걸릴 확률 · blk 블록 배
 -- err 떼는 때의 실수 (초) · far 4.5 m 밖에서 비었을 때 쏠 확률 (0.3 초마다) · hold 바깥에서 재는 시간 (초)
 -- iq 머리 0 ~ 1: 가는 길을 미리 읽고 · 내 버릇 (속임수 · 돌파 · 먼 슛) 을 기억하고 · 공을 뺏으러 손을 뻗는다 (A.gap · A.bite · A.grab)
+-- ease 봐주기 (아래 A.ease 의 바탕) · grab 뺏으러 손을 뻗을 마음 (없으면 iq)
 -- fury 기세가 차는 배 (0 = 필살기 없음)
 -- dunk 길이 비었을 때 덩크하러 뛸 마음 (초마다)
 -- reb 리바운드: 공이 튄 뒤 움직이기까지 (초, 작을수록 잘 잡는다) · cut 패스 길에 있을 때 가로챌 확률 · give 2대2 에서 막혔을 때 패스할 확률 (0.3 초마다)
 A.RIVALS = {
-  { name = "동네 친구", tip = "느리고 잘 속는다", fury = 0, iq = 0, size = 0.96, kit = gray(5), spd = 0.84, bite = 0.9, blk = 0.5, err = 0.32, far = 0.15, hold = 3, dunk = 0, reb = 0.5, cut = 0.25, give = 0.25 },
-  { name = "골목대장", tip = "쉬지 않고 파고든다", fury = 0.6, iq = 0.3, size = 1, kit = gray(9), spd = 1, bite = 0.8, blk = 0.8, err = 0.26, far = 0.1, hold = 0.8, dunk = 8, reb = 0.3, cut = 0.35, give = 0.15 },
-  { name = "3점 슈터", tip = "비워 두면 멀리서 쏜다", fury = 0.9, iq = 0.5, size = 1, kit = gray(12), spd = 0.96, bite = 0.65, blk = 0.9, err = 0.15, far = 0.9, hold = 2.5, dunk = 2, reb = 0.25, cut = 0.35, give = 0.45 },
-  { name = "키다리", tip = "블록이 높다. 속이고 쏘자", fury = 0.6, iq = 0.7, size = 1.1, kit = 1, spd = 0.96, bite = 0.6, blk = 1.7, err = 0.17, far = 0.2, hold = 2, dunk = 12, reb = 0.1, cut = 0.5, give = 0.4 },
-  { name = "전설", tip = "약점이 없다", fury = 1.4, iq = 1, size = 1.03, kit = 1, spd = 1.08, bite = 0.35, blk = 1.5, err = 0.09, far = 0.4, hold = 1.5, dunk = 12, reb = 0.08, cut = 0.55, give = 0.6 },
+  { name = "꼬마", tip = "작고 느리다. 처음이면 여기부터", ease = 1, fury = 0, iq = 0, size = 0.8, kit = gray(3), spd = 0.76, bite = 0.95, blk = 0.2, err = 0.4, far = 0.1, hold = 4, dunk = 0, reb = 0.9, cut = 0.1, give = 0.2 },
+  { name = "동네 친구", tip = "느리고 잘 속는다", ease = 0.9, fury = 0, iq = 0, size = 0.96, kit = gray(5), spd = 0.84, bite = 0.9, blk = 0.5, err = 0.32, far = 0.15, hold = 3, dunk = 0, reb = 0.6, cut = 0.25, give = 0.25 },
+  { name = "골목대장", tip = "쉬지 않고 파고든다", ease = 0.85, fury = 0.2, iq = 0.3, size = 1, kit = gray(9), spd = 1, bite = 0.8, blk = 0.8, err = 0.26, far = 0.1, hold = 0.8, dunk = 2.5, reb = 0.45, cut = 0.35, give = 0.15 },
+  { name = "번개", tip = "빠르고 공을 잘 뺏는다", ease = 0.8, grab = 0.9, fury = 0.25, iq = 0.35, size = 0.93, kit = gray(7), spd = 1.08, bite = 0.9, blk = 0.6, err = 0.28, far = 0.1, hold = 0.5, dunk = 1.5, reb = 0.35, cut = 0.6, give = 0.3 },
+  { name = "3점 슈터", tip = "비워 두면 멀리서 쏜다", ease = 0.7, fury = 0.3, iq = 0.5, size = 1, kit = gray(12), spd = 0.96, bite = 0.65, blk = 0.9, err = 0.15, far = 0.9, hold = 2.5, dunk = 1, reb = 0.35, cut = 0.35, give = 0.45 },
+  { name = "키다리", tip = "블록이 높다. 속이고 쏘자", ease = 0.65, fury = 0.25, iq = 0.7, size = 1.1, kit = 1, spd = 0.96, bite = 0.6, blk = 1.7, err = 0.17, far = 0.2, hold = 2, dunk = 3, reb = 0.2, cut = 0.5, give = 0.4 },
+  { name = "덩크왕", tip = "길을 내주면 덩크한다", ease = 0.5, fury = 0.5, iq = 0.6, size = 1.06, kit = gray(14), spd = 1.02, bite = 0.6, blk = 1.2, err = 0.24, far = 0.05, hold = 0.6, dunk = 10, reb = 0.25, cut = 0.4, give = 0.2 },
+  { name = "전설", tip = "약점이 없다", ease = 0.25, fury = 0.6, iq = 1, size = 1.03, kit = 1, spd = 1.08, bite = 0.35, blk = 1.5, err = 0.09, far = 0.4, hold = 1.5, dunk = 5, reb = 0.12, cut = 0.55, give = 0.6 },
 }
 -- 우리 편 둘 (내가 움직이지 않을 때만 쓰는 값)
 A.MATES = {
@@ -26,6 +30,9 @@ A.MATES = {
 }
 -- 상대 i 와 그 팀: 둘째는 성격이 같고 몸이 조금 작다
 A.TEAM = {}
+-- 봐주기 0 ~ 2 (main 의 reset 이 공격마다 정한다: 상대의 바탕 + 이어서 진 판 + 지금 뒤진 점수). 클수록
+-- 내 슛 구간이 넓고 · 상대는 느리고 늦게 막고 · 덜 넣고 · 덜 뺏고 · 리바운드에 늦다. 상대 팀에만
+A.ease = 0
 function A.pick(i)
   A.R = A.RIVALS[i]
   local t = {}
@@ -47,13 +54,14 @@ function A.gap(q, h)
   local n = mem.near + mem.far
   local g = 1.4 + (h.team == 0 and n > 2 and iq * (mem.near / n - 0.5) * 0.9 or 0)
   if (h.vx * gx + h.vy * gy) / l > 3.5 then g = g + 0.6 * iq end -- 달려든다: 길목으로
+  if q.team == 1 then g = g + 0.35 * A.ease end
   return min(g, l * 0.6), 0.25 * iq
 end
 function A.bite(q, h) -- 슛 동작에 바로 뛸 확률. 속임수를 자주 쓰면 덜 속는다
   return max(0.1, q.R.bite * (1 - q.R.iq * min(0.75, mem.fake * 0.12)) - 0.2 * h.fakes)
 end
 function A.grab(q, sep, low) -- 지금 손을 뻗을까 (공이 낮을 때 더)
-  return sep < 1.5 and rnd() < q.R.iq * (low and 0.9 or 0.25) * DT
+  return sep < 1.5 and rnd() < (q.R.grab or q.R.iq) * (low and 0.9 or 0.25) * (q.team == 1 and max(0, 1 - 0.6 * A.ease) or 1) * DT
 end
 
 local R -- 지금 공을 가진 선수의 성격
@@ -208,7 +216,8 @@ end
 function A.loose(P)
   for i = 1, #P do
     local p = P[i]
-    p.wake, p.leap = p.R.reb * (0.7 + rnd() * 0.6), rnd() < 1 - p.R.reb
+    local r = p.R.reb + (p.team == 1 and 0.3 * A.ease or 0)
+    p.wake, p.leap = r * (0.7 + rnd() * 0.6), rnd() < 1 - r
   end
 end
 -- first: 팀에서 공에 가장 가깝다. 아니면 골대 반대쪽에 자리만 잡는다
