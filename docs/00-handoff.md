@@ -62,7 +62,7 @@ RP2350B (M33 ×2, 150 MHz, SRAM 520 KB) · 플래시 16 MB · PSRAM 8 MB · ST73
 7. **기기 연동 다음 단계** (14 문서, 사용자 대기): 실측 (STATS 의 DEV REAL) 으로 기기 어림 (devspeed) 계수 맞추기 — molly 어림 30.8 ms · 실측 19.9 ms, bball 어림 12.3 ms · 실측 7.7 ms, Device games 창 Install 에 대상 (SD · FLASH) 고르기, 기기 버튼 · 터치로 컨트롤러 모드 손 확인. 됨 (2026-12-19): 연결 · 게임 창 · 도구 줄 · 원격 Touch / Tilt · Controller · Mirror · TARGET RAM / SD / FLASH · 진행 창 · 기기 실측 STATS (DEV REAL · REAL MAX · DEV HEAP)
 8. TODO (보류, 사용자 2026-12-24): 압축해서 보내기 (mono42 `firmware/docs/35-ble.md` 14절). 됨 (2026-12-24, 14 문서): 무선 모듈 업데이트 · GitHub 릴리스에서 받기 · 새 보드 세팅 (부트로더 업데이트도 여기). 새 보드 세팅은 다른 보드에서도 됐다 (사용자 확인), 윈도우 · 통째로 빈 보드는 확인 필요
 9. **CUBE 2인용** (펌웨어 69 단계, 15 문서): 로봇마다 상태 한 벌 · 꾸밈용 난수는 `draw()` 로 · 스테이지. 고칠 곳은 펌웨어 `firmware/docs/68-device-link.md` 6절
-10. **농구** (사용자와): 새 런타임 (3D 카메라 `cam` · 몸 `cam.shape` · `v:shapes` · 굵은 선 `stroke`, 02 문서) 를 펌웨어 upstream 에 반영해야 기본 펌웨어에 농구가 든다 (지금 기기는 로컬 시험 빌드, 버전 글은 V261224R32 그대로), 2대2 최대 32.7 ms · 필살기 때 35.9 ms 줄이기 (한도 37), 시간 계수 `STROKE` · `CAM_PT` 따로 재기, 2대2 를 해 보고 다듬기 → 3대3 여부, 레이업 · 덩크 클립. 시험 펌웨어를 올린 직후 LCD 반쪽에 로고가 남은 적이 한 번 있다 (다시 켜면 정상, 까닭 모름) — `games/bball/design.md`
+10. **농구** (사용자와): 새 런타임 (3D 카메라 `cam` · 몸 `cam.shape` · `v:shapes` · 굵은 선 `stroke`, 02 문서) 를 펌웨어 upstream 에 반영해야 기본 펌웨어에 농구가 든다 (지금 기기는 로컬 시험 빌드, 버전 글은 V261224R32 그대로), 2대2 최대 32.3 ms · 필살기 때 34.2 ms 줄이기 (한도 37), 시간 계수 `STROKE` · `CAM_PT` 따로 재기, 2대2 를 해 보고 다듬기 → 3대3 여부, 레이업 · 덩크 클립. 시험 펌웨어를 올린 직후 LCD 반쪽에 로고가 남은 적이 한 번 있다 (다시 켜면 정상, 까닭 모름) — `games/bball/design.md`
 11. 필요할 때: Studio 한 / 영 전환, 여러 점 터치, 자이로
 
 ## 7. 일하는 방식
