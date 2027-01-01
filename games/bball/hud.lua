@@ -99,19 +99,21 @@ function H.tag(s, x, y, light)
   label(s, x, y + 8, light and INK or WHITE, -1)
 end
 
--- 맨 아래 안내. [A] 처럼 쓰면 둥근 단추로 그린다
+-- 맨 아래 안내. [A] 처럼 쓰면 둥근 단추로, [SELECT] 처럼 길면 알약 모양으로 그린다
+local function key_w(k) return #k < 2 and 14 or text_width(k, WHITE) + 10 end
 function H.tip(s)
-  local w, n = text_width((s:gsub("%[%u%]", "")), INK), 0
-  for _ in s:gmatch("%[%u%]") do n = n + 1 end
-  w = w + n * 17
+  local w = text_width((s:gsub("%[%u+%]", "")), INK)
+  for k in s:gmatch("%[(%u+)%]") do w = w + key_w(k) + 3 end
   local x = 200 - w // 2
   H.plate(x - 12, x + w + 8, 278, 19, false)
-  for pre, key in (s .. "[]"):gmatch("([^%[]*)%[(%u?)%]") do
+  for pre, key in (s .. "[]"):gmatch("([^%[]*)%[(%u*)%]") do
     if pre ~= "" then label(pre, x, 288, INK, -1) x = x + text_width(pre, INK) end
     if key ~= "" then
+      local w = key_w(key)
       circ(x + 7, 287, 7, 1, true)
-      label(key, x + 7, 288, WHITE)
-      x = x + 17
+      if w > 14 then rect(x + 7, 280, w - 14, 15, 1, true) circ(x + w - 7, 287, 7, 1, true) end
+      label(key, x + w // 2, 288, WHITE)
+      x = x + w + 3
     end
   end
 end

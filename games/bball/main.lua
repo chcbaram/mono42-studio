@@ -22,10 +22,10 @@ local TIRE, REST = 2.2, 3.4   -- 달리기 기운: 계속 달리면 바닥나는
 local LIMIT, AGAIN = 24, 14    -- 공격 시간 · 공격 리바운드 뒤 시간 (초)
 local GOAL = 11               -- 먼저 넣으면 이기는 점수
 local PASS = 11               -- 패스 빠르기 (m/s)
-local TAP = 0.2 * PACE               -- B 를 이보다 짧게 눌렀다 떼면 패스 · 선수 바꾸기 (초)
+local TAP = 0.2 * PACE               -- B 를 이보다 짧게 눌렀다 떼면 패스 (초)
 local REACH, TOUCH = 0.22 + 0.21 * PACE, 0.22 -- 뺏는 손: 남은 초. TOUCH 에서 공에 닿는다
-local SHORT = 0.3 * PACE             -- 수비: 단추를 이보다 짧게 누르면 뺏기, 길게 누르면 A = 점프 · B = 달리기 (0.19 초는 사람 손에 빡빡해 뺏기의 1/8 이 점프가 됐다)
-local AUTO = 0.45 * PACE             -- 조작이 저절로 넘어간 뒤 이 동안의 B 톡은 무시 (같은 뜻으로 누른 것이라 도로 바뀐다)
+local SHORT = 0.3 * PACE             -- 이보다 짧게 눌렀다 떼면 수비의 B = 뺏기 · SELECT = 선수 바꾸기 (길게는 달리기 · 카메라). 0.19 초는 사람 손에 빡빡하다
+local AUTO = 0.45 * PACE             -- 조작이 저절로 넘어간 뒤 이 동안의 SELECT 는 무시 (같은 뜻으로 누른 것이라 도로 바뀐다)
 local P, OFF, DEF = {}, {}, {} -- 모든 선수 · 공격 팀 · 수비 팀
 local me                      -- 내가 움직이는 선수
 local ZOOM = 46               -- 처음 크기 (1 m = px, 화면 가운데에서)
@@ -73,8 +73,8 @@ local function player(x, y, th, team, i) -- team 0 = 우리 · 1 = 상대, i = �
     act = nil, st = 0, cf = 0, fakes = 0, cuts = 0, cutT = 0, idle = 0, move = 0, w = 0, bt = 1, prev = nil,
     hot = 0, toss = 0, vz = 0, hop = 0, -- 막 패스를 받은 뒤 남은 초 · 손을 뻗은 정도 (패스 · 받기) · 떨어지는 빠르기 (뛰어서 패스한 뒤)
     plan = nil, planT = 0, call = 0, open = false, -- 공 없는 공격: 갈 곳, 바꿀 때까지 초, 손 들기 0 ~ 1, 비었나
-    -- 수비: man = 맡은 공격수 (공격수는 자기를 맡은 수비수), cont = 막는 점프의 클립 프레임 (-1 = 안 뜀), stun = 굳은 초, reach = 뺏는 손 (초), held = 단추를 누르고 있은 초, poke = B 로 뻗었다, rw = 걸음 ~ 달림 섞기
-    man = nil, back = 0, side = 0, sideR = 0, cont = -1, stun = 0, reach = 0, held = 0, poke = false, rw = 0, lag = 0, help = 0 }
+    -- 수비: man = 맡은 공격수 (공격수는 자기를 맡은 수비수), cont = 막는 점프의 클립 프레임 (-1 = 안 뜀), stun = 굳은 초, reach = 뺏는 손 (초), rw = 걸음 ~ 달림 섞기
+    man = nil, back = 0, side = 0, sideR = 0, cont = -1, stun = 0, reach = 0, rw = 0, lag = 0, help = 0 }
 end
 
 -- 공을 다룰 사람이 p 로. 우리 편이면 내가 그 선수가 되고, 상대의 패스면 그를 맡은 선수가 된다
@@ -478,7 +478,13 @@ end
 -- 내 버튼 → 코트 방향 (화면 기준으로 누른 것을 카메라 각도만큼 돌린다)
 local function read_buttons()
   local ix, iy = 0, 0
-  if not btn("select") then
+  -- SELECT: 2대2 는 톡 = 선수 바꾸기라, 누르고 있은 지 좀 되어야 카메라 (방향키를 누른 채 바꿔도 화면이 안 돌게)
+  I.sw = false
+  if btnp("select") then I.st = 0
+  elseif btn("select") then I.st = I.st and I.st + DT
+  elseif I.st then I.sw, I.st = I.st < SHORT, nil end
+  I.cam = btn("select") and (S.n < 2 or not I.st or I.st >= SHORT)
+  if not I.cam then
     ix = (btn("right") and 1 or 0) - (btn("left") and 1 or 0)
     iy = (btn("up") and 1 or 0) - (btn("down") and 1 or 0)
   end
@@ -487,7 +493,7 @@ local function read_buttons()
   I.ml = len(mx, my)
   if I.ml > 0 then mx, my = mx / I.ml, my / I.ml end
   I.mx, I.my, I.run, I.a, I.ap, I.bp = mx, my, btn("b"), btn("a"), btnp("a"), btnp("b")
-  I.tap, I.poke = false, false -- B 를 짧게 눌렀다 뗌 (패스 · 선수 바꾸기 / 1대1 의 뺏기)
+  I.tap, I.poke = false, false -- B 를 짧게 눌렀다 뗌 (패스 / 뺏기)
   if I.bp then I.bt = 0
   elseif I.run then I.bt = I.bt and I.bt + DT
   elseif I.bt then I.tap, I.poke, I.bt = I.bt < TAP, I.bt < SHORT, nil end
@@ -617,13 +623,12 @@ local function steal(q) -- 공에 손이 닿을 만하면. 꺾는 순간 · 공�
     if q.team == 1 then say("뺏겼다!", 1.2, 2) return end
     S.stl = S.stl + 1
     say("뺏었다!", 1.2, 1) sfx("perfect")
-  elseif len(q.x - h.x, q.y - h.y) < 1.7 and not (q.poke and h.act) then q.stun = 0.55 end -- 멀리서 · 쏘는 상대에게 B 로 헛손질한 것은 봐준다
+  elseif len(q.x - h.x, q.y - h.y) < 1.7 and (q ~= me or b.mode == "hand" and not h.act) then q.stun = 0.55 end -- 멀리서 · 쏘거나 패스하는 상대에게 헛손질한 것은 봐준다
 end
 
--- 내 수비: 방향키로 움직이고 (B = 달리기), A 톡 = 뺏기, A 누르고 있기 = 점프해서 막기.
--- 손은 누르는 순간 뻗기 시작하고 (떼면 바로 뺏기), 상대가 쏘는 중 · 공이 떠 있으면 기다리지 않고 바로 뛴다.
--- 1대1 은 바꿀 선수가 없어 B 톡도 뺏기 (사용자 요청): 공 가까이 (2.6 m) 에서만 손을 뻗고, 점프로 바뀌지 않는다. 상대가 쏘는 중이면 헛손질.
--- 2대2 의 B 톡은 선수 바꾸기라 수비 동작을 두지 않는다.
+-- 내 수비: 방향키로 움직이고, B 톡 = 뺏기 (누르고 있으면 달리기), A = 점프해서 막기. 1대1 · 2대2 가 같다 (선수 바꾸기는 SELECT).
+-- A 는 늘 바로 뛰고 B 는 절대 뛰지 않는다: 한 단추에 둘을 두고 누른 시간으로 가르니 짧게 눌러도 점프가 됐다 (design.md).
+-- 뺏기는 공이나 공 가진 상대 가까이에서만 손을 뻗는다 (멀리서는 짧게 달린 것)
 -- 방향키를 놓으면 천천히 골대와 맡은 공격수 사이로 간다
 local function guard_by_hand(d, gx, gy)
   local m = d.man
@@ -641,19 +646,8 @@ local function guard_by_hand(d, gx, gy)
   d.vx, d.vy = d.vx + ax, d.vy + ay
   if S.fade > 0 then return end
   if d.cont >= 0 then return end
-  local steals = b.mode == "hand" and not h.act -- 드리블 중: 뺏을 수 있다
-  local go = false
-  if d.reach > TOUCH then
-    d.held = d.held + DT
-    if d.poke then -- B 로 뻗은 손은 그대로 닿는다
-    elseif not steals or I.a and d.held > SHORT then go = true -- 쏘기 시작했거나 계속 누르고 있다
-    elseif I.a then d.reach = max(d.reach, TOUCH + DT * 1.5) -- 아직 모른다: 손을 내민 채 기다린다
-    else d.reach = min(d.reach, TOUCH + DT / 2) end -- 뗐다: 이번 프레임에 닿는다
-  elseif I.ap then
-    if steals then d.reach, d.held, d.poke = REACH, DT, false else go = true end
-  elseif I.poke and S.n < 2 and len(d.x - h.x, d.y - h.y) < 2.6 then d.reach, d.held, d.poke = TOUCH + DT * 1.5, 0, true
-  end
-  if go then d.reach, d.cont = 0, 0 sfx("jump") end
+  if I.ap then d.reach, d.cont = 0, 0 sfx("jump")
+  elseif I.poke and min(len(d.x - h.x, d.y - h.y), len(d.x - b.x, d.y - b.y)) < 2.6 then d.reach = TOUCH + DT * 1.5 end -- 다음 프레임에 닿는다
 end
 
 -- 몸은 겹치지 않는다: 반씩 밀리고, 부딪친 공격수의 속도는 죽는다 (옆으로 비껴가야 한다)
@@ -695,7 +689,7 @@ local function step_defender(d) -- 골대와 맡은 공격수 사이를 지킨�
     if on then gap, see = A.gap(d, h) end
     if h.act then gap = 1.05 end
     local tx, ty = m.x + m.vx * see + tox / tl * gap, m.y + m.vy * see + toy / tl * gap
-    if on and b.mode == "hand" and not h.act and S.fade <= 0 and d.reach <= 0 and d.cont < 0 and A.grab(d, len(d.x - h.x, d.y - h.y), b.z < 0.6) then d.reach, d.held, d.poke = REACH, 0, false end
+    if on and b.mode == "hand" and not h.act and S.fade <= 0 and d.reach <= 0 and d.cont < 0 and A.grab(d, len(d.x - h.x, d.y - h.y), b.z < 0.6) then d.reach = REACH end
     if not on then tx, ty, rush = A.cover(d, h) end
     if d.lag > 0 then d.lag, tx, ty = d.lag - DT, d.x, d.y end -- 아직 패스를 못 봤다
     d.vx = d.vx + ((tx - d.x) * 14 - d.vx * 5) * DT
@@ -776,9 +770,9 @@ local function switch_men()
   end
 end
 
--- 수비 · 공이 흐를 때 B 를 톡: 내가 움직일 선수를 공에 가까운 우리 편으로
+-- 수비 · 공이 흐를 때 SELECT 를 톡: 내가 움직일 선수를 공에 가까운 우리 편으로
 local function switch_me()
-  if S.n < 2 or not I.tap or S.turn == 0 and b.mode ~= "fly" and not S.live then return end
+  if S.n < 2 or not I.sw or S.turn == 0 and b.mode ~= "fly" and not S.live then return end
   if S.autoT > 0 then return end
   local who, best
   for i = 1, #P do
@@ -828,7 +822,8 @@ local function step_pass()
   if u > 0.1 and u < 0.95 then
     for i = 1, #DEF do
       local q = DEF[i]
-      if not q.tried and q.stun <= 0 and len(q.x - b.x, q.y - b.y) < 0.65 and b.z < (q.cont > 4 and q.cont < 25 and hand_z(q) + 0.1 or 2.1 * q.size) then
+      if not q.tried and q.stun <= 0 and len(q.x - b.x, q.y - b.y) < (q == me and q.reach > 0 and 0.9 or 0.65) and -- 내가 손을 뻗고 있으면 더 멀리
+         b.z < (q.cont > 4 and q.cont < 25 and hand_z(q) + 0.1 or 2.1 * q.size) then
         q.tried = true
         if rnd() < (q == me and 0.75 or q.R.cut) then
           b.mode, b.by, S.after = "kept", q, 0.3
@@ -944,7 +939,7 @@ end
 
 local function step_camera()
   step_touch()
-  if btn("select") then -- SELECT 를 누른 채 방향키로도: 돌리기 · 확대
+  if I.cam then -- SELECT 를 누른 채 방향키로도: 돌리기 · 확대
     V.yaw = (V.yaw + ((btn("right") and 1 or 0) - (btn("left") and 1 or 0)) * 1.2 * DT) % (2 * pi)
     S.zoom = clamp(S.zoom * (1 + ((btn("up") and 1 or 0) - (btn("down") and 1 or 0)) * 0.8 * DT), ZMIN, ZMAX)
   end
@@ -1124,8 +1119,8 @@ end
 local WHITE, INK, BLACK = { font = "galmuri11", c = 0 }, { font = "galmuri11", c = 1 }, { font = "galmuri11", c = 1, outline = 0 }
 
 local HINT = {
-  { [0] = "[A] 누르고 떼기: 슛   [B] 달리기   달리며 골밑 [A] 덩크", "[B] 톡: 뺏기 · 누르기: 달리기   [A] 누르기: 막기", "공을 쫓아가 [A] 점프해서 잡기" },
-  { [0] = "[B] 톡: 패스 · 누르기: 달리기   [A] 슛 · 달리며 골밑 덩크", "[A] 톡: 뺏기 · 누르기: 막기   [B] 톡: 선수 · 누르기: 달리기", "[A] 점프해서 잡기   [B] 톡: 선수 바꾸기" },
+  { [0] = "[A] 누르고 떼기: 슛   [B] 달리기   달리며 골밑 [A] 덩크", "[B] 톡: 뺏기 · 누르기: 달리기   [A] 막기", "공을 쫓아가 [A] 점프해서 잡기" },
+  { [0] = "[B] 톡: 패스 · 누르기: 달리기   [A] 슛 · 달리며 골밑 덩크", "[B] 톡: 뺏기 · 누르기: 달리기   [A] 막기   [SELECT] 선수", "[A] 점프해서 잡기   [SELECT] 선수 바꾸기" },
 }
 local function team(t, name, score) -- 한 팀의 판: 이름 · 점수 · 기세. t = 0 왼쪽 (나, 흰 판) · 1 오른쪽 (상대, 검은 판)
   local x0, x1 = t == 0 and -8 or 232, t == 0 and 164 or 404
