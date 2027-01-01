@@ -130,6 +130,14 @@ end
 
 -- 오른손을 앞으로 k cm (달리며 공을 앞으로 밀 때)
 function B.push(L, k) L[52], L[55] = L[52] + k * 0.5, L[55] + k end
+-- 뺏으려고 몸을 내민다 (k 0 ~ 1): 숙이고 · 낮추고 · 오른발을 내딛는다. 발 (4 5 8 9 번) 은 바닥에
+function B.lunge(L, k)
+  for i = 1, N3, 3 do
+    L[i] = L[i] + L[i + 2] * 0.34 * k
+    if i ~= 10 and i ~= 13 and i ~= 22 and i ~= 25 then L[i + 2] = L[i + 2] - 15 * k end
+  end
+  L[19], L[22], L[25] = L[19] + 18 * k, L[22] + 36 * k, L[25] + 36 * k
+end
 -- 뺏기: 오른팔을 공 쪽으로 낮게 뻗는다 (k 0 ~ 1)
 function B.swipe(L, k)
   local x, y, z = L[49] + 24, L[50] + 2, L[51] - 16

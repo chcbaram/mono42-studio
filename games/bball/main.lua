@@ -24,14 +24,17 @@ local GOAL = 11               -- 먼저 넣으면 이기는 점수
 local PASS = 11               -- 패스 빠르기 (m/s)
 local TAP = 0.2 * PACE               -- B 를 이보다 짧게 눌렀다 떼면 패스 (초)
 local REACH, TOUCH = 0.22 + 0.21 * PACE, 0.22 -- 뺏는 손: 남은 초. TOUCH 에서 공에 닿는다
+local LUNGE = 0.42                    -- 내가 뺏을 때 몸을 내밀고 있는 초 (빗나가 굳어도 이 동안은 뒤로 젖히지 않는다)
 local SHORT = 0.3 * PACE             -- 이보다 짧게 눌렀다 떼면 수비의 B = 뺏기 · SELECT = 선수 바꾸기 (길게는 달리기 · 카메라). 0.19 초는 사람 손에 빡빡하다
+local GLIDE = 0.5 * PACE             -- 저절로 바뀐 선수가 하던 대로 움직이는 동안
+local KEEP, LATE = 1.5 * PACE, 0.2 * PACE -- SELECT 로 고른 선수는 이 동안 저절로 안 바뀐다 · 우리 편이 더 가까운 지 이만큼 되면 바뀐다
 local AUTO = 0.45 * PACE             -- 조작이 저절로 넘어간 뒤 이 동안의 SELECT 는 무시 (같은 뜻으로 누른 것이라 도로 바뀐다)
 local P, OFF, DEF = {}, {}, {} -- 모든 선수 · 공격 팀 · 수비 팀
 local me                      -- 내가 움직이는 선수
 local ZOOM = 46               -- 처음 크기 (1 m = px, 화면 가운데에서)
 local h, d, b                 -- 공을 가진 (패스를 받을 · 던진) 공격수 · 그를 맡은 수비수 · 공
 local I, K = {}, {}           -- 내 버튼 · 공격수에게 가는 입력 { mx, my, ml (방향), run, a, ap, bp, tap, pass }. 나머지 선수는 p.J
-local S = { n = 1, mine = 0, his = 0, turn = 0, clock = LIMIT, popT = { [0] = 0, 0 }, powTip = 6, hint = { [0] = 5, 5, 4 }, made = 0, shots = 0, blk = 0, stl = 0, reb = 0, ast = 0, screen = "intro", screenT = 0, stage = 1, tab = 1, beat = 0, help = 0, mini = nil, pow = { [0] = 0, 0 }, cine = 0, skip = 0, boom = 0, msg = "", msgT = 0, msgA = 0, msgK = 0, msgY = 34, swish = 0, after = -1, fade = 0, snap = true, t = 0, autoT = 0, mark = 0,
+local S = { n = 1, mine = 0, his = 0, turn = 0, clock = LIMIT, popT = { [0] = 0, 0 }, powTip = 6, hint = { [0] = 5, 5, 4 }, made = 0, shots = 0, blk = 0, stl = 0, reb = 0, ast = 0, screen = "intro", screenT = 0, stage = 1, tab = 1, beat = 0, help = 0, mini = nil, pow = { [0] = 0, 0 }, cine = 0, skip = 0, boom = 0, msg = "", msgT = 0, msgA = 0, msgK = 0, msgY = 34, swish = 0, after = -1, fade = 0, snap = true, t = 0, autoT = 0, glideT = 0, keepT = 0, lateT = 0, mark = 0,
   zoom = ZOOM, wide = 1, run = 0, abuf = 0, note = "", noteT = 0, gauge = 0 }
 local PUFF = {}               -- 바닥 먼지 { x, y, t }
 local P1, P2, P3 = {}, {}, {} -- 자세를 섞을 때 쓰는 표 (프레임마다 새로 만들지 않는다)
@@ -52,6 +55,7 @@ local function sfx(name, v)
   elseif name == "rim" then snd.tone(520, 130, { wave = "tri", to = 430, vol = 0.5, ch = 3 })
   elseif name == "skid" then snd.tone(1500, 90, { wave = "square", to = 2100, vol = 0.1, ch = 3 }) -- 운동화 끌리는 소리
   elseif name == "jump" then snd.tone(180, 90, { wave = "sine", to = 320, vol = 0.25, ch = 3 })
+  elseif name == "swipe" then snd.tone(700, 90, { wave = "noise", to = 2600, vol = 0.28, ch = 3 }) -- 뺏는 손: 휙
   elseif name == "slam" then snd.tone(70, 260, { wave = "sine", to = 38, vol = 0.7, ch = 1 }) snd.tone(300, 160, { wave = "noise", vol = 0.5, ch = 2 })
   elseif name == "whoosh" then snd.tone(500, 420, { wave = "noise", to = 2600, vol = 0.3, ch = 2 })
   elseif name == "block" then snd.tone(140, 120, { wave = "noise", vol = 0.5, ch = 2 })
@@ -73,8 +77,8 @@ local function player(x, y, th, team, i) -- team 0 = 우리 · 1 = 상대, i = �
     act = nil, st = 0, cf = 0, fakes = 0, cuts = 0, cutT = 0, idle = 0, move = 0, w = 0, bt = 1, prev = nil,
     hot = 0, toss = 0, vz = 0, hop = 0, -- 막 패스를 받은 뒤 남은 초 · 손을 뻗은 정도 (패스 · 받기) · 떨어지는 빠르기 (뛰어서 패스한 뒤)
     plan = nil, planT = 0, call = 0, open = false, -- 공 없는 공격: 갈 곳, 바꿀 때까지 초, 손 들기 0 ~ 1, 비었나
-    -- 수비: man = 맡은 공격수 (공격수는 자기를 맡은 수비수), cont = 막는 점프의 클립 프레임 (-1 = 안 뜀), stun = 굳은 초, reach = 뺏는 손 (초), rw = 걸음 ~ 달림 섞기
-    man = nil, back = 0, side = 0, sideR = 0, cont = -1, stun = 0, reach = 0, rw = 0, lag = 0, help = 0 }
+    -- 수비: man = 맡은 공격수 (공격수는 자기를 맡은 수비수), cont = 막는 점프의 클립 프레임 (-1 = 안 뜀), stun = 굳은 초, reach = 뺏는 손 (초), lunge = 몸 내밀기 (초), rw = 걸음 ~ 달림 섞기
+    man = nil, back = 0, side = 0, sideR = 0, cont = -1, stun = 0, reach = 0, lunge = 0, rw = 0, lag = 0, help = 0 }
 end
 
 -- 공을 다룰 사람이 p 로. 우리 편이면 내가 그 선수가 되고, 상대의 패스면 그를 맡은 선수가 된다
@@ -94,6 +98,7 @@ local function say(s, t, kind, y)
 end
 
 local function reset() -- 공격 한 번을 처음부터. S.turn: 0 = 내 공격, 1 = 상대 공격
+  S.keepT, S.glideT, S.lateT = 0, 0, 0
   for t = 1, 3 do local L = t == 1 and P or t == 2 and OFF or DEF for i = #L, 1, -1 do L[i] = nil end end
   A.ease = min(2, A.RIVALS[S.stage].ease + 0.25 * S.help + 0.1 * max(0, S.his - S.mine - 2)) -- 봐주기
   local side = rnd() < 0.5 and 1 or -1
@@ -511,7 +516,7 @@ end
 
 -- 공 없는 선수가 입력 q 대로 걷고 뛴다 (모두 같다). q.ap = 점프해서 잡기
 local function walk(p, q)
-  p.reach = 0
+  p.reach, p.lunge = 0, 0
   if not p.chase then p.chase, p.prev, p.bt = true, B.copy(p.L), 0 end
   if p.stun > 0 then p.stun = p.stun - DT end
   if p.cont >= 4 and p.cont < 26 then
@@ -548,7 +553,7 @@ end
 -- 아무도 공을 안 들었을 때 (날아가는 중 · 리바운드). 상대 · 우리 편은 팀에서 공에 가장 가까운 한 명만 쫓는다
 local function step_loose(p)
   p.call = max(0, p.call - DT / 0.2)
-  if p == me then walk(p, I) return end
+  if p == me and S.glideT <= 0 then walk(p, I) return end
   local first = true
   for i = 1, #P do
     local q = P[i]
@@ -646,8 +651,8 @@ local function guard_by_hand(d, gx, gy)
   d.vx, d.vy = d.vx + ax, d.vy + ay
   if S.fade > 0 then return end
   if d.cont >= 0 then return end
-  if I.ap then d.reach, d.cont = 0, 0 sfx("jump")
-  elseif I.poke and min(len(d.x - h.x, d.y - h.y), len(d.x - b.x, d.y - b.y)) < 2.6 then d.reach = TOUCH + DT * 1.5 end -- 다음 프레임에 닿는다
+  if I.ap then d.reach, d.lunge, d.cont = 0, 0, 0 sfx("jump")
+  elseif I.poke and min(len(d.x - h.x, d.y - h.y), len(d.x - b.x, d.y - b.y)) < 2.6 then d.reach, d.lunge = TOUCH + DT * 1.5, LUNGE sfx("swipe") end -- 다음 프레임에 닿는다
 end
 
 -- 몸은 겹치지 않는다: 반씩 밀리고, 부딪친 공격수의 속도는 죽는다 (옆으로 비껴가야 한다)
@@ -678,7 +683,7 @@ local function step_defender(d) -- 골대와 맡은 공격수 사이를 지킨�
   local tox, toy = HX - m.x, HY - m.y
   local tl = len(tox, toy)
   if tl == 0 then tl = 1 end
-  local hand = d == me
+  local hand = d == me and S.glideT <= 0 -- 내가 움직인다
   local rush = on and len(HX - d.x, HY - d.y) > tl + 0.1 -- 제쳐졌다
   if d.stun > 0 then d.stun = d.stun - DT end
   if d.cont >= 4 and d.cont < 26 then -- 공중: 방향을 못 바꾼다
@@ -710,7 +715,7 @@ local function step_defender(d) -- 골대와 맡은 공격수 사이를 지킨�
   local sep = len(d.x - h.x, d.y - h.y)
   local run = hand and d.run and v > 3.2 and d.cont < 0 and d.stun <= 0 -- 달릴 때는 가는 쪽을, 아니면 공격수를 본다
   if run then d.th = turn(d.th, atan(d.vy, d.vx), 13 * DT)
-  elseif d.stun <= 0 then
+  elseif d.stun <= 0 or d.lunge > 0 then
     local x, y = h.x, h.y
     if not on and sep > 2 then x, y = (x + m.x) / 2, (y + m.y) / 2 end -- 공과 맡은 사람을 함께 본다
     d.th = turn(d.th, atan(y - d.y, x - d.x), (hand and 12 or 8) * DT)
@@ -734,9 +739,11 @@ local function step_defender(d) -- 골대와 맡은 공격수 사이를 지킨�
     d.move = d.move + DT * CF * clamp(v / C.run.speed, 0.6, 1.5)
     if d.rw > 0 then B.mix(d.L, B.lean(B.pose(C.run, d.move, true, P2), 0.15), d.rw, d.L) end
   end
-  if d.reach > 0 then B.swipe(d.L, min(1, d.reach / 0.1, (REACH - d.reach) / 0.08)) end
+  local k = d.reach > 0 and min(1, d.reach / 0.1, (REACH - d.reach) / 0.08) or 0 -- 뻗은 만큼
+  if d.lunge > 0 then k, d.lunge = max(k, min(1, (LUNGE - d.lunge + DT) / (2 * DT), d.lunge / 0.14)), d.lunge - DT end
+  if k > 0 then B.lunge(d.L, k) B.swipe(d.L, k) end
 
-  if d.stun > 0 then B.lean(d.L, -0.3 * min(1, d.stun * 3)) end -- 뒤로 기우뚱
+  if d.stun > 0 then B.lean(d.L, -0.3 * min(1, d.stun * 3) * (1 - k)) end -- 뒤로 기우뚱
   -- 막기: 슛 동작을 보고 잠깐 뒤 바로 뛰거나 (속임수에 걸리는 때), 기다렸다가 진짜로 뛰면 따라 뛴다
   if d.react then
     d.react = d.react - DT
@@ -780,7 +787,27 @@ local function switch_me()
     local l = len(p.x - b.x, p.y - b.y)
     if p.team == 0 and p ~= me and not p.act and (not best or l < best) then who, best = p, l end
   end
-  if who and not me.act then me = who sfx("tick") end
+  if who and not me.act then me, S.keepT, S.glideT = who, KEEP, 0 sfx("tick") end
+end
+
+-- 2대2: 내가 공에서 떨어져 있고 우리 편이 확실히 더 가까우면 그 선수로 저절로 바뀐다 (제쳐졌을 때 · 튄 공).
+-- 뛰거나 손을 뻗는 중 · 방금 SELECT 로 고른 뒤 · 상대가 쏘는 중에는 안 바꾼다.
+-- 바뀐 뒤 GLIDE 동안은 그 선수가 하던 대로 움직인다 (누르고 있던 방향은 앞 선수에게 맞춘 것이라 엉뚱하게 뛴다). 새로 누르면 바로 내 것
+local function auto_me()
+  S.glideT = (I.ap or I.bp or btnp("left") or btnp("right") or btnp("up") or btnp("down")) and 0 or max(0, S.glideT - DT)
+  S.keepT = max(0, S.keepT - DT)
+  local loose = b.mode == "free" and S.live and S.after < 0
+  if S.n < 2 or S.keepT > 0 or me.cont >= 0 or me.lunge > 0 or me.act or not loose and (S.turn == 0 or b.mode ~= "hand" or h.act or S.fade > 0) then S.lateT = 0 return end
+  local x, y = b.x + (loose and b.vx * 0.3 or 0), b.y + (loose and b.vy * 0.3 or 0)
+  local mine, who, best = len(me.x - x, me.y - y), nil, nil
+  for i = 1, #P do
+    local p = P[i]
+    local l = len(p.x - x, p.y - y)
+    if p.team == 0 and p ~= me and p.stun <= 0 and not p.act and (not best or l < best) then who, best = p, l end
+  end
+  if not who or mine < (loose and 1.5 or 2.2) or best + 1 > mine then S.lateT = 0 return end
+  S.lateT = S.lateT + DT
+  if S.lateT > (loose and LATE / 2 or LATE) then me, S.lateT, S.keepT, S.autoT, S.glideT = who, 0, AUTO * 2, AUTO, GLIDE sfx("tick") end
 end
 
 -- 흐르는 공 잡기: 손이 닿는 선수 중 가까운 쪽. 그냥 서면 1.95 m, 뛰면 뻗은 손 높이까지
@@ -1050,6 +1077,7 @@ function update()
   local was = me
   if S.autoT > 0 then S.autoT = S.autoT - DT end
   switch_me()
+  auto_me()
   step_handler()
   for i = 1, #OFF do
     local p = OFF[i]
