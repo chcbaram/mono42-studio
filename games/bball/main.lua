@@ -2,27 +2,31 @@
 local V = require("view")
 local B = require("body")
 local A = require("ai")
+local W = require("words")
+local M = require("screens")
 local C, CF = B.clips, B.fps
 local HX, HY, HZ = V.HX, V.HY, V.HZ
 local sin, cos, atan, sqrt, pi, floor = math.sin, math.cos, math.atan, math.sqrt, math.pi, math.floor
 local max, min, abs = math.max, math.min, math.abs
 
-local DT = 1 / fps()
+local DT, PACE = V.DT, V.PACE -- 아래의 초는 게임 초 (실제보다 15 % 빨리 흐른다). 버튼 시간만 PACE 를 곱해 실제 초로
 local LINE3 = 6.75            -- 3점 거리 (m)
 -- 슛: A 를 누르면 모으고 (GATHER) 뛴다 (AIR). 뛴 뒤 떼는 순간이 세기 — 뛰기 전에 떼면 속임수. 시간은 초
 local GATHER, AIR, JUMP = 0.3, 0.72, 0.36
-local WALK, RUN = 3.0, 5.8    -- 드리블 · 달리기 빠르기 (m/s)
+local WALK, RUN = 3.6, 6.6    -- 드리블 · 달리기 빠르기 (m/s)
 local TIRE, REST = 2.2, 3.4   -- 달리기 기운: 계속 달리면 바닥나는 · 쉬면 가득 차는 시간 (초)
 local LIMIT, AGAIN = 24, 14    -- 공격 시간 · 공격 리바운드 뒤 시간 (초)
 local GOAL = 11               -- 먼저 넣으면 이기는 점수
 local PASS = 11               -- 패스 빠르기 (m/s)
-local TAP = 0.2               -- B 를 이보다 짧게 눌렀다 떼면 패스 · 선수 바꾸기 (초)
+local TAP = 0.2 * PACE               -- B 를 이보다 짧게 눌렀다 떼면 패스 · 선수 바꾸기 (초)
+local REACH, TOUCH = 0.22 + 0.21 * PACE, 0.22 -- 뺏는 손: 남은 초. TOUCH 에서 공에 닿는다 — 그때까지 (0.19 초) A 를 누르고 있으면 뺏기 대신 점프
+local AUTO = 0.45 * PACE             -- 조작이 저절로 넘어간 뒤 이 동안의 B 톡은 무시 (같은 뜻으로 누른 것이라 도로 바뀐다)
 local P, OFF, DEF = {}, {}, {} -- 모든 선수 · 공격 팀 · 수비 팀
 local me                      -- 내가 움직이는 선수
 local ZOOM = 46               -- 처음 크기 (1 m = px, 화면 가운데에서)
 local h, d, b                 -- 공을 가진 (패스를 받을 · 던진) 공격수 · 그를 맡은 수비수 · 공
 local I, K = {}, {}           -- 내 버튼 · 공격수에게 가는 입력 { mx, my, ml (방향), run, a, ap, bp, tap, pass }. 나머지 선수는 p.J
-local S = { n = 1, mine = 0, his = 0, turn = 0, clock = LIMIT, hint = { [0] = 5, 5, 4 }, made = 0, shots = 0, blk = 0, stl = 0, reb = 0, ast = 0, screen = "intro", screenT = 0, stage = 1, open = 1, msg = "", msgT = 0, swish = 0, after = -1, fade = 0, snap = true, t = 0,
+local S = { n = 1, mine = 0, his = 0, turn = 0, clock = LIMIT, hint = { [0] = 5, 5, 4 }, made = 0, shots = 0, blk = 0, stl = 0, reb = 0, ast = 0, screen = "intro", screenT = 0, stage = 1, open = 1, pow = { [0] = 0, 0 }, cine = 0, skip = 0, boom = 0, msg = "", msgT = 0, msgA = 0, msgK = 0, msgY = 34, swish = 0, after = -1, fade = 0, snap = true, t = 0, autoT = 0, mark = 0,
   zoom = ZOOM, wide = 1, run = 0, abuf = 0, note = "", noteT = 0, gauge = 0 }
 local PUFF = {}               -- 바닥 먼지 { x, y, t }
 local P1, P2, P3 = {}, {}, {} -- 자세를 섞을 때 쓰는 표 (프레임마다 새로 만들지 않는다)
@@ -43,6 +47,8 @@ local function sfx(name, v)
   elseif name == "rim" then snd.tone(520, 130, { wave = "tri", to = 430, vol = 0.5, ch = 3 })
   elseif name == "skid" then snd.tone(1500, 90, { wave = "square", to = 2100, vol = 0.1, ch = 3 }) -- 운동화 끌리는 소리
   elseif name == "jump" then snd.tone(180, 90, { wave = "sine", to = 320, vol = 0.25, ch = 3 })
+  elseif name == "slam" then snd.tone(70, 260, { wave = "sine", to = 38, vol = 0.7, ch = 1 }) snd.tone(300, 160, { wave = "noise", vol = 0.5, ch = 2 })
+  elseif name == "whoosh" then snd.tone(500, 420, { wave = "noise", to = 2600, vol = 0.3, ch = 2 })
   elseif name == "block" then snd.tone(140, 120, { wave = "noise", vol = 0.5, ch = 2 })
   elseif name == "perfect" then snd.tone(1320, 90, { wave = "tri", vol = 0.3, ch = 4 })
   elseif name == "tick" then snd.tone(880, 50, { wave = "square", vol = 0.15, ch = 4 })
@@ -67,8 +73,18 @@ end
 
 -- 공을 다룰 사람이 p 로. 우리 편이면 내가 그 선수가 되고, 상대의 패스면 그를 맡은 선수가 된다
 local function take(p)
+  if h and h ~= p and h.act then h.act, h.kind, h.up, h.vz = nil, nil, false, 0 end -- 떠 있던 선수는 그대로 내려온다
   h, d = p, p.man
+  local was = me
   if p.team == 0 then me = p elseif S.n > 1 then me = d end
+  if me ~= was and p.team == 1 then S.autoT = AUTO end
+end
+
+-- 큰 글 (words.lua). kind: 1 = 나에게 좋은 일 · 2 = 나쁜 일 · 0 = 그냥. 공이 화면 위쪽에 있으면 아래에 띄워 공과 골대를 가리지 않는다
+local function say(s, t, kind, y)
+  S.msg, S.msgT, S.msgA, S.msgK = s, t, 0, kind or 0
+  local _, Y = V.proj(b.x, b.y, b.z)
+  S.msgY = y or Y < 150 and 200 or 36
 end
 
 local function reset() -- 공격 한 번을 처음부터. S.turn: 0 = 내 공격, 1 = 상대 공격
@@ -87,25 +103,37 @@ local function reset() -- 공격 한 번을 처음부터. S.turn: 0 = 내 공격
   b = { mode = "hand", x = 0, y = 0, z = 1, vx = 0, vy = 0, vz = 0, t = 0 }
   S.after, S.fade, S.snap, S.noteT, S.gauge, S.clock, S.abuf = -1, 0.35, true, 0, 0, LIMIT, 0
   S.live = false -- 공을 다투는 중 (빗나감 · 블록)
-  S.msg, S.msgT = S.turn == 0 and "공격" or "수비", 0.9
+  S.cine, S.boom = 0, 0
+  say(S.turn == 0 and "공격" or "수비", 0.9, 0, 36)
   A.start(h.R)
 end
 
 local function new_game()
   S.mine, S.his, S.turn, S.made, S.shots, S.blk, S.stl, S.reb, S.ast = 0, 0, 0, 0, 0, 0, 0, 0, 0
+  S.pow[0], S.pow[1] = 0, 0
+  A.forget()
   A.pick(S.stage)
   reset()
-  S.screen, S.screenT = "intro", 0
+  S.screen, S.screenT, S.pickT = "intro", 0, 0
 end
+local function start_game() S.screen, S.fade = "play", 0.35 say(GOAL .. "점 먼저!", 1.4, 1, 36) end
 
-local function say(s, t) S.msg, S.msgT = s, t end      -- 위쪽 큰 글
-local function note(p, s) S.noteP, S.note, S.noteT = p, s, 0.8 end -- 선수 p 머리 위 작은 글
 local function puff(x, y) -- 바닥 먼지
   if #PUFF >= 6 then table.remove(PUFF, 1) end
   PUFF[#PUFF + 1] = { x = x, y = y, t = 0 }
 end
 
 local function hand_z(p) return max(p.L[48], p.L[57]) * 0.01 * p.size end -- 높은 쪽 손 (m)
+
+local function note(p, s) S.noteP, S.note, S.noteT = p, s, 0.8 end -- 선수 p 머리 위 작은 글
+-- 기세 (팀마다): 좋은 일마다 찬다. 가득 차면 B 를 누른 채 A 로 필살기. 상대는 성격 (fury) 만큼 덜 · 더 찬다
+local function power(team, v)
+  if S.pow[team] >= 1 then return end
+  S.pow[team] = min(1, S.pow[team] + v * (team == 1 and A.R.fury or 1))
+  if S.pow[team] >= 1 then
+    note(team == 0 and me or h.team == 1 and h or d, team == 0 and "필살기 준비!" or "상대 필살기 준비!") sfx(team == 0 and "perfect" or "tick")
+  end
+end
 
 local function put_ball(lx, ly, lz) -- 로컬 (cm) → 공 자리
   local m = 0.01 * h.size
@@ -152,6 +180,8 @@ local function aim()
   local p = pressure()
   local wide = clamp(1.3 - 0.06 * dist, 0.75, 1.2) * (1 - 0.45 * p) * (1 - 0.25 * min(1, len(h.vx, h.vy) / 3))
   if h.hot > 0 then wide = wide * 1.3 end -- 패스를 받아 바로 쏘면 너그럽다
+  if h.kind == "lay" then return 0.24, 0.08 * (1 - 0.45 * p), 0.2 * (1 - 0.45 * p), dist, p end
+  if h.kind == "fire" then wide = max(wide, 0.7) * 2 end
   return clamp(0.2 + 0.034 * dist, 0.22, 0.5), max(0.02, 0.05 * wide), 0.14 * wide, dist, p -- 아무리 좁아도 한 프레임은 맞는다
 end
 
@@ -162,11 +192,11 @@ local function shoot(t) -- t = 뛴 뒤 초
   local a = abs(e)
   if h.team == 0 then S.shots = S.shots + 1 end
   sfx("shot")
-  if p > 0 and q.cont >= 0 and hand_z(q) > b.z - 0.1 and rnd() < (q == me and (1.9 - sep) * 0.55 or (1.7 - sep) * 0.45 * q.R.blk) then -- 블록: 뛴 손이 공 높이까지 왔을 때, 가까울수록
+  if h.kind ~= "fire" and p > 0 and q.cont >= 0 and hand_z(q) > b.z - 0.1 and rnd() < (q == me and (1.9 - sep) * 0.55 or (1.7 - sep) * 0.45 * q.R.blk) then -- 블록: 뛴 손이 공 높이까지 왔을 때, 가까울수록
     local k = 1 / max(0.1, len(h.x - HX, h.y - HY))
     b.mode, b.vx, b.vy, b.vz = "free", (h.x - HX) * k * 4 + rnd() - 0.5, (h.y - HY) * k * 4 + rnd() * 2 - 1, 1.5
-    say(q.team == 0 and "블록!" or "막혔다!", 1.2) sfx("block")
-    if q.team == 0 then S.blk = S.blk + 1 sfx("perfect") end
+    say(q.team == 0 and "블록!" or "막혔다!", 0.9, q.team == 0 and 1 or 2) sfx("block")
+    if q.team == 0 then S.blk = S.blk + 1 sfx("perfect") end power(q.team, 0.35)
     S.live, b.t = true, 0
     A.loose(P)
     return
@@ -175,6 +205,7 @@ local function shoot(t) -- t = 뛴 뒤 초
   if a <= tight then
     chance = 0.98 - 0.2 * p
     if h == me then note(h, "완벽!") sfx("perfect") end
+    power(h.team, 0.12)
   else
     chance = a <= loose and 0.9 - 0.6 * (a - tight) / (loose - tight) or 0.04
     if h == me then note(h, a <= loose and (e < 0 and "조금 일찍" or "조금 늦게") or e < 0 and "너무 일찍" or "너무 늦게") end
@@ -193,6 +224,9 @@ local function shoot(t) -- t = 뛴 뒤 초
     b.x1, b.y1, b.z1 = HX + ux * off - uy * side, HY + uy * off + ux * side, HZ + (b.air and -0.3 or 0.08)
   end
   b.arc = 1.2 + dist * 0.12
+  b.word, b.fire = h.kind == "lay" and "레이업!" or h.kind == "fire" and "불꽃 슛!", h.kind == "fire"
+  if h.kind == "lay" then b.T, b.arc = 0.4, 0.45
+  elseif b.fire then b.T, b.arc = b.T * 0.8, b.arc * 0.8 S.pow[h.team] = 0 sfx("whoosh") end
 end
 
 -- 달리다 반대로 꺾기: 바로 속도가 붙고, 가까운 수비수는 휘청한다. 상대 수비는 같은 공격에서 되풀이하면 덜 속고,
@@ -207,7 +241,7 @@ local function crossover(mx, my, sp)
   if d == me then fooled = d.vx * ox + d.vy * oy > 2 else fooled = rnd() < max(0.15, 0.8 - 0.25 * h.cuts) end
   if sep < 2.6 and d.cont < 0 and d.stun <= 0 and fooled then
     d.stun = d == me and 0.4 or sep < 1.8 and 1.0 or 0.7
-    if d == me then note(d, "휘청!") else note(h, "제쳤다!") end
+    if d == me then note(d, "휘청!") else note(h, "제쳤다!") power(0, 0.1) end
   end
   h.cuts = h.cuts + 1
 end
@@ -238,7 +272,22 @@ local function mate(mx, my)
   return who
 end
 
+-- 무엇을 할까: 골대로 달리며 = 덩크 · 걸어가며 = 레이업 · 아니면 점프 슛. 기세가 가득한 우리 팀이 B 를 누른 채면 필살 덩크 · 불꽃 슛 (멀 때)
+local PRE, HANGT = 0.12, 0.3 -- 덩크: 발 구르기 · 림에 매달리는 시간 (초)
 local function start_shot()
+  local gx, gy = HX - h.x, HY - h.y
+  local dist = max(0.1, len(gx, gy))
+  local vr = (h.vx * gx + h.vy * gy) / dist -- 골대로 가는 빠르기
+  local full = S.pow[h.team] >= 1 and K.run
+  h.kind = nil
+  if h.x < 12.9 then
+    if full and dist < 6.2 and dist > 1 and vr > 1 then h.kind = "big"
+    elseif K.run and not h.tired and dist > 1 and dist < 3.5 and vr > 3 then h.kind = "dunk"
+    elseif dist > 0.9 and dist < 3.2 and vr > 1.2 then h.kind = "lay" end
+  end
+  if full and not h.kind then h.kind = "fire" end
+  h.up, h.auto = false, false
+  if h.team == 0 then local k = dist < 3.5 and "near" or "far" A.mem[k] = A.mem[k] + 1 end
   h.act, h.st, h.cf, h.prev, h.bt = "shot", 0, 4, B.copy(h.L), 0
   for i = 1, #DEF do -- 수비수가 알아채는 때
     local q = DEF[i]
@@ -251,7 +300,7 @@ local function step_dribble(mx, my, ml)
   local run = can_run(h, K.run and ml > 0)
   local sp = len(h.vx, h.vy)
   if run and sp > 2.8 and h.cutT <= 0 and h.vx * mx + h.vy * my < -0.25 * sp then crossover(mx, my, sp) end
-  local vmax, ac = (run and RUN or WALK) * h.spd, (ml > 0 and (run and 17 or 12) or 15) * DT
+  local vmax, ac = (run and RUN or WALK) * h.spd, (ml > 0 and (run and 27 or 19) or 22) * DT
   if run and sp < 1.5 and not h.dash then h.dash = true puff(h.x, h.y) end -- 박차고 나가기
   if not run then
     if h.dash and ml == 0 and sp > 3.8 then puff(h.x, h.y) sfx("skid") end -- 급히 서기
@@ -268,19 +317,106 @@ local function step_dribble(mx, my, ml)
   h.lean = h.lean + (clamp((sp - 2.5) * 0.09, 0, 0.28) - h.lean) * min(1, 9 * DT) -- 빨리 달리면 앞으로 숙인다
 end
 
-local function step_shot()
+-- 공이 림에 닿는 순간: 뛴 수비수가 가까우면 막힌다
+local function slam()
+  local big = h.kind == "big"
+  if h.team == 0 then S.shots = S.shots + 1 end
+  A.loose(P)
+  b.fire, b.ast = false, b.from and b.from ~= h and S.t - h.gotT < 3 and b.from
+  b.x0, b.y0 = h.x0, h.y0
+  local risk = 0
+  for i = 1, #DEF do
+    local q = DEF[i]
+    local l = len(q.x - h.x, q.y - h.y)
+    if q.cont > 4 and q.cont < 25 and l < 1.4 then
+      risk = 0.12
+      if rnd() < (q == me and 0.7 or 0.45 * q.R.blk) * (big and 0.25 or 1) then
+        b.mode, b.vx, b.vy, b.vz = "free", (h.x0 - HX) * 1.2 + rnd() - 0.5, (h.y0 - HY) * 1.2 + rnd() * 2 - 1, 2
+        say(q.team == 0 and "블록!" or "막혔다!", 0.9, q.team == 0 and 1 or 2) sfx("block")
+        if q.team == 0 then S.blk = S.blk + 1 sfx("perfect") end power(q.team, 0.35)
+        S.live, b.t, h.hangT = true, 0, 0
+        return
+      end
+    end
+  end
+  S.boom = big and 0.5 or 0.3
+  sfx("slam")
+  if big or rnd() < 0.97 - risk then
+    b.mode, b.t, b.T, b.make, b.pts, b.arc, b.air = "fly", 0, 0, true, 2, 0, false
+    b.x1, b.y1, b.z1 = HX, HY, HZ + 0.05
+    b.word = h.team == 1 and "상대 덩크" or big and "필살 덩크!" or "덩크!"
+  else
+    b.mode, b.vx, b.vy, b.vz, S.live, b.t = "free", (h.x0 - HX) * 0.6, (h.y0 - HY) * 0.6 + rnd() - 0.5, 4, true, 0
+    say(h.team == 0 and "아깝다!" or "빗나갔다!", 0.8, h.team == 0 and 2 or 0) sfx("rim")
+  end
+end
+
+-- 덩크: 발 구르기 → 림까지 날아가며 공을 뒤로 젖혔다 → 내리꽂고 → 매달렸다 떨어진다
+local function step_dunk()
   h.st = h.st + DT
   h.lean = h.lean * 0.7
+  local big, t = h.kind == "big", h.st - PRE
+  if t < 0 then
+    h.move = h.move + DT * CF * 2
+    B.pose(C.move, h.move, true, h.L)
+    B.reach(h.L, min(1, h.st / 0.08))
+    put_ball((h.L[46] + h.L[55]) / 2 + 6, (h.L[47] + h.L[56]) / 2, (h.L[48] + h.L[57]) / 2 + 4)
+    return
+  end
+  if not h.up then
+    local gx, gy = HX - h.x, HY - h.y
+    local l = max(0.1, len(gx, gy))
+    h.up, h.x0, h.y0, h.x1, h.y1 = true, h.x, h.y, HX - gx / l * 0.5, HY - gy / l * 0.5
+    h.T, h.hangT, h.th0 = (big and 0.5 or 0.36) + l * 0.06, HANGT * (big and 1.6 or 1), atan(gy, gx)
+    h.wind, h.vx, h.vy, h.prev, h.bt = max(0, h.wind - 0.25), 0, 0, B.copy(h.L), 0
+    puff(h.x, h.y) sfx(big and "whoosh" or "jump")
+    if big then S.pow[h.team] = 0 say("필살!", 0.7, h.team == 0 and 1 or 2, 200) end
+  end
+  local u = min(1, t / h.T)
+  B.pose(C.shot, 31, false, h.L)
+  B.lean(h.L, 0.12)
+  local zt = HZ + 0.1 - (h.L[51] + 62) * 0.01 * h.size -- 손이 림 위로 오는 높이
+  if t < h.T + h.hangT then
+    h.x, h.y, h.z = h.x0 + (h.x1 - h.x0) * u, h.y0 + (h.y1 - h.y0) * u, zt * (1 - (1 - u) ^ 2)
+    h.th = h.th0 + (big and 2 * pi * u * u * (3 - 2 * u) or 0) -- 필살은 한 바퀴 돌며
+    h.vz = 0
+  else
+    h.vz = h.vz - 12 * DT
+    h.z = h.z + h.vz * DT
+  end
+  B.fly(h.L, u < 1 and min(1, u * 4) or max(0.35, 1 - (t - h.T) * 2), big)
+  if u < 1 then B.hand(h.L, 1, u < 0.72 and "cock" or "slam") else B.hand(h.L, 1, "hang") end
+  if h.bt < 1 then h.bt = min(1, h.bt + DT / 0.12) B.mix(h.prev, h.L, h.bt, h.L) end
+  if b.mode == "hand" then
+    put_ball(B.palm(h.L))
+    if u >= 1 then slam() end
+  end
+  if h.z <= 0 then
+    h.z = 0
+    puff(h.x, h.y) puff(h.x + 0.2, h.y + 0.2)
+    h.act, h.kind, h.prev, h.bt, h.idle, h.vz = nil, nil, B.copy(h.L), 0, 0, 0
+  end
+end
+
+local function step_shot()
+  if h.kind == "dunk" or h.kind == "big" then return step_dunk() end
+  h.st = h.st + DT
+  h.lean = h.lean * 0.7
+  local lay = h.kind == "lay"
   local t = h.st - GATHER -- 뛴 뒤 초
   local k = (t < 0 and 0.03 or 0.5) ^ DT -- 모을 때는 서고, 공중에서는 미끄러진다
+  if lay then k = len(HX - h.x, HY - h.y) > 1 and 1 or 0.02 ^ DT end -- 레이업은 가던 대로 미끄러져 들어간다
   h.vx, h.vy = h.vx * k, h.vy * k
   h.th = turn(h.th, atan(HY - h.y, HX - h.x), 12 * DT)
   if h.act == "fake" then -- 들어 올렸다가 (16 프레임까지) 드리블로
     h.cf = h.cf + 60 * DT
-    if h.cf >= 17 then h.act, h.prev, h.bt, h.idle, h.fakes = nil, B.copy(h.L), 0, 0, h.fakes + 1 return end
+    if h.cf >= 17 then h.act, h.prev, h.bt, h.idle, h.fakes = nil, B.copy(h.L), 0, 0, h.fakes + 1 if h.team == 0 then A.mem.fake = A.mem.fake + 1 end return end
   elseif b.mode == "hand" then
     if t < 0 then
-      if not K.a then h.act = "fake"
+      if lay then
+        if not K.a then h.auto = true end -- 톡 눌러도 레이업은 된다 (떼는 때를 맞추면 더 잘 들어간다)
+        h.cf = 4 + 19 * h.st / GATHER
+      elseif not K.a then h.act, h.kind = "fake", nil
       else h.cf = 4 + 19 * h.st / GATHER end
     else
       if h.z == 0 then sfx("jump") end
@@ -289,16 +425,22 @@ local function step_shot()
     end
   else h.cf = h.cf + (h.z > 0 and max(CF, (50 - h.cf) / max(DT, AIR - t)) or CF) * DT end -- 놓은 뒤: 내려올 때 50 프레임 (착지)
   local u = t / AIR
-  local z = u > 0 and u < 1 and JUMP * 4 * u * (1 - u) or 0
+  local z = u > 0 and u < 1 and (lay and 0.55 or JUMP) * 4 * u * (1 - u) or 0
   if z == 0 and h.z > 0 then puff(h.x, h.y) end
   h.z = z
   B.pose(C.shot, h.cf, false, h.L)
+  if lay then
+    local w = clamp(h.st / 0.2, 0, 1) * clamp((1 - u) * 5, 0, 1)
+    B.fly(h.L, w) B.hand(h.L, w * clamp(t / 0.12 + 0.6, 0, 1), "lay")
+  end
   if h.bt < 1 then h.bt = min(1, h.bt + DT / 0.12) B.mix(h.prev, h.L, h.bt, h.L) end
   if b.mode == "hand" then
-    put_ball(B.ball(C.shot, h.cf, false))
+    if lay and t > -0.1 then put_ball(B.palm(h.L)) else put_ball(B.ball(C.shot, h.cf, false)) end
     if h.act == "shot" and t >= 0 and K.bp and S.n > 1 then pass(mate(K.mx, K.my)) return end -- 떠서 내주기
-    if h.act == "shot" and t >= 0 and (not K.a or t > AIR * 0.85) then shoot(t) end -- 떼면 나간다, 내려올 때까지 들고 있으면 저절로
-  elseif h.cf >= 54 then h.act, h.prev, h.bt, h.idle = nil, B.copy(h.L), 0, 0 end
+    if h.auto then
+      if t >= 0.24 then shoot(0.24 + 0.11) end
+    elseif h.act == "shot" and t >= 0 and (not K.a or t > AIR * (lay and 0.6 or 0.85)) then shoot(t) end -- 떼면 나간다, 내려올 때까지 들고 있으면 저절로
+  elseif h.cf >= 54 or lay and u >= 1 then h.act, h.kind, h.prev, h.bt, h.idle = nil, nil, B.copy(h.L), 0, 0 end
 end
 
 -- 내 버튼 → 코트 방향 (화면 기준으로 누른 것을 카메라 각도만큼 돌린다)
@@ -336,7 +478,7 @@ local function walk(p, q)
   if p.cont >= 4 and p.cont < 26 then
   elseif p.stun > 0 then local k = 0.05 ^ DT p.vx, p.vy = p.vx * k, p.vy * k
   else
-    local vmax, ac = can_run(p, q.run and q.ml > 0) and 5.6 or 3.7, 16 * DT
+    local vmax, ac = can_run(p, q.run and q.ml > 0) and 6.4 or 4.3, 26 * DT
     vmax = vmax * p.spd
     local ax, ay = q.mx * vmax - p.vx, q.my * vmax - p.vy
     local al = len(ax, ay)
@@ -397,7 +539,7 @@ local function step_handler()
       local q = OFF[i]
       if q ~= h and q.open and (not to or len(HX - q.x, HY - q.y) < len(HX - to.x, HY - to.y)) then to = q end
     end
-    A.attack(K, h, d, S.clock, p, sep, aim(), GATHER, to)
+    A.attack(K, h, d, S.clock, p, sep, aim(), GATHER, to, S.pow[1] >= 1)
   else K.ml, K.mx, K.my, K.run, K.a, K.ap, K.pass = 0, 0, 0, false, false, false, false end
   if K.ap and b.mode == "hand" then S.abuf = 0.15 elseif S.abuf > 0 then S.abuf = S.abuf - DT end -- 조금 일찍 눌러도 받아 준다
   if h.cutT > 0 then h.cutT = h.cutT - DT end
@@ -434,17 +576,22 @@ local function steal(q) -- 공에 손이 닿을 만하면. 꺾는 순간 · 공�
   if near and not h.act and b.mode == "hand" and rnd() < 0.14 + (h.cutT > 0.5 and 0.35 or 0) + (b.z < 0.5 and 0.12 or 0) then
     local dx, dy = q.x - h.x, q.y - h.y
     b.mode, b.vx, b.vy, b.vz = "free", dx * 2 + rnd() - 0.5, dy * 2 + rnd() - 0.5, 1.5
+    sfx("block")
+    power(q.team, 0.35)
+    if q.team == 1 then say("뺏겼다!", 1.2, 2) return end
     S.stl = S.stl + 1
-    say("뺏었다!", 1.2) sfx("block") sfx("perfect")
-  else q.stun = 0.55 end
+    say("뺏었다!", 1.2, 1) sfx("perfect")
+  elseif len(q.x - h.x, q.y - h.y) < 1.7 then q.stun = 0.55 end -- 멀리서 헛손질한 것은 봐준다
 end
 
--- 내 수비: 방향키로 움직이고 (B = 달리기), A = 점프해서 막기, B 를 가까이서 누르면 뺏기.
+-- 내 수비: 방향키로 움직이고 (B = 달리기), A 톡 = 뺏기, A 누르고 있기 = 점프해서 막기.
+-- 손은 누르는 순간 뻗기 시작하고 (떼면 바로 뺏기), 상대가 쏘는 중 · 공이 떠 있으면 기다리지 않고 바로 뛴다.
+-- B 에는 수비 동작을 두지 않는다: 달리기 · 선수 바꾸기와 겹친다.
 -- 방향키를 놓으면 천천히 골대와 맡은 공격수 사이로 간다
 local function guard_by_hand(d, gx, gy)
   local m = d.man
   d.run = can_run(d, I.run and I.ml > 0)
-  local mx, my, vmax, ac = I.mx, I.my, d.run and 5.4 or 3.7, 16 * DT
+  local mx, my, vmax, ac = I.mx, I.my, d.run and 6.2 or 4.3, 26 * DT
   if I.ml == 0 then
     mx, my = m.x + gx * 1.2 - d.x, m.y + gy * 1.2 - d.y
     local l = len(mx, my)
@@ -456,8 +603,16 @@ local function guard_by_hand(d, gx, gy)
   if al > ac then ax, ay = ax / al * ac, ay / al * ac end
   d.vx, d.vy = d.vx + ax, d.vy + ay
   if S.fade > 0 then return end
-  if I.ap and d.cont < 0 then d.cont = 0 sfx("jump") end
-  if I.bp and d.cont < 0 and d.reach <= 0 and len(d.x - h.x, d.y - h.y) < 1.7 then d.reach = 0.34 end
+  if d.cont >= 0 then return end
+  local steals = b.mode == "hand" and not h.act -- 드리블 중: 뺏을 수 있다
+  local go = false
+  if d.reach > TOUCH then
+    if not steals or I.a and d.reach - DT <= TOUCH then go = true -- 쏘기 시작했거나 계속 누르고 있다
+    elseif not I.a then d.reach = min(d.reach, TOUCH + DT / 2) end -- 뗐다: 이번 프레임에 닿는다
+  elseif I.ap then
+    if steals then d.reach = REACH else go = true end
+  end
+  if go then d.reach, d.cont = 0, 0 sfx("jump") end
 end
 
 -- 몸은 겹치지 않는다: 반씩 밀리고, 부딪친 공격수의 속도는 죽는다 (옆으로 비껴가야 한다)
@@ -468,7 +623,7 @@ local function collide()
       local z = P[j]
       local nx, ny = z.x - a.x, z.y - a.y
       local sep = len(nx, ny)
-      if sep < 0.9 then
+      if sep < 0.9 and not ((a == h or z == h) and h.up and h.z > 0) then
         nx, ny = nx / max(sep, 0.01), ny / max(sep, 0.01)
         local k = (0.9 - sep) * 0.5
         z.x, z.y, a.x, a.y = z.x + nx * k, z.y + ny * k, a.x - nx * k, a.y - ny * k
@@ -495,8 +650,11 @@ local function step_defender(d) -- 골대와 맡은 공격수 사이를 지킨�
   elseif d.stun > 0 then local k = 0.05 ^ DT d.vx, d.vy = d.vx * k, d.vy * k -- 휘청
   elseif hand then guard_by_hand(d, tox / tl, toy / tl)
   else
-    local gap = h.act and 1.05 or 1.4
-    local tx, ty = m.x + tox / tl * gap, m.y + toy / tl * gap
+    local gap, see = 1.4, 0
+    if on then gap, see = A.gap(d, h) end
+    if h.act then gap = 1.05 end
+    local tx, ty = m.x + m.vx * see + tox / tl * gap, m.y + m.vy * see + toy / tl * gap
+    if on and b.mode == "hand" and not h.act and S.fade <= 0 and d.reach <= 0 and d.cont < 0 and A.grab(d, len(d.x - h.x, d.y - h.y), b.z < 0.6) then d.reach = REACH end
     if not on then tx, ty, rush = A.cover(d, h) end
     if d.lag > 0 then d.lag, tx, ty = d.lag - DT, d.x, d.y end -- 아직 패스를 못 봤다
     d.vx = d.vx + ((tx - d.x) * 14 - d.vx * 5) * DT
@@ -505,11 +663,11 @@ local function step_defender(d) -- 골대와 맡은 공격수 사이를 지킨�
   if d.reach > 0 then
     local was = d.reach
     d.reach = d.reach - DT
-    if was > 0.22 and d.reach <= 0.22 then steal(d) end
+    if was > TOUCH and d.reach <= TOUCH then steal(d) end
   end
   local v = len(d.vx, d.vy)
-  if not hand then -- 상대 · 우리 편 수비: 평소 4.3, 제쳐지거나 멀면 기운을 써서 쫓는다
-    local vmax = can_run(d, rush) and 5.0 or 4.3
+  if not hand then -- 상대 · 우리 편 수비: 평소 5.0, 제쳐지거나 멀면 기운을 써서 쫓는다
+    local vmax = can_run(d, rush) and 5.8 or 5.0
     vmax = vmax * d.spd
     if v > vmax then d.vx, d.vy = d.vx * vmax / v, d.vy * vmax / v end
   end
@@ -540,8 +698,8 @@ local function step_defender(d) -- 골대와 맡은 공격수 사이를 지킨�
     d.rw = d.rw + clamp((run and 1 or 0) - d.rw, -DT / 0.15, DT / 0.15)
     d.move = d.move + DT * CF * clamp(v / C.move.speed, 0.6, 2.6)
     if d.rw > 0 then B.mix(d.L, B.lean(B.pose(C.move, d.move, true, P2), 0.2), d.rw, d.L) end
-    if d.reach > 0 then B.swipe(d.L, min(1, d.reach / 0.1, (0.34 - d.reach) / 0.08)) end
   end
+  if d.reach > 0 then B.swipe(d.L, min(1, d.reach / 0.1, (REACH - d.reach) / 0.08)) end
 
   if d.stun > 0 then B.lean(d.L, -0.3 * min(1, d.stun * 3)) end -- 뒤로 기우뚱
   -- 막기: 슛 동작을 보고 잠깐 뒤 바로 뛰거나 (속임수에 걸리는 때), 기다렸다가 진짜로 뛰면 따라 뛴다
@@ -550,7 +708,7 @@ local function step_defender(d) -- 골대와 맡은 공격수 사이를 지킨�
     if d.react <= 0 then
       d.react = nil
       if sep < 2.6 and d.cont < 0 and d.stun <= 0 then
-        if rnd() < max(0.12, d.R.bite - 0.2 * h.fakes) then d.cont = 0 else d.wait = true end
+        if rnd() < A.bite(d, h) then d.cont = 0 else d.wait = true end
       end
     end
   end
@@ -580,7 +738,7 @@ end
 -- 수비 · 공이 흐를 때 B 를 톡: 내가 움직일 선수를 공에 가까운 우리 편으로
 local function switch_me()
   if S.n < 2 or not I.tap or S.turn == 0 and b.mode ~= "fly" and not S.live then return end
-  if me.reach > 0 or me.stun > 0 and b.mode == "hand" and len(me.x - h.x, me.y - h.y) < 1.7 then return end -- 뺏기를 누른 것
+  if S.autoT > 0 then return end
   local who, best
   for i = 1, #P do
     local p = P[i]
@@ -607,6 +765,7 @@ local function catch()
   end
   if not who then return end
   S.live = false
+  power(who.team, 0.1)
   if who.team == 0 then S.reb = S.reb + 1 sfx("perfect") end
   note(who, who.team == 0 and "리바운드!" or "상대 리바운드")
   if who.team == h.team then -- 공격 리바운드: 그 자리에서 이어서
@@ -632,8 +791,9 @@ local function step_pass()
         q.tried = true
         if rnd() < (q == me and 0.75 or q.R.cut) then
           b.mode, b.by, S.after = "kept", q, 0.3
+          power(q.team, 0.35)
           if q.team == 0 then S.stl = S.stl + 1 sfx("perfect") end
-          say(q.team == 0 and "가로챘다!" or "패스를 뺏겼다!", 1.2) sfx("block")
+          say(q.team == 0 and "가로챘다!" or "뺏겼다!", 1.2, q.team == 0 and 1 or 2) sfx("block")
           return
         end
       end
@@ -660,28 +820,30 @@ local function step_ball()
       S.swish = 1
       sfx("swish")
       if b.ast then
+        power(h.team, 0.12)
         if h.team == 0 then S.ast = S.ast + 1 end
         note(b.ast, "도움!")
       end
+      if not b.fire and h.kind ~= "big" then power(h.team, b.pts * 0.1) end
       if h.team == 0 then
         S.mine, S.made = S.mine + b.pts, S.made + 1
-        say(b.pts .. "점!", 1.4) sfx("score")
+        say(b.word or b.pts .. "점!", 1.4, 1) sfx("score")
       else
         S.his = S.his + b.pts
-        say("상대 " .. b.pts .. "점", 1.4) sfx("lost")
+        say(b.word == "상대 덩크" and b.word or "상대 " .. b.pts .. "점", 1.4, 2) sfx("lost")
       end
-      if max(S.mine, S.his) >= GOAL then say(S.mine > S.his and "승리!" or "패배", 2) end
+      if max(S.mine, S.his) >= GOAL then say(S.mine > S.his and "승리!" or "패배", 2, S.mine > S.his and 1 or 2) end
     elseif b.air then
       b.mode, b.vx, b.vy, b.vz = "free", (b.x1 - b.x0) / b.T * 0.7, (b.y1 - b.y0) / b.T * 0.7, -3
       S.live, b.t = true, 0
-      say("에어볼!", 1.2)
+      say("에어볼!", 0.9, h.team == 0 and 2 or 0)
     else
       b.mode = "free"
       -- 튀는 쪽: 맞은 자리에서 바깥으로 (짧으면 던진 쪽, 길면 뒤 — 백보드에 맞고 나온다), 멀리서 던질수록 세게
       local a, v = atan(b.y - HY, b.x - HX) + (rnd() - 0.5) * 1.4, 1.2 + len(b.x0 - HX, b.y0 - HY) * 0.2 + rnd() * 0.9
       b.vx, b.vy, b.vz = cos(a) * v, sin(a) * v, 1.8 + rnd() * 1.6
       S.live, b.t = true, 0
-      say(h.team == 0 and "아깝다!" or "빗나갔다!", 1.2)
+      say(h.team == 0 and "아깝다!" or "빗나갔다!", 0.8, h.team == 0 and 2 or 0)
       sfx("rim")
     end
   elseif b.mode == "net" then
@@ -714,11 +876,11 @@ end
 local function step_clock() -- 공을 들고 있는 동안만 준다 (던지면 멈춤). 마지막 5 초는 초마다 소리
   if b.mode ~= "hand" and b.mode ~= "pass" or S.fade > 0 then return end
   local was = math.ceil(S.clock)
-  S.clock = max(0, S.clock - DT)
+  S.clock = max(0, S.clock - DT / PACE)
   local now = math.ceil(S.clock)
   if S.clock == 0 then
     b.mode, b.vx, b.vy, b.vz = "free", 0, 0, 0
-    say("24초 초과!", 1.2) sfx("buzzer")
+    say("24초 초과!", 1.2, h.team == 0 and 2 or 1) sfx("buzzer")
   elseif now < was and now <= 5 then sfx("tick") end
 end
 
@@ -770,6 +932,9 @@ local function step_camera()
     near = near - max(0, 105 / V.zoom - 1.3) * 2.1 -- 앞쪽 발이 화면 아래로 나가는 만큼은 바라보는 점을 당겨서
     if near > 0 then tx, ty = tx - s * near, ty + c * near end
   end
+  V.zoom = V.zoom * (1 + 0.25 * S.cine) -- 필살 덩크는 다가가서
+  local q = S.boom > 0 and floor(S.boom * 16 + 0.5) or 0 -- 꽂으면 흔들린다
+  V.ox, V.oy = 200 + (frame() % 2 * 2 - 1) * q, 168 + (frame() % 3 - 1) * q
   V.tx, V.ty, S.snap = V.tx + (tx - V.tx) * k, V.ty + (ty - V.ty) * k, false
 end
 
@@ -787,25 +952,40 @@ function init()
   collectgarbage() -- 클립을 푸느라 생긴 쓰레기를 먼저 치운다
 end
 
+-- 일시정지 (START): 위 · 아래로 고르고 A, B · START 는 계속
+local function step_menu()
+  S.menuT, S.menuS = S.menuT + DT, S.menuS + DT
+  local k = (btnp("down") and 1 or 0) - (btnp("up") and 1 or 0)
+  if k ~= 0 then S.menu, S.menuS = (S.menu - 1 + k) % #M.ITEMS + 1, 0 sfx("tick") end
+  if btnp("b") or btnp("start") then S.menu = nil return end
+  if not btnp("a") then return end
+  local i = S.menu
+  S.menu = nil
+  sfx("block")
+  if i == 2 then new_game() start_game()
+  elseif i == 3 then new_game()
+  elseif i == 4 then V.yaw, S.zoom = 0.3, ZOOM end
+end
+
 function update()
-  if btnp("start") then
-    ui.menu({ "계속", "처음부터", "상대 고르기", "카메라 처음대로", S.n == 1 and "2대2 로" or "1대1 로" }, function(i)
-      if i == 2 then new_game()
-      elseif i == 3 then
-        local t = {}
-        for k = 1, S.open do t[k] = k .. ". " .. A.RIVALS[k].name end
-        ui.menu(t, { index = S.stage, done = function(k) if k then S.stage = k new_game() end end })
-      elseif i == 4 then V.yaw, S.zoom = 0.3, ZOOM
-      elseif i == 5 then set_mode(3 - S.n) new_game() end
-    end)
-    return
-  end
+  if S.menu then step_menu() return end
+  if S.screen == "play" and btnp("start") then S.menu, S.menuT, S.menuS = 1, 0, 0 sfx("tick") return end
+  if S.screen == "play" and h.kind == "big" and h.up and b.mode == "hand" then -- 필살 덩크는 느리게 (두 프레임에 하나, 꽂기 직전은 셋에 하나)
+    S.skip = (S.skip + 1) % (h.st - PRE > h.T * 0.75 and 3 or 2)
+    S.cine = min(1, S.cine + 0.12)
+    if S.skip > 0 then return end
+  else S.cine = max(0, S.cine - 0.08) end
   S.t = S.t + DT
   if S.screen ~= "play" then -- 상대 소개 · 결과
     S.screenT = S.screenT + DT
-    if S.screen == "intro" and (btnp("left") or btnp("right")) then set_mode(3 - S.n) new_game() S.screenT = 0.5 sfx("tick") end
+    S.pickT = S.pickT + DT
+    if S.screen == "intro" then
+      local t, k = S.screenT, (btnp("right") and 1 or 0) - (btnp("left") and 1 or 0)
+      if btnp("up") or btnp("down") then set_mode(3 - S.n) new_game() S.screenT = t sfx("tick")
+      elseif k ~= 0 and S.open > 1 then S.stage = (S.stage - 1 + k) % S.open + 1 new_game() S.screenT = t sfx("tick") end
+    end
     if S.screenT > 0.5 and btnp("a") then
-      if S.screen == "intro" then S.screen, S.msg, S.msgT, S.fade = "play", GOAL .. "점 먼저!", 1.4, 0.35
+      if S.screen == "intro" then start_game()
       else
         if S.screen == "won" then S.stage = S.stage % #A.RIVALS + 1 end
         new_game()
@@ -815,6 +995,8 @@ function update()
   end
   if S.fade > 0 then S.fade = S.fade - DT end
   read_buttons()
+  local was = me
+  if S.autoT > 0 then S.autoT = S.autoT - DT end
   switch_me()
   step_handler()
   for i = 1, #OFF do
@@ -828,6 +1010,8 @@ function update()
   collide()
   step_clock()
   step_ball()
+  S.boom = max(0, S.boom - DT)
+  S.mark = me ~= was and 0.3 or max(0, S.mark - DT)
   if S.after >= 0 then
     S.after = S.after + DT
     if max(S.mine, S.his) >= GOAL then
@@ -836,10 +1020,10 @@ function update()
         sfx(S.screen == "won" and "win" or "lose")
         if S.screen == "won" and S.stage == S.open and S.open < #A.RIVALS then S.open = S.open + 1 save.set("open" .. (S.n > 1 and S.n or ""), S.open) end
       end
-    elseif S.after > 1.2 then S.turn = 1 - S.turn reset() end -- 들어가든 · 수비가 잡든 · 뺏기든 공격이 바뀐다
+    elseif S.after > 0.75 then S.turn = 1 - S.turn reset() end -- 들어가든 · 수비가 잡든 · 뺏기든 공격이 바뀐다
   end
   step_camera()
-  if S.msgT > 0 then S.msgT = S.msgT - DT end
+  if S.msgT > 0 then S.msgT, S.msgA = S.msgT - DT, S.msgA + DT end
   if S.noteT > 0 then S.noteT = S.noteT - DT end
   local i = S.live and 2 or S.turn -- 조작 안내: 공격 · 수비 · 리바운드를 처음 할 때
   if S.hint[i] > 0 then S.hint[i] = S.hint[i] - DT end
@@ -851,13 +1035,11 @@ function update()
 end
 
 -- ── 화면 ──
-local MID = { font = "galmuri11", scale = 2, outline = 0 }
-local BIG = { font = "galmuri11", scale = 3, outline = 0 }
 local WHITE, INK, BLACK = { font = "galmuri11", c = 0 }, { font = "galmuri11", c = 1 }, { font = "galmuri11", c = 1, outline = 0 }
 
 local HINT = {
-  { [0] = "A 누르고 떼기: 슛   A 톡: 속임수   B: 달리기", "A: 점프해서 막기   B: 달리기 · 가까우면 뺏기", "공을 쫓아가 A: 점프해서 잡기" },
-  { [0] = "B 톡: 패스   B 누르기: 달리기   A 누르고 떼기: 슛", "B 톡: 선수 바꾸기 · 가까우면 뺏기   A: 막기", "A: 점프해서 잡기   B 톡: 선수 바꾸기" },
+  { [0] = "A 누르고 떼기: 슛   B: 달리기   달리며 골밑 A: 덩크", "A 톡: 뺏기   A 누르기: 막기   B: 달리기", "공을 쫓아가 A: 점프해서 잡기" },
+  { [0] = "B 톡: 패스 · 누르기: 달리기   A: 슛 · 달리며 골밑: 덩크", "A 톡: 뺏기 · 누르기: 막기   B 톡: 선수 바꾸기 · 누르기: 달리기", "A: 점프해서 잡기   B 톡: 선수 바꾸기" },
 }
 local function hud() -- 위: 공격 · 수비, 나 [남은 초] 상대, 내 성공 수
   rect(0, 0, 400, 24, 1, true)
@@ -873,6 +1055,17 @@ local function hud() -- 위: 공격 · 수비, 나 [남은 초] 상대, 내 성�
   local t = "성공 " .. S.made .. "/" .. S.shots
   text(390 - text_width(t, WHITE), 4, t, WHITE)
   if S.screen ~= "play" then return end
+  for t = 0, A.R.fury > 0 and 1 or 0 do -- 기세 (왼쪽 나 · 오른쪽 상대): 가득 차면 깜빡인다
+    local full = S.pow[t] >= 1
+    if not full or frame() % 10 < 7 then
+      local s = full and (t == 0 and "필살 B+A" or "필살 조심!") or "기세"
+      text(t == 0 and 6 or 394 - text_width(s, BLACK), 27, s, BLACK)
+      if not full then
+        local x = t == 0 and 34 or 302
+        rect(x, 30, 64, 8, 0, true) rect(x, 30, 64, 8, 1) rect(x + 2, 32, floor(S.pow[t] * 60), 4, 1, true)
+      end
+    end
+  end
   if S.hint[S.live and 2 or S.turn] > 0 then -- 처음 한 번씩 조작 안내
     local s = HINT[S.n][S.live and 2 or S.turn]
     text(200 - text_width(s, BLACK) // 2, 280, s, BLACK)
@@ -880,35 +1073,17 @@ local function hud() -- 위: 공격 · 수비, 나 [남은 초] 상대, 내 성�
     local dist = len(HX - h.x, HY - h.y)
     text(6, 280, string.format(dist > LINE3 and "3점 거리 %.1fm" or "%.1fm", dist), BLACK)
   end
-  if S.msgT > 0 then text(200 - text_width(S.msg, BIG) // 2, 34, S.msg, BIG) end
+  if S.msgT > 0 then W.draw(S.msg, 200, S.msgY, S.msgA, S.msgT, S.msgK) end
 end
 
-local function center(s, y, st) text(200 - text_width(s, st) // 2, y, s, st) end
-local function panel() -- 상대 소개 · 경기 끝
-  local n, R = #A.RIVALS, A.R
-  local hint
-  rect(70, 76, 260, 150, 0, true)
-  rect(70, 76, 260, 150, 1) rect(73, 79, 254, 144, 1)
-  if S.screen == "intro" then
-    for i = 1, 2 do -- 방향키 좌우로 고른다
-      local x, on = i == 1 and 128 or 204, S.n == i
-      rect(x, 86, 68, 17, 1, on)
-      local t = i == 1 and "1대1" or "2대2"
-      text(x + 34 - text_width(t, INK) // 2, 88, t, on and WHITE or INK)
-    end
-    text(112, 88, "◀", INK) text(277, 88, "▶", INK)
-    center(R.name .. (S.n > 1 and " 팀" or ""), 110, BIG)
-    center(R.tip, 156, BLACK)
-    center("상대 " .. S.stage .. " / " .. n .. "   " .. GOAL .. "점 먼저 넣으면 승리", 176, BLACK)
-    hint = "A: 시작"
-  else
-    local won = S.screen == "won"
-    center(won and (S.stage == n and "모두 이겼다!" or "이겼다!") or "졌다", 88, BIG)
-    center("나 " .. S.mine .. " : " .. S.his .. " " .. R.name, 132, MID)
-    center(string.format(S.n > 1 and "슛 %d/%d  도움 %d  리바운드 %d  블록 %d  뺏기 %d" or "슛 %d/%d  %.0s리바운드 %d  블록 %d  뺏기 %d", S.made, S.shots, S.ast, S.reb, S.blk, S.stl), 168, BLACK)
-    hint = not won and "A: 다시 도전" or S.stage == n and "A: 처음 상대부터" or "A: 다음 상대 — " .. A.RIVALS[S.stage + 1].name
-  end
-  if S.screenT > 0.5 and S.screenT % 1 < 0.7 then center(hint, 200, BLACK) end
+local RES = {} -- 결과 화면에 넘길 것
+local function screen() -- 대결 · 결과
+  if S.screen == "intro" then M.versus(S.n, S.stage, S.open, GOAL, S.screenT, S.pickT) return end
+  local won, last = S.screen == "won", S.stage == #A.RIVALS
+  RES.won, RES.last, RES.mine, RES.his, RES.name = won, last, S.mine, S.his, A.R.name
+  RES.line = string.format(S.n > 1 and "슛 %d/%d  도움 %d  리바운드 %d  블록 %d  뺏기 %d" or "슛 %d/%d  %.0s리바운드 %d  블록 %d  뺏기 %d", S.made, S.shots, S.ast, S.reb, S.blk, S.stl)
+  RES.hint = not won and "A: 다시 도전" or last and "A: 처음 상대부터" or "A: 다음 상대 — " .. A.RIVALS[S.stage + 1].name
+  M.result(RES, S.screenT)
 end
 
 -- 내 발밑의 달리기 기운 (가득 차면 안 보인다, 바닥나면 깜빡인다)
@@ -929,7 +1104,7 @@ local function marker()
     local p = P[i]
     if p == me then
       local X, Y = V.proj(p.x, p.y, 2.05 * p.size + p.z)
-      X, Y = floor(X), floor(Y)
+      X, Y = floor(X), floor(Y - S.mark * 80) -- 선수가 바뀌면 위에서 떨어져 눈에 띄게
       TRI[1], TRI[2], TRI[3], TRI[4], TRI[5], TRI[6] = X - 7, Y - 10, X + 8, Y - 10, X, Y - 1
       poly(TRI, 0, true)
       TRI[1], TRI[2], TRI[3], TRI[4], TRI[5], TRI[6] = X - 5, Y - 9, X + 6, Y - 9, X, Y - 2
@@ -956,7 +1131,7 @@ end
 -- 슛 게이지: 선수 옆 세로 막대. 회색 = 들어갈 만한 구간, 검은 칸 = 딱 맞는 구간
 local GH = 64
 local function gauge()
-  if h ~= me or h.act ~= "shot" or b.mode ~= "hand" then return end
+  if h ~= me or h.act ~= "shot" or b.mode ~= "hand" or h.kind == "dunk" or h.kind == "big" then return end
   local X, Y, _, k = V.proj(h.x, h.y, 1.9)
   local best, tight, loose = aim()
   local x, y = X + 0.5 * k, floor(clamp(Y + 6, 30, 228))
@@ -987,9 +1162,47 @@ local function bodies(far, near) -- 깊이가 far 보다 가깝고 near 보다 �
   if n > 0 then V.bodies(GROUP, n) end
 end
 
+-- 집중선: 화면 가장자리에서 (X, Y) 쪽으로 모이는 검은 쐐기. r = 비워 둘 반지름
+local FT = {}
+local function focus(X, Y, r, n)
+  local f = frame()
+  for i = 1, n do
+    local a = (i + (i * 7 + f * 3) % 5 * 0.17) / n * 2 * pi
+    local w, q = 0.02 + (i * 5 + f) % 4 * 0.012, r * (1 + (i * 11 + f * 7) % 6 * 0.09)
+    FT[1], FT[2] = X + cos(a) * q, Y + sin(a) * q
+    FT[3], FT[4], FT[5], FT[6] = X + cos(a - w) * 480, Y + sin(a - w) * 480, X + cos(a + w) * 480, Y + sin(a + w) * 480
+    poly(FT, 1, true)
+  end
+end
+-- 공 꼬리 (불꽃 슛 · 필살 덩크): 지난 자리에 점점 작아지는 불덩이
+local TAIL, FLAME = {}, { 1, gray(12), gray(8), gray(5) }
+local function tail()
+  local hot = b.fire and b.mode == "fly" or h.kind == "big" and h.up and b.mode == "hand"
+  if hot then
+    table.insert(TAIL, 1, b.z) table.insert(TAIL, 1, b.y) table.insert(TAIL, 1, b.x)
+    for i = #TAIL, 25, -1 do TAIL[i] = nil end
+  else for i = #TAIL, max(1, #TAIL - 5), -1 do TAIL[i] = nil end end
+  for i = #TAIL - 2, 1, -3 do
+    local X, Y, _, k = V.proj(TAIL[i], TAIL[i + 1], TAIL[i + 2])
+    local n = i // 3
+    local r = floor((0.24 - n * 0.022) * k + (n * 3 + frame()) % 3)
+    if r > 1 then circ(X + (n * 5 + frame()) % 5 - 2, Y - n, r, FLAME[min(4, 1 + n // 2)], true) end
+  end
+end
+
 function draw()
+  if S.screen ~= "play" then screen() return end
   cls()
   V.begin()
+  if S.screen == "play" then
+    if S.cine > 0 and h.up then
+      local X, Y = V.proj(h.x, h.y, h.z + 1.1)
+      focus(X, Y, 200 - 90 * S.cine, 30)
+    elseif S.boom > 0.1 then
+      local X, Y = V.proj(HX, HY, HZ)
+      focus(X, Y, 90 + (0.5 - S.boom) * 260, 24)
+    end
+  end
   V.court()
   local G = gray(8)
   for i = 1, #P do
@@ -1033,6 +1246,12 @@ function draw()
     else V.rim(true, S.swish) end
   end
   bodies(far, -1e9)
+  tail()
+  if S.boom > 0 then -- 충격 고리
+    local X, Y, _, k = V.proj(HX, HY, HZ - 0.2)
+    local r = floor((0.3 + (0.5 - S.boom) * 3) * k)
+    circ(X, Y, r, 1) circ(X, Y, r + 1, 1) circ(X, Y, r + 5, 1)
+  end
   marker()
   wind_bar()
   gauge()
@@ -1042,5 +1261,5 @@ function draw()
     if n > 0 then for y = 24, 299, 12 do rect(0, y, 400, n, 0, true) end end
   end
   hud()
-  if S.screen ~= "play" then panel() end
+  if S.menu then M.pause(S.menu, S.menuT, S.menuS, "나 " .. S.mine .. " : " .. S.his .. " " .. A.R.name) end
 end

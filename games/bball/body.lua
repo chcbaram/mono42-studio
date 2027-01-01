@@ -145,6 +145,26 @@ function B.reach(L, k) -- 두 손을 가슴 앞으로 (패스 · 받기)
   arm(L, k, 49, 17, -3, -19, 22, 11, 9)
 end
 
+-- 공중 자세 (캡처에 없어서 얹는다). 방향 셋씩 (팔꿈치 · 손목 / 무릎 · 발목, 앞 · 왼쪽 · 위) 을 팔다리 길이에 맞춰 늘인다
+local function limb(L, k, i, r1, r2, t)
+  local x, y, z, u, v, w = t[1], t[2], t[3], t[4], t[5], t[6]
+  local a, b = r1 / sqrt(x * x + y * y + z * z), r2 / sqrt(u * u + v * v + w * w)
+  arm(L, k, i, x * a, y * a, z * a, u * b, v * b, w * b)
+end
+local function foot(L, i, x, z) L[i], L[i + 1], L[i + 2] = L[i - 3] + x, L[i - 2], L[i - 1] + z end
+local RUP, RDN = { 3, -0.5, -2, -0.6, 0, -4 }, { -0.6, 0, -4, -2.6, 0, -3 } -- 든 무릎 (오른쪽) · 뒤로 접은 다리 (왼쪽)
+local WIDE = { -2.4, 0.6, -3, -3.4, 0.4, -1.2 }                          -- 필살 덩크: 왼다리를 뒤로 크게
+local BAL = { 1, 2.6, -1, 2, -0.4, 1.4 }                                 -- 균형 잡는 왼팔
+local LAY = { 1.4, -0.4, 3, 0.9, 0, 3 }                                  -- 레이업: 오른손을 위 앞으로
+local COCK, SLAM = { -0.6, -1, 3, -1.8, 0.4, 2.6 }, { 1.6, -0.4, 3, 2, 0.3, 2.2 } -- 덩크: 뒤로 젖혔다 · 내리꽂는다
+local HANG = { 0.3, -0.2, 3, 0.5, 0, 3 }
+function B.fly(L, k, big) -- 다리와 왼팔
+  limb(L, k, 16, 43, 41, RUP) limb(L, k, 4, 43, 41, big and WIDE or RDN) limb(L, k, 40, 29, 27, BAL)
+  foot(L, 25, 13, -7) foot(L, 13, 2, -14)
+end
+function B.hand(L, k, name) limb(L, k, 49, 29, 27, name == "lay" and LAY or name == "cock" and COCK or name == "slam" and SLAM or HANG) end
+function B.palm(L) return L[55] + (L[55] - L[52]) * 0.3 + 3, L[56] + (L[56] - L[53]) * 0.3, L[57] + (L[57] - L[54]) * 0.3 + 9 end -- 오른손 위 공 자리
+
 -- 수비 팔: 왼팔은 위로, 오른팔은 옆으로 (캡처에 수비 자세가 없어서 얹는다)
 local function unit(x, y, z, r)
   local l = r / sqrt(x * x + y * y + z * z)

@@ -11,6 +11,8 @@ local V = {
 }
 local HX, HY, HZ = 12.75, 7.5, 3.05
 V.HX, V.HY, V.HZ = HX, HY, HZ
+V.PACE = 1.15                        -- 게임 시간이 흐르는 빠르기 (1 = 실제)
+V.DT = V.PACE / fps()                -- 한 프레임의 게임 초
 
 local v = cam.new(V) -- 3D → 화면은 런타임 (C)
 local c, s, sp, cp = 1, 0, 0, 1

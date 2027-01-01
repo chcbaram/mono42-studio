@@ -3,23 +3,26 @@
 local V = require("view")
 local HX, HY = V.HX, V.HY
 local sqrt, max, min, abs = math.sqrt, math.max, math.min, math.abs
-local DT = 1 / fps()
+local DT = V.DT
 
 local A = {}
 -- 상대 다섯. size 몸 크기 · kit 유니폼 (1 = 검정) · spd 빠르기 배 · bite 속임수에 처음 걸릴 확률 · blk 블록 배
 -- err 떼는 때의 실수 (초) · far 4.5 m 밖에서 비었을 때 쏠 확률 (0.3 초마다) · hold 바깥에서 재는 시간 (초)
+-- iq 머리 0 ~ 1: 가는 길을 미리 읽고 · 내 버릇 (속임수 · 돌파 · 먼 슛) 을 기억하고 · 공을 뺏으러 손을 뻗는다 (A.gap · A.bite · A.grab)
+-- fury 기세가 차는 배 (0 = 필살기 없음)
+-- dunk 길이 비었을 때 덩크하러 뛸 마음 (초마다)
 -- reb 리바운드: 공이 튄 뒤 움직이기까지 (초, 작을수록 잘 잡는다) · cut 패스 길에 있을 때 가로챌 확률 · give 2대2 에서 막혔을 때 패스할 확률 (0.3 초마다)
 A.RIVALS = {
-  { name = "동네 친구", tip = "느리고 잘 속는다", size = 0.96, kit = gray(5), spd = 0.84, bite = 0.9, blk = 0.5, err = 0.32, far = 0.15, hold = 3, reb = 0.5, cut = 0.25, give = 0.25 },
-  { name = "골목대장", tip = "쉬지 않고 파고든다", size = 1, kit = gray(9), spd = 1, bite = 0.8, blk = 0.8, err = 0.26, far = 0.1, hold = 0.8, reb = 0.3, cut = 0.35, give = 0.15 },
-  { name = "3점 슈터", tip = "비워 두면 멀리서 쏜다", size = 1, kit = gray(12), spd = 0.96, bite = 0.65, blk = 0.9, err = 0.15, far = 0.9, hold = 2.5, reb = 0.25, cut = 0.35, give = 0.45 },
-  { name = "키다리", tip = "블록이 높다. 속이고 쏘자", size = 1.1, kit = 1, spd = 0.96, bite = 0.6, blk = 1.7, err = 0.17, far = 0.2, hold = 2, reb = 0.1, cut = 0.5, give = 0.4 },
-  { name = "전설", tip = "약점이 없다", size = 1.03, kit = 1, spd = 1.08, bite = 0.35, blk = 1.5, err = 0.09, far = 0.4, hold = 1.5, reb = 0.08, cut = 0.55, give = 0.6 },
+  { name = "동네 친구", tip = "느리고 잘 속는다", fury = 0, iq = 0, size = 0.96, kit = gray(5), spd = 0.84, bite = 0.9, blk = 0.5, err = 0.32, far = 0.15, hold = 3, dunk = 0, reb = 0.5, cut = 0.25, give = 0.25 },
+  { name = "골목대장", tip = "쉬지 않고 파고든다", fury = 0.6, iq = 0.3, size = 1, kit = gray(9), spd = 1, bite = 0.8, blk = 0.8, err = 0.26, far = 0.1, hold = 0.8, dunk = 8, reb = 0.3, cut = 0.35, give = 0.15 },
+  { name = "3점 슈터", tip = "비워 두면 멀리서 쏜다", fury = 0.9, iq = 0.5, size = 1, kit = gray(12), spd = 0.96, bite = 0.65, blk = 0.9, err = 0.15, far = 0.9, hold = 2.5, dunk = 2, reb = 0.25, cut = 0.35, give = 0.45 },
+  { name = "키다리", tip = "블록이 높다. 속이고 쏘자", fury = 0.6, iq = 0.7, size = 1.1, kit = 1, spd = 0.96, bite = 0.6, blk = 1.7, err = 0.17, far = 0.2, hold = 2, dunk = 12, reb = 0.1, cut = 0.5, give = 0.4 },
+  { name = "전설", tip = "약점이 없다", fury = 1.4, iq = 1, size = 1.03, kit = 1, spd = 1.08, bite = 0.35, blk = 1.5, err = 0.09, far = 0.4, hold = 1.5, dunk = 12, reb = 0.08, cut = 0.55, give = 0.6 },
 }
 -- 우리 편 둘 (내가 움직이지 않을 때만 쓰는 값)
 A.MATES = {
-  { size = 1, kit = 0, spd = 1, bite = 0.6, blk = 0.9, err = 0.2, far = 0.3, hold = 1, reb = 0.35, cut = 0.4, give = 0 },
-  { size = 1.05, kit = 0, spd = 0.96, bite = 0.6, blk = 0.9, err = 0.2, far = 0.3, hold = 1, reb = 0.35, cut = 0.4, give = 0 },
+  { iq = 0.5, size = 1, kit = 0, spd = 1, bite = 0.6, blk = 0.9, err = 0.2, far = 0.3, hold = 1, reb = 0.35, cut = 0.4, give = 0 },
+  { iq = 0.5, size = 1.05, kit = 0, spd = 0.96, bite = 0.6, blk = 0.9, err = 0.2, far = 0.3, hold = 1, reb = 0.35, cut = 0.4, give = 0 },
 }
 -- 상대 i 와 그 팀: 둘째는 성격이 같고 몸이 조금 작다
 A.TEAM = {}
@@ -32,10 +35,31 @@ function A.pick(i)
   return A.R
 end
 
+-- ── 수비의 머리 ── 한 경기 동안 사람 공격의 버릇을 센다
+local mem = { near = 0, far = 0, fake = 0 }
+A.mem = mem
+function A.forget() mem.near, mem.far, mem.fake = 0, 0, 0 end
+-- 공 가진 h 를 막는 q 가 설 자리: 얼마나 떨어져 (m), 몇 초 앞을 내다보고. 돌파가 잦으면 물러서고 먼 슛이 잦으면 붙는다
+function A.gap(q, h)
+  local iq = q.R.iq
+  local gx, gy = HX - h.x, HY - h.y
+  local l = max(0.1, sqrt(gx * gx + gy * gy))
+  local n = mem.near + mem.far
+  local g = 1.4 + (h.team == 0 and n > 2 and iq * (mem.near / n - 0.5) * 0.9 or 0)
+  if (h.vx * gx + h.vy * gy) / l > 3.5 then g = g + 0.6 * iq end -- 달려든다: 길목으로
+  return min(g, l * 0.6), 0.25 * iq
+end
+function A.bite(q, h) -- 슛 동작에 바로 뛸 확률. 속임수를 자주 쓰면 덜 속는다
+  return max(0.1, q.R.bite * (1 - q.R.iq * min(0.75, mem.fake * 0.12)) - 0.2 * h.fakes)
+end
+function A.grab(q, sep, low) -- 지금 손을 뻗을까 (공이 낮을 때 더)
+  return sep < 1.5 and rnd() < q.R.iq * (low and 0.9 or 0.25) * DT
+end
+
 local R -- 지금 공을 가진 선수의 성격
 function A.start(r)
   R = r
-  A.hold = (0.4 + rnd()) * R.hold               -- 바깥에서 재는 시간
+  A.hold = (0.2 + rnd() * 0.6) * R.hold               -- 바깥에서 재는 시간
   A.back, A.push, A.tries = 0, 0, 0       -- 물러나는 시간 · 막힌 채 파고든 시간 · 물러난 횟수
   A.side = rnd() < 0.5 and 1 or -1       -- 어느 쪽으로 돌아 들어갈까
   A.look, A.stuck, A.fake, A.rel, A.see = 0.3, 0, false, 0, 0.3
@@ -76,7 +100,7 @@ function A.space(J, p, h, DEF)
         local v = near * 0.6 - abs(len(x - h.x, y - h.y) - 6) * 0.5 - len(x - p.x, y - p.y) * 0.25 + rnd() * 1.5
         if not best or v > best then best, p.gx, p.gy = v, x, y end
       end
-      p.plan, p.planT = "spot", 1.5 + rnd() * 1.8
+      p.plan, p.planT = "spot", 0.8 + rnd() * 1.3
     end
   end
   local dx, dy = p.gx - p.x, p.gy - p.y
@@ -104,8 +128,8 @@ function A.cover(q, h)
 end
 
 -- clock: 남은 초, p · sep: 내가 막고 있는 정도 · 거리, best: 딱 맞는 순간 (뛴 뒤 초), gather: 모으는 시간
--- mate: 비어 있는 우리 편 (없으면 nil)
-function A.attack(K, h, d, clock, p, sep, best, gather, mate)
+-- mate: 비어 있는 우리 편 (없으면 nil), full: 필살기를 쓸 수 있다
+function A.attack(K, h, d, clock, p, sep, best, gather, mate, full)
   K.mx, K.my, K.ml, K.run, K.a, K.ap, K.bp, K.pass, K.to = 0, 0, 0, false, false, false, false, false, nil
   if h.act then
     if h.act == "shot" then
@@ -116,6 +140,16 @@ function A.attack(K, h, d, clock, p, sep, best, gather, mate)
   local gx, gy = HX - h.x, HY - h.y
   local dist = max(0.1, sqrt(gx * gx + gy * gy))
   gx, gy = gx / dist, gy / dist
+
+  if full and p < 0.45 then -- 필살기: 골대로 달리고 있으면 덩크, 먼 슛을 좋아하면 밖에서 불꽃 슛
+    local vr = h.vx * gx + h.vy * gy
+    if dist < 5.8 and dist > 1.2 and vr > 1.5 or R.far > 0.5 and dist > 6.3 and dist < 8 then
+      A.fake, A.rel = false, max(0.03, best + (rnd() + rnd() - 1) * R.err)
+      K.mx, K.my, K.ml, K.run, K.ap, K.a = gx, gy, 1, true, true, true
+      return
+    end
+    A.hold = 0
+  end
 
   -- 쏠까: 시간이 없거나 · 골밑이거나 · 앞이 비었으면. 막혀 있으면 가끔 속임수
   A.look = A.look - DT
@@ -160,6 +194,7 @@ function A.attack(K, h, d, clock, p, sep, best, gather, mate)
     return
   end
   K.run = true
+  if R.dunk > 0 and dist > 1.5 and dist < 3.3 and p < 0.35 and not h.tired and h.vx * gx + h.vy * gy > 3.4 and rnd() < R.dunk * DT then K.mx, K.my, K.ap, K.a, A.fake = gx, gy, true, true, false return end -- 길이 비었다: 덩크
   if p > 0 and sep < 2.3 then -- 막혔다: 비스듬히 돌다가, 막히거나 마음이 바뀌면 반대로 꺾는다
     K.mx, K.my = gx * 0.5 + nx * 0.87, gy * 0.5 + ny * 0.87
     A.push = A.push + DT

@@ -206,8 +206,8 @@ const EXAMPLES: &[Example] = &[
     ),
     example!(
         "bball",
-        "농구 — 3D 모션 캡처 선수, 1대1 · 2대2 (누르고 떼는 슛 · 속임수 · 꺾기 · 패스 · 블록), 상대 다섯. 3D 카메라 · 몸 (cam) API 예제",
-        ["cart.json", "main.lua", "ai.lua", "body.lua", "view.lua", "clips.lua", "design.md", "cover.pbm"]
+        "농구 — 3D 모션 캡처 선수, 1대1 · 2대2 (누르고 떼는 슛 · 덩크 · 필살기 · 꺾기 · 패스 · 블록), 상대 다섯. 3D 카메라 · 몸 (cam) API 예제",
+        ["cart.json", "main.lua", "ai.lua", "body.lua", "view.lua", "words.lua", "screens.lua", "clips.lua", "glyphs.lua", "design.md", "cover.pbm"]
     ),
 ];
 
