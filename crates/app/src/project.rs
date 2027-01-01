@@ -204,6 +204,11 @@ const EXAMPLES: &[Example] = &[
         "CUBE — 아이소 뷰 방을 돌려 가며 출구로 가는 1비트 블록 액션 (7 스테이지, 점프 · 활공 · 상자 · 스위치)",
         ["cart.json", "main.lua", "stages.lua", "art.lua", "art_battery.lua", "battery3d.py", "design.md", "cover.pbm"]
     ),
+    example!(
+        "bball",
+        "농구 — 3D 모션 캡처 선수, 1대1 · 2대2 (누르고 떼는 슛 · 속임수 · 꺾기 · 패스 · 블록), 상대 다섯. 3D 카메라 · 몸 (cam) API 예제",
+        ["cart.json", "main.lua", "ai.lua", "body.lua", "view.lua", "clips.lua", "design.md", "cover.pbm"]
+    ),
 ];
 
 pub fn examples() -> Vec<Template> {
@@ -726,6 +731,7 @@ mod tests {
         let map = include_str!("../../../runtime/src/m42_map.c");
         let ui = include_str!("../../../runtime/src/m42_ui.c");
         let iso = include_str!("../../../runtime/src/m42_iso.c");
+        let cam = include_str!("../../../runtime/src/m42_cam.c");
         for (src, table, prefix, min) in [
             (save, "static const luaL_Reg fns[]", "save.", 4),
             (map, "static const luaL_Reg fns[]", "map.", 1),
@@ -733,6 +739,8 @@ mod tests {
             (ui, "static const luaL_Reg fns[]", "ui.", 7),
             (iso, "static const luaL_Reg fns[]", "iso.", 1),
             (iso, "static const luaL_Reg methods[]", "w:", 5),
+            (cam, "static const luaL_Reg fns[]", "cam.", 1),
+            (cam, "static const luaL_Reg methods[]", "v:", 6),
         ] {
             let names = reg(src, table);
             assert!(names.len() >= min, "{prefix} {names:?}");
@@ -745,7 +753,7 @@ mod tests {
     #[test]
     fn examples_open_run_and_copy() {
         let ex = examples();
-        for n in ["baram", "bugtap", "tiltball", "blocks", "bricks", "timer", "piano", "jukebox", "cube"] {
+        for n in ["baram", "bugtap", "tiltball", "blocks", "bricks", "timer", "piano", "jukebox", "cube", "bball"] {
             assert!(ex.iter().any(|t| t.info.name == n), "{n}");
         }
         for t in &ex {

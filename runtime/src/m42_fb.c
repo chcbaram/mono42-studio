@@ -337,7 +337,7 @@ static void line_core(int x0, int y0, int x1, int y1, int c);
 /* 실수 끝점 선 (poly 외곽선): 가까우면 예전처럼 (int) 로 자르고, 멀면 사각형 둘레로 먼저 자른다.
    투영 꼭짓점이 카메라 면 가까이에서 수백만 px 가 되면 점마다 따라가다 한 프레임을 넘기고,
    int 로 바꿀 수 없는 값은 정의되지 않은 동작이라서. */
-static void line_d(double x0, double y0, double x1, double y1, int c)
+void m42_line_d(double x0, double y0, double x1, double y1, int c)
 {
   if (x0 != x0 || y0 != y0 || x1 != x1 || y1 != y1) return; /* NaN */
   if (!line_far(x0, y0) && !line_far(x1, y1))
@@ -353,7 +353,7 @@ void m42_line(int x0, int y0, int x1, int y1, int c)
 {
   if (line_far(x0, y0) || line_far(x1, y1))
   {
-    line_d(x0, y0, x1, y1, c);
+    m42_line_d(x0, y0, x1, y1, c);
     return;
   }
   line_core(x0, y0, x1, y1, c);
@@ -422,6 +422,99 @@ void m42_circ(int cx, int cy, int r, int c, int fill)
     y++;
     if (err < 0) err += 2 * y + 1;
     else { x--; err += 2 * (y - x) + 1; }
+  }
+}
+
+/* 굵은 선 한 마디: 반 굵기 r0 · r1 인 두 원과 그 바깥 접선을 둘러싼 볼록한 모양. cap 비트 0 · 1 = 시작 · 끝을 둥글게.
+ * 줄마다 가장 왼쪽 · 오른쪽을 구해 가로줄 하나 (원 둘 + 네모를 따로 칠하면 같은 점을 두세 번 칠한다).
+ * 점 규칙은 poly 와 같다: 줄 y 의 가운데 (y + 0.5) 에서 점 가운데가 안에 드는 것. */
+static void stroke_seg(float x0, float y0, float r0, float x1, float y1, float r1, int cap, int c)
+{
+  if (!(r0 > 0)) r0 = 0;
+  if (!(r1 > 0)) r1 = 0;
+  float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy);
+  if (!(l < 1e6f) || fabsf(x0) > 1e6f || fabsf(y0) > 1e6f || r0 > 1e4f || r1 > 1e4f) return; /* NaN · 아주 먼 점 */
+  float ex[5], ey[5]; /* 접선이 닿는 점: 시작 왼쪽 → 끝 왼쪽 → 끝 오른쪽 → 시작 오른쪽 */
+  int   quad = 0;
+  if (l > fabsf(r0 - r1) && l > 1e-3f)
+  {
+    float ux = dx / l, uy = dy / l, sn = cap == 3 ? (r0 - r1) / l : 0, cs = sqrtf(1 - sn * sn);
+    float ax = -uy * cs + ux * sn, ay = ux * cs + uy * sn, bx = uy * cs + ux * sn, by = -ux * cs + uy * sn;
+    ex[0] = x0 + ax * r0; ey[0] = y0 + ay * r0;
+    ex[1] = x1 + ax * r1; ey[1] = y1 + ay * r1;
+    ex[2] = x1 + bx * r1; ey[2] = y1 + by * r1;
+    ex[3] = x0 + bx * r0; ey[3] = y0 + by * r0;
+    ex[4] = ex[0]; ey[4] = ey[0];
+    quad = 1;
+  }
+  float lo = 1e9f, hi = -1e9f;
+  if (cap & 1) { lo = y0 - r0; hi = y0 + r0; }
+  if (cap & 2) { if (y1 - r1 < lo) lo = y1 - r1; if (y1 + r1 > hi) hi = y1 + r1; }
+  if (quad) for (int i = 0; i < 4; i++) { if (ey[i] < lo) lo = ey[i]; if (ey[i] > hi) hi = ey[i]; }
+  if (lo > hi || hi < cly0 || lo > cly1 + 1) return;
+  int ya = lo < cly0 ? cly0 : (int)ceilf(lo - 0.5f), yb = hi > cly1 + 1 ? cly1 : (int)floorf(hi - 0.5f);
+  if (ya < cly0) ya = cly0;
+  if (yb > cly1) yb = cly1;
+  if (ya > yb) return;
+  uint8_t pats[4];
+  for (int i = 0; i < 4; i++) pats[(ya + i) & 3] = m42_fb_pat(c, ya + i, m42_pat_ox, m42_pat_oy);
+  M42_DRAW(strokes, 1);
+  M42_DRAW(stroke_rows, yb - ya + 1);
+  for (int y = ya; y <= yb; y++)
+  {
+    float py = y + 0.5f, xl = 1e9f, xr = -1e9f;
+    if (cap & 1)
+    {
+      float q = r0 * r0 - (py - y0) * (py - y0);
+      if (q >= 0) { q = sqrtf(q); xl = x0 - q; xr = x0 + q; }
+    }
+    if (cap & 2)
+    {
+      float q = r1 * r1 - (py - y1) * (py - y1);
+      if (q >= 0) { q = sqrtf(q); if (x1 - q < xl) xl = x1 - q; if (x1 + q > xr) xr = x1 + q; }
+    }
+    if (quad) for (int i = 0; i < 4; i++)
+    {
+      float a = ey[i], b = ey[i + 1];
+      if ((a <= py) == (b <= py)) continue;
+      float x = ex[i] + (py - a) * (ex[i + 1] - ex[i]) / (b - a);
+      if (x < xl) xl = x;
+      if (x > xr) xr = x;
+    }
+    if (xl > xr || xr < clx0 || xl > clx1 + 1) continue;
+    if (xl < clx0) xl = (float)clx0;
+    if (xr > clx1 + 1) xr = (float)(clx1 + 1);
+    int fa = (int)ceilf(xl - 0.5f), fb_ = (int)floorf(xr - 0.5f);
+    if (fa <= fb_) m42_fb_span(fa, fb_, y, pats[y & 3]);
+  }
+}
+
+/* 굵은 선: p = { x, y, 반 굵기, … } n 점. edge ≥ 0 이면 1 px 테두리 — 마디를 모두 테두리 색으로 그린 뒤
+ * 1 px 가늘게 다시 그리므로 이음매에 줄이 생기지 않는다. 안 둥근 끝도 테두리가 남게 1 px 짧게. */
+void m42_stroke(const float *p, int n, int c, int edge, int cap)
+{
+  for (int pass = edge >= 0 ? 0 : 1; pass < 2; pass++)
+  {
+    float in = pass == 1 && edge >= 0 ? 1 : 0;
+    int   col = pass == 0 ? edge : c;
+    for (int i = 0; i + 1 < n || (n == 1 && i == 0); i++)
+    {
+      const float *a = &p[3 * i], *b = n == 1 ? a : a + 3;
+      float ra = a[2] - in, rb = b[2] - in, x0 = a[0], y0 = a[1], x1 = b[0], y1 = b[1];
+      if (in > 0 && ra <= 0 && rb <= 0) continue;
+      int k = 3; /* 가운데 이음매는 늘 둥글다 */
+      if (i == 0 && !(cap & 1)) k &= ~1;
+      if (i + 2 >= n && !(cap & 2)) k &= ~2;
+      if (in > 0 && k != 3)
+      {
+        float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy);
+        if (!(l > 1)) continue;
+        dx /= l; dy /= l;
+        if (!(k & 1)) { x0 += dx; y0 += dy; }
+        if (!(k & 2)) { x1 -= dx; y1 -= dy; }
+      }
+      stroke_seg(x0, y0, ra, x1, y1, rb, k, col);
+    }
   }
 }
 
@@ -595,7 +688,7 @@ void m42_poly(const double *xy, int n, int c, int fill)
     for (int i = 0; i < n; i++)
     {
       int j = (i + 1) % n;
-      line_d(xy[2 * i], xy[2 * i + 1], xy[2 * j], xy[2 * j + 1], c);
+      m42_line_d(xy[2 * i], xy[2 * i + 1], xy[2 * j], xy[2 * j + 1], c);
     }
     return;
   }
@@ -754,6 +847,270 @@ void m42_fog(const float *b, int n, int c, float jitter, float vmax)
         if (c) line[x >> 3] |= m;
         else   line[x >> 3] &= (uint8_t)~m;
       }
+    }
+  }
+}
+
+/* ── 둥근 막대 여러 개: 줄 단위 깊이 버퍼 (v:shapes) ── 설명은 m42_cam.c 의 "몸".
+ * 여기 두는 까닭: 펌웨어가 이 파일을 SRAM 에서 돌린다 (기기에서 재니 두 사람 3.1 → 2.6 ms, 12 문서) */
+#define ROW_W (M42_SCREEN_W + 2)
+static const m42_cap_t *s_cap;
+static uint16_t s_z[3][ROW_W];              /* 깊이 (작을수록 앞), 빈 곳 0xFFFF */
+static uint32_t s_ids[3][(ROW_W + 7) / 4];  /* 막대 번호 (바이트), 빈 곳 0. 네 칸씩 읽으려고 끝에 여유 */
+static int      s_lo[3] = { 1, 1, 1 }, s_hi[3] = { ROW_W - 2, ROW_W - 2, ROW_W - 2 }; /* 줄마다 쓴 구간 (열 + 1) */
+static const uint32_t s_none[(ROW_W + 7) / 4];
+#define ROW_ID(r) ((uint8_t *)s_ids[r])
+
+/* 구간 [xa, xb) (실수, 점 가운데가 안에 드는 열) 에 깊이 z(u) = c0 + c1·u + c2·u², u = 점 가운데 − xr */
+static __attribute__((noinline)) void zspan(uint16_t *z, uint8_t *id, uint8_t me, float xa, float xb, float xr, float c0, float c1, float c2)
+{
+  int a = (int)ceilf(xa - 0.5f), b = (int)ceilf(xb - 0.5f) - 1; /* 이웃 구간과 겹치지 않게 */
+  if (a > b) return;
+  /* 덧셈 두 번으로 이어 가는 이차식, 16.16 고정 소수 (값은 0 ~ 65535) */
+  float    u = a + 0.5f - xr, f = (c0 + (c1 + c2 * u) * u) * 65536.0f, e = (c1 + c2 * (2 * u + 1)) * 65536.0f;
+  /* 아주 가파르면 (한 점 안에서 앞뒤로 뻗은 막대) 넘친다 → 자른다. 더하기는 부호 없이 (넘쳐도 돌아온다) */
+  uint32_t v = f <= 0 ? 0 : f >= 4294901760.0f ? 0xFFFF0000u : (uint32_t)f;
+  uint32_t d = (uint32_t)(int32_t)(e < -2147483520.0f ? -2147483520.0f : e > 2147483520.0f ? 2147483520.0f : e);
+  uint32_t dd = (uint32_t)(int32_t)(2 * c2 * 65536.0f);
+  uint16_t *zp = z + a + 1, *ze = z + b + 1;
+  uint8_t  *ip = id + a + 1;
+  for (; zp <= ze; zp++, ip++)
+  {
+    uint32_t q = v >> 16;
+    if (q < *zp) { *zp = (uint16_t)q; *ip = me; }
+    v += d;
+    d += dd;
+  }
+}
+
+/* 막대 하나의 줄 y 를 버퍼 줄 r 에 */
+static inline void cap_row(const m42_cap_t *c, uint8_t me, int y, int r)
+{
+  float py = y + 0.5f, xl = 1e9f, xr = -1e9f, e0 = py - c->y0;
+  int   side = 0; /* 이 줄을 지나는 접선 수: 둘이면 끝 원을 볼 것이 없다 */
+  if (c->line)
+  {
+    for (int i = 0; i < 2; i++)
+      if (py >= c->sy[i] && py <= c->ey[i])
+      {
+        float x = c->sx[i] + (py - c->sy[i]) * c->sl[i];
+        if (x < xl) xl = x;
+        if (x > xr) xr = x;
+        side++;
+      }
+    if (side < 2)
+    {
+      float e1 = py - c->y1, q = c->r1 * c->r1 - e1 * e1;
+      if (q >= 0) { q = sqrtf(q); if (c->x1 - q < xl) xl = c->x1 - q; if (c->x1 + q > xr) xr = c->x1 + q; }
+    }
+  }
+  if (side < 2)
+  {
+    float q = c->r0 * c->r0 - e0 * e0;
+    if (q >= 0) { q = sqrtf(q); if (c->x0 - q < xl) xl = c->x0 - q; if (c->x0 + q > xr) xr = c->x0 + q; }
+  }
+  if (xl < clx0) xl = (float)clx0;
+  if (xr > clx1 + 1) xr = (float)(clx1 + 1);
+  if (!(xl < xr)) return;
+  uint16_t *z  = s_z[r];
+  uint8_t  *id = ROW_ID(r);
+  int lo = (int)ceilf(xl - 0.5f) + 1, hi = (int)ceilf(xr - 0.5f); /* 열 + 1 */
+  if (lo > hi) return;
+  if (lo < s_lo[r]) s_lo[r] = lo;
+  if (hi > s_hi[r]) s_hi[r] = hi;
+  M42_DRAW(cap_rows, 1);
+  M42_DRAW(cap_px, hi - lo + 1);
+
+  if (!c->line) /* 공 하나: z = z0 − (r − d²/r)·ik */
+  {
+    zspan(z, id, me, xl, xr, c->x0, c->z0 - c->r0 * c->ik + e0 * e0 * c->k0, 0, c->k0);
+    return;
+  }
+  /* 축을 따라간 자리 t(x) = ((x − x0)·dx + e0·dy) / l2 가 0 · 1 이 되는 x 에서 끝 원 · 몸통으로 나눈다 */
+  float a = xl, b = xr;
+  if (c->ix != 0)
+  {
+    float xt = c->x0 - e0 * c->dy * c->ix, xe = xt + c->l2 * c->ix, e1 = py - c->y1;
+    int   fwd = c->dx > 0;
+    float p = fwd ? xt : xe, s = fwd ? xe : xt; /* 왼쪽 · 오른쪽 경계 */
+    float h0 = c->z0 - c->r0 * c->ik + e0 * e0 * c->k0, h1 = c->z1 - c->r1 * c->ik + e1 * e1 * c->k1;
+    if (p > xl)
+    {
+      a = p < xr ? p : xr;
+      if (fwd) zspan(z, id, me, xl, a, c->x0, h0, 0, c->k0);
+      else     zspan(z, id, me, xl, a, c->x1, h1, 0, c->k1);
+    }
+    if (s < xr)
+    {
+      b = s > a ? s : a;
+      if (fwd) zspan(z, id, me, b, xr, c->x1, h1, 0, c->k1);
+      else     zspan(z, id, me, b, xr, c->x0, h0, 0, c->k0);
+    }
+    if (a >= b) return;
+  }
+  /* 몸통: 축까지 거리 d(u) = (u·dy − e0·dx)·il, u = x − x0 */
+  float t = (((a + b) * 0.5f - c->x0) * c->dx + e0 * c->dy) * c->il2;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  float rm = c->r0 + (c->r1 - c->r0) * t, k = c->ik / rm;
+  float g = c->dy * c->il, h = -e0 * c->dx * c->il, top = h * h * k - rm * c->ik + c->z0;
+  if (c->ix != 0) zspan(z, id, me, a, b, c->x0, top + e0 * c->dy * c->dz, c->dx * c->dz + 2 * g * h * k, g * g * k);
+  else zspan(z, id, me, a, b, c->x0, top + (c->z1 - c->z0) * t, 2 * g * h * k, g * g * k);
+}
+
+static inline uint32_t id4(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+
+/* 점 a ~ b (열) 를 줄 비트에: m = 칠할 점, v = 값 (맨 왼쪽 점이 비트 31) */
+static inline void bits_fill(uint32_t *m, uint32_t *v, int a, int b, uint32_t pat)
+{
+  int      wa = a >> 5, wb = b >> 5;
+  uint32_t ma = 0xFFFFFFFFu >> (a & 31), mb = 0xFFFFFFFFu << (31 - (b & 31));
+  if (wa == wb) ma &= mb;
+  m[wa] |= ma; v[wa] |= pat & ma;
+  if (wa == wb) return;
+  for (int w = wa + 1; w < wb; w++) { m[w] = 0xFFFFFFFFu; v[w] = pat; }
+  m[wb] |= mb; v[wb] |= pat & mb;
+}
+
+/* 점 x 의 색: 이웃 가운데 다른 것이 있을 때 (위 · 아래 줄 = up · dn) */
+static inline int edge_color(const m42_cap_t *c, int me, const uint16_t *z, const uint16_t *zu, const uint16_t *zd, const uint8_t *id, int iu, int in, int x)
+{
+  int n[4] = { id[x - 1], id[x + 1], iu, in };
+  if (!n[0] || !n[1] || !iu || !in) return 1; /* 바깥 윤곽이 먼저 */
+  for (int i = 0; i < 4; i++)
+  {
+    if (n[i] == me) continue;
+    const m42_cap_t *o = &s_cap[n[i]];
+    int dz = (i == 0 ? z[x - 1] : i == 1 ? z[x + 1] : i == 2 ? zu[x] : zd[x]) - z[x];
+    if (dz <= 0) continue;
+    int diff = o->key ^ c->key;
+    if (dz > c->edge || diff >> 3) return c->col == 1 && o->col == 1 ? 0 : 1; /* 깊이 차이 · 다른 몸. 검정끼리는 흰 선 */
+    if (diff && o->col != 1 && c->col != 1 && !o->soft && !c->soft) return 1;
+  }
+  return c->col;
+}
+
+/* 줄 y 를 화면에: 앞의 것 · 선 고르기. up · dn = 위 · 아래 줄 번호 (-1 = 빈 줄).
+   한 줄을 비트로 모아 한 번에 쓴다 (막대가 바뀔 때마다 가로줄을 부르지 않게). 이웃이 모두 같은 속은 네 점씩 건너뛴다 */
+static void row_out(int y, int r, int up, int dn)
+{
+  const uint16_t *z = s_z[r], *zu = s_z[up < 0 ? r : up], *zd = s_z[dn < 0 ? r : dn];
+  uint8_t       *id = ROW_ID(r);
+  const uint8_t *iu = up < 0 ? (const uint8_t *)s_none : ROW_ID(up), *idn = dn < 0 ? (const uint8_t *)s_none : ROW_ID(dn);
+  int lo = s_lo[r], hi = s_hi[r];
+  if (lo > hi) return;
+  M42_DRAW(cap_out, hi - lo + 1);
+  /* 그리기 사각형 밖은 모르는 곳이다 — 안쪽과 같다고 보아 가장자리에 선이 생기지 않게 */
+  if (lo == clx0 + 1) id[lo - 1] = id[lo];
+  if (hi == clx1 + 1) id[hi + 1] = id[hi];
+  uint32_t m[(M42_SCREEN_W + 31) / 32], v[(M42_SCREEN_W + 31) / 32];
+  int      w0 = (lo - 1) >> 5, w1 = (hi - 1) >> 5;
+  for (int w = w0; w <= w1; w++) m[w] = v[w] = 0;
+  int      pc = 0; /* 마지막으로 쓴 회색과 그 무늬 */
+  uint32_t pw = 0;
+  for (int x = lo; x <= hi;)
+  {
+    int me = id[x];
+    if (!me)
+    {
+      for (x++; x <= hi && !id4(id + x); x += 4) {}
+      while (x <= hi && !id[x]) x++;
+      continue;
+    }
+    const m42_cap_t *c = &s_cap[me];
+    int a = x, col = c->col;
+    if (c->seam)
+    {
+      float py = y + 0.5f - c->y0, px = x - 0.5f - c->x0;
+      if (fabsf(py) < 0.5f || fabsf(px - 0.45f * sqrtf(fmaxf(0, c->r0 * c->r0 - py * py))) < 0.5f) col = 1;
+      if (!(id[x - 1] == me && id[x + 1] == me && iu[x] == me && idn[x] == me))
+      {
+        int e = edge_color(c, me, z, zu, zd, id, iu[x], idn[x], x);
+        if (e != c->col) col = e;
+      }
+      x++;
+    }
+    else if (id[x - 1] == me && id[x + 1] == me && iu[x] == me && idn[x] == me)
+    { /* 속: 같은 것이 이어지는 만큼 */
+      uint32_t w = (uint32_t)me * 0x01010101u;
+      x++;
+      while (x + 3 <= hi && id4(id + x) == w && id4(iu + x) == w && id4(idn + x) == w && id[x + 4] == me) x += 4;
+      while (x <= hi && id[x] == me && id[x + 1] == me && iu[x] == me && idn[x] == me) x++;
+    }
+    else { col = edge_color(c, me, z, zu, zd, id, iu[x], idn[x], x); x++; }
+    if (col > 1 && col != pc) { pc = col; pw = m42_fb_pat(col, y, m42_pat_ox, m42_pat_oy) * 0x01010101u; }
+    bits_fill(m, v, a - 1, x - 2, col > 1 ? pw : col ? 0xFFFFFFFFu : 0);
+  }
+  uint8_t *row = fb + y * M42_FB_STRIDE;
+  for (int w = w0; w <= w1; w++)
+    for (int k = 0; k < 4 && m[w]; k++, m[w] <<= 8, v[w] <<= 8)
+    {
+      uint8_t mm = (uint8_t)(m[w] >> 24), *p = &row[w * 4 + k];
+      if (mm) *p = (uint8_t)((*p & ~mm) | (v[w] >> 24));
+    }
+}
+
+static void row_clear(int r)
+{
+  int n = s_hi[r] - s_lo[r] + 3;
+  if (n > 2)
+  {
+    memset(&s_z[r][s_lo[r] - 1], 0xFF, sizeof(uint16_t) * (size_t)n);
+    memset(ROW_ID(r) + s_lo[r] - 1, 0, (size_t)n);
+  }
+  s_lo[r] = ROW_W; s_hi[r] = 0;
+}
+
+void m42_caps(m42_cap_t *cap, int n, uint8_t *ord, uint8_t *act)
+{
+  s_cap = cap;
+  for (int r = 0; r < 3; r++) row_clear(r);
+  { /* 깊이를 0 ~ 65535 로: 구간의 가장 앞 · 뒤 (굵기가 변하는 막대의 어림이 넘칠 수 있어 여유를 둔다) */
+    float za = 1e30f, zb = -1e30f;
+    for (int i = 1; i <= n; i++)
+    {
+      const m42_cap_t *c = &cap[i];
+      float m = 2 * c->ik * (c->r0 > c->r1 ? c->r0 : c->r1), a = c->z0 < c->z1 ? c->z0 : c->z1, b = c->z0 + c->z1 - a;
+      if (a - m < za) za = a - m;
+      if (b + m > zb) zb = b + m;
+    }
+    float k = 65000 / (zb - za);
+    for (int i = 1; i <= n; i++)
+    {
+      m42_cap_t *c = &cap[i];
+      c->z0 = (c->z0 - za) * k; c->z1 = (c->z1 - za) * k;
+      c->dz *= k; c->ik *= k; c->k0 *= k; c->k1 *= k; c->edge *= k;
+    }
+  }
+  int bot = -1;
+  for (int i = 0; i < n; i++) /* 위에서 시작하는 것부터 (삽입 정렬 — 막대 수십 개) */
+  {
+    int j = i, ya = cap[i + 1].ya;
+    while (j > 0 && cap[ord[j - 1]].ya > ya) { ord[j] = ord[j - 1]; j--; }
+    ord[j] = (uint8_t)(i + 1);
+    if (cap[i + 1].yb > bot) bot = cap[i + 1].yb;
+  }
+  int top = cap[ord[0]].ya, next = 0, na = 0;
+  for (int y = top; y <= bot + 1; y++)
+  {
+    int r = y % 3;
+    row_clear(r);
+    if (y <= bot)
+    {
+      while (next < n && cap[ord[next]].ya <= y) act[na++] = ord[next++];
+      int k = 0;
+      for (int i = 0; i < na; i++)
+      {
+        uint8_t id = act[i];
+        if (cap[id].yb < y) continue;
+        act[k++] = id;
+        cap_row(&cap[id], id, y, r);
+      }
+      na = k;
+    }
+    if (y > top)
+    { /* 윗줄을 내보낸다. 그리기 사각형 위 · 아래 밖은 같은 것으로 본다 */
+      int c = (y - 1) % 3;
+      row_out(y - 1, c, y - 1 == top ? (top == cly0 ? c : -1) : (y - 2) % 3, y > bot ? (bot == cly1 ? c : -1) : r);
     }
   }
 }

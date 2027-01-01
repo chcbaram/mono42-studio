@@ -35,6 +35,13 @@ pub struct DrawStat {
     pub fog_px: u32,
     pub iso_cells: u32,
     pub polys: u32,
+    pub strokes: u32,
+    pub stroke_rows: u32,
+    pub cam_pts: u32,
+    pub caps: u32,
+    pub cap_rows: u32,
+    pub cap_px: u32,
+    pub cap_out: u32,
 }
 
 /// `net.start` 의 data · `net.send` 한 번의 최대 크기 (`M42_NET_DATA_MAX`).
@@ -870,6 +877,234 @@ mod tests {
         )
         .unwrap();
         vm.frame(0).unwrap();
+    }
+
+    /// 한 프레임 그리고 화면을 돌려준다.
+    fn drawn(vm: &mut Vm, body: &str) -> Vec<u8> {
+        vm.load(&format!("function draw() cls() {body} end"), "t.lua").unwrap();
+        vm.frame(0).unwrap();
+        vm.framebuffer().to_vec()
+    }
+
+    #[test]
+    fn stroke_shapes() {
+        let mut vm = Vm::lock();
+        // 곧은 선 (양 끝 평평) = 같은 네모 poly
+        for (s, p) in [
+            ("{50,60,5, 150,60,5}", "{50,55, 150,55, 150,65, 50,65}"),
+            ("{80,40,7, 80,140,3}", "{73,40, 87,40, 83,140, 77,140}"),
+        ] {
+            let a = drawn(&mut vm, &format!("stroke({s}, 1, nil, 'flat')"));
+            let b = drawn(&mut vm, &format!("poly({p}, 1, true)"));
+            assert!(a == b && a.iter().any(|&x| x != 0), "{s}");
+        }
+        // 점마다 정의대로 (두 원을 감싼 볼록한 모양): 거리로 직접 견준다
+        let (x0, y0, r0, x1, y1, r1) = (100.3f64, 80.7, 9.5, 160.2, 131.4, 4.2);
+        drawn(&mut vm, &format!("stroke({{{x0},{y0},{r0}, {x1},{y1},{r1}}})"));
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let l = dx.hypot(dy);
+        for y in 0..SCREEN_H {
+            for x in 0..SCREEN_W {
+                let (px, py) = (x as f64 + 0.5 - x0, y as f64 + 0.5 - y0);
+                // 굵기가 변하는 캡슐까지의 거리: 축 방향 · 수직 방향
+                let (u, v) = ((px * dx + py * dy) / l, ((px * dy - py * dx) / l).abs());
+                let b = (r0 - r1) / l;
+                let a = (1.0 - b * b).sqrt();
+                let k = -b * v + a * u;
+                let d = if k < 0.0 { u.hypot(v) - r0 } else if k > a * l { (u - l).hypot(v) - r1 } else { v * a + u * b - r0 };
+                if d.abs() > 0.01 {
+                    assert_eq!(vm.pixel(x, y), (d < 0.0) as u8, "{x},{y} d {d}");
+                }
+            }
+        }
+        // 테두리: 꺾인 선 안쪽은 이음매 없이 흰색, 겉 모양은 테두리 없는 것과 같다
+        let pts = "{60,60,8, 110,90,7, 90,150,5}";
+        let full = drawn(&mut vm, &format!("stroke({pts})"));
+        let edged = drawn(&mut vm, &format!("stroke({pts}, 0, 1)"));
+        assert!(edged.iter().zip(&full).all(|(e, f)| e & !f == 0), "edge outside the shape");
+        assert_eq!((vm.pixel(110, 90), vm.pixel(85, 75), vm.pixel(100, 120)), (0, 0, 0));
+        // 겉 점 (이웃 중 하나가 모양 밖) 은 모두 테두리
+        let bit = |f: &[u8], x: usize, y: usize| (f[y * FB_STRIDE + x / 8] >> (7 - x % 8)) & 1;
+        for y in 40..170 {
+            for x in 40..130 {
+                if bit(&full, x, y) == 1 && (bit(&full, x - 1, y) & bit(&full, x + 1, y) & bit(&full, x, y - 1) & bit(&full, x, y + 1)) == 0 {
+                    assert_eq!(bit(&edged, x, y), 1, "no edge at {x},{y}");
+                }
+            }
+        }
+        // 이상한 값: 화면 밖 · NaN · 아주 큰 값 · 점 하나 · 빈 표는 오류 없이, 세 개씩이 아니면 오류
+        drawn(&mut vm, "stroke({}) stroke({50,50,0/0, 1,1,1}) stroke({1e30,0,5, -1e30,9,5}) stroke({-50,-50,5, -90,-20,3}) stroke({200,150,10})");
+        assert_eq!((vm.pixel(200, 150), vm.pixel(200, 158), vm.pixel(200, 162)), (1, 1, 0));
+        vm.load("stroke({1,2})", "t.lua").unwrap_err();
+        vm.load("stroke({1,2,3}, 1, 0, 'bad')", "t.lua").unwrap_err();
+    }
+
+    #[test]
+    fn cam_projects_like_lua() {
+        let mut vm = Vm::lock();
+        let setup = "local O = { yaw = 0.7, pitch = 0.38, zoom = 54, dist = 16, tx = 9, ty = 7, tz = 1.4, ox = 200.5, oy = 168.5, near = 2.5 } \
+            local v = cam.new(O) \
+            local function P(x, y, z) local c, s, cp, sp = math.cos(O.yaw), math.sin(O.yaw), math.cos(O.pitch), math.sin(O.pitch) \
+              local dx, dy, dz = x - O.tx, y - O.ty, z - O.tz local a, b = c * dx + s * dy, s * dx - c * dy \
+              local d = b * cp - dz * sp local k = O.zoom * 16 / (16 + d) return O.ox + a * k, O.oy - (dz * cp + b * sp) * k, d, k end \
+            local function near(a, b) return math.abs(a - b) < 0.01 end ";
+        vm.load(
+            &format!(
+                "{setup} for i = 1, 200 do local x, y, z = rnd() * 14, rnd() * 15, rnd() * 4 \
+                   local a, b, c, d = v:point(x, y, z) local e, f, g, h = P(x, y, z) \
+                   assert(near(a, e) and near(b, f) and near(c, g) and near(d, h)) end \
+                 local T, X, Y, D, K = {{ 100, 0, 50, 0, 100, 0 }}, {{}}, {{}}, {{}}, {{}} \
+                 assert(v:points(T, X, Y, D, K, 5, 6, 1, 0.5, 0.01) == 2) \
+                 local c, s = math.cos(0.5), math.sin(0.5) \
+                 local a, b, d, k = P(5 + c, 6 + s, 1.5) assert(near(X[1], a) and near(Y[1], b) and near(D[1], d) and near(K[1], k)) \
+                 a, b = P(5 - s, 6 + c, 1) assert(near(X[2], a) and near(Y[2], b)) \
+                 assert(v:points(T, X, Y) == 2) \
+                 assert(v:set({{ dist = 0 }}) == v) local _, _, _, k0 = v:point(0, 0, 0) assert(k0 == 54) \
+                 local _, _, _, kb = cam.new({{ pitch = 0, tx = 0, ty = 0 }}):point(0, 30, 0) assert(kb == 0)"
+            ),
+            "t.lua",
+        )
+        .unwrap();
+        // 선 · 이어진 선 · 면 = 옮긴 점으로 그린 2D 와 같다
+        let a = drawn(&mut vm, &format!("{setup} v:line(4, 3, 0, 12, 9, 0) v:path({{4,3,0, 12,9,0, 9,11,1}}, 1) v:poly({{6,6,0, 9,6,0, 9,9,0, 6,9,0}}, gray(8), true)"));
+        let b = drawn(
+            &mut vm,
+            &format!("{setup} local function L(a, b, c, d, e, f) local x, y = v:point(a, b, c) local z, w = v:point(d, e, f) line(x, y, z, w) end \
+                L(4,3,0, 12,9,0) L(12,9,0, 9,11,1) local Q = {{}} for _, p in ipairs({{ {{6,6}}, {{9,6}}, {{9,9}}, {{6,9}} }}) do Q[#Q+1], Q[#Q+2] = v:point(p[1], p[2], 0) end \
+                poly({{ Q[1], Q[2], Q[3], Q[4], Q[5], Q[6], Q[7], Q[8] }}, gray(8), true)"),
+        );
+        let diff: u32 = a.iter().zip(&b).map(|(p, q)| (p ^ q).count_ones()).sum();
+        assert!(diff == 0 && a.iter().any(|&x| x != 0), "{diff} px differ");
+        // 카메라 뒤로 이어지는 선 · 면은 잘려서 보인다 (뒤집혀 나타나지 않는다), 모두 뒤면 아무것도
+        let t0 = std::time::Instant::now();
+        let w = drawn(&mut vm, "local v = cam.new({ pitch = 0.3, tz = 1 }) v:line(0, -20, 0, 0, 60, 0) v:poly({-1,-5,0, 1,-5,0, 1,60,0, -1,60,0}, 1, true)");
+        assert!(t0.elapsed().as_millis() < 200);
+        assert_eq!((vm.pixel(200, 299), vm.pixel(200, 190)), (1, 1));
+        // 먼 끝 (0, -20, 0) 은 화면 y 61 — 그 위에 무엇이 있으면 뒤쪽이 뒤집혀 나온 것
+        assert!(w[..FB_STRIDE * 60].iter().all(|&x| x == 0), "flipped above the far end");
+        let n = drawn(&mut vm, "local v = cam.new({ pitch = 0 }) v:line(0, 30, 0, 5, 40, 0) v:path({0,30,0, 1,50,1}) v:poly({0,30,0, 1,30,0, 1,40,0}, 1, true)");
+        assert!(n.iter().all(|&x| x == 0));
+        vm.load("cam.new({ zoom = 0 })", "t.lua").unwrap_err();
+        vm.load("cam.new():path({1,2})", "t.lua").unwrap_err();
+        vm.load("cam.new():points({1,2,'x'}, {}, {})", "t.lua").unwrap_err();
+    }
+
+    /// v:shapes: 점마다 정의대로 (막대마다 깊이, 가장 가까운 것, 이웃과 견주어 선) 따로 계산한 그림과 견준다.
+    #[test]
+    fn shapes_match_brute_force() {
+        #[derive(Clone, Copy)]
+        struct Cap { a: [f64; 4], b: [f64; 4], col: u8, key: usize, body: usize, soft: bool } // x, y, r, z
+        let mut vm = Vm::lock();
+        let mut seed = 7u32;
+        let mut rnd = move || { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; (seed % 10000) as f64 / 10000.0 };
+        let (mut bad, mut ink, mut outline) = ([0u32; 2], 0u32, 0u32);
+        for round in 0..24 {
+            let taper = round % 2; // 홀수 번: 굵기가 변하는 막대
+            // 평행 투영 · 정면 (pitch 0): 화면 X = 200 + x·10, Y = 150 − z·10, 깊이 = −y (yaw 0). 반 굵기 = r·10 + 0.7
+            let (mut caps, mut lua) = (vec![], String::new());
+            for body in 0..3usize {
+                let pt: Vec<[f64; 3]> = (0..6).map(|_| [rnd() * 24.0 - 12.0, rnd() * 3.0, rnd() * 24.0 - 12.0]).collect();
+                let cols = [0u8, 1, 0];
+                let mut parts = String::new();
+                for i in 0..6usize {
+                    let (p, q) = (pt[i], pt[if i == 5 { 5 } else { i + 1 }]);
+                    let (ra, k, m) = (0.4 + rnd() * 1.6, 0.75 + rnd() * 0.5, i % 3);
+                    let rb = if taper == 1 { ra * k } else { ra };
+                    parts += &format!("{},{},{ra},{rb},{},", i + 1, if i == 5 { 6 } else { i + 2 }, m + 1);
+                    let f = |p: [f64; 3], r: f64| [200.0 + p[0] * 10.0, 150.0 - p[2] * 10.0, r * 10.0 + 0.7, -p[1]];
+                    caps.push(Cap { a: f(p, ra), b: f(q, if i == 5 { ra } else { rb }), col: cols[m], key: body * 8 + m, body, soft: m == 2 });
+                }
+                let pts: String = pt.iter().map(|p| format!("{},{},{},", p[0], p[1], p[2])).collect();
+                lua += &format!("{{ cam.shape({{ joints = 6, parts = {{ {parts} }}, soft = {{ 3 }}, edge = 0.3 }}), {{ {pts} }}, 0, 0, 0, 0, 1, 0, 1, 0 }},");
+            }
+            let clip = if round % 6 > 3 { "clip(120, 90, 150, 110)" } else { "" };
+            drawn(&mut vm, &format!("{clip} cam.new({{ pitch = 0, dist = 0, zoom = 10 }}):shapes({{ {lua} }})"));
+            let (cx0, cy0, cx1, cy1) = if clip.is_empty() { (0, 0, SCREEN_W as i32 - 1, SCREEN_H as i32 - 1) } else { (120, 90, 269, 199) };
+            // 점 (x, y) 의 가장 앞 막대와 깊이
+            let hit = |x: i32, y: i32| -> Option<(usize, f64)> {
+                let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+                let mut best: Option<(usize, f64)> = None;
+                for (i, c) in caps.iter().enumerate() {
+                    let (dx, dy) = (c.b[0] - c.a[0], c.b[1] - c.a[1]);
+                    let l = dx.hypot(dy);
+                    let (r0, r1) = (c.a[2], c.b[2]);
+                    let t = if l > 1e-9 { ((px - c.a[0]) * dx + (py - c.a[1]) * dy) / (l * l) } else { 0.0 };
+                    // 안인가: 두 원을 감싼 볼록한 모양
+                    let inside = if l <= (r0 - r1).abs() + 1e-3 {
+                        (px - c.a[0]).hypot(py - c.a[1]) < r0
+                    } else {
+                        let (u, v) = (t * l, ((px - c.a[0]) * dy - (py - c.a[1]) * dx).abs() / l);
+                        let b = (r0 - r1) / l;
+                        let a = (1.0 - b * b).sqrt();
+                        let k = -b * v + a * u;
+                        (if k < 0.0 { u.hypot(v) - r0 } else if k > a * l { (u - l).hypot(v) - r1 } else { v * a + u * b - r0 }) < 0.0
+                    };
+                    if !inside { continue; }
+                    let tc = t.clamp(0.0, 1.0);
+                    let (qx, qy) = (c.a[0] + dx * tc, c.a[1] + dy * tc);
+                    let r = r0 + (r1 - r0) * tc;
+                    let d2 = (px - qx).powi(2) + (py - qy).powi(2);
+                    let z = c.a[3] + (c.b[3] - c.a[3]) * tc - (r - d2 / r) / 10.0;
+                    if best.is_none_or(|b| z < b.1) { best = Some((i, z)); }
+                }
+                best
+            };
+            for y in cy0..=cy1 {
+                for x in cx0..=cx1 {
+                    let Some((i, z)) = hit(x, y) else { outline += (vm.pixel(x as usize, y as usize) != 0) as u32; continue };
+                    ink += 1;
+                    let c = caps[i];
+                    let (mut v, mut rim, mut done) = (c.col, false, false);
+                    for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+                        if nx < cx0 || ny < cy0 || nx > cx1 || ny > cy1 { continue; }
+                        let Some((j, zn)) = hit(nx, ny) else { rim = true; continue };
+                        let (o, dz) = (caps[j], zn - z);
+                        if i == j || done { continue; }
+                        if dz > 0.3 || o.body != c.body && dz > 0.0 { v = if c.col == 1 && o.col == 1 { 0 } else { 1 }; done = true; continue; }
+                        if o.key != c.key && dz > 0.0 && o.col != 1 && c.col != 1 && !o.soft && !c.soft { v = 1; done = true; }
+                    }
+                    let got = vm.pixel(x as usize, y as usize);
+                    if rim { outline += (got != 1) as u32 } else { bad[taper] += (got != v) as u32 }
+                }
+            }
+        }
+        // 굵기가 변하는 막대의 깊이는 줄마다 한 굵기로 어림한다 → 만나는 선이 점 하나쯤 옮겨 갈 수 있다
+        assert!(ink > 100_000 && outline == 0 && bad[0] < ink / 10_000 && (bad[1] as f64) < ink as f64 * 0.015, "{outline} · {bad:?} of {ink} px differ");
+    }
+
+    #[test]
+    fn shapes_order_edges_and_errors() {
+        let mut vm = Vm::lock();
+        let pre = "local v = cam.new({ pitch = 0, dist = 0, zoom = 10, near = 1 }) \
+            local S = cam.shape({ joints = 2, parts = { 1, 2, 3, 3, 1 } }) local BALL = cam.shape({ joints = 1, parts = { 1, 1, 5, 5, 1 } }) ";
+        // 공 하나 = 테두리 있는 원, 안은 색
+        drawn(&mut vm, &format!("{pre} rect(150, 100, 100, 100, 1, true) v:shapes({{ {{ BALL, {{ 0, 0, 0 }}, 0, 0, 0, 0, 1, 0 }} }})"));
+        assert_eq!((vm.pixel(200, 150), vm.pixel(230, 150), vm.pixel(200, 99), vm.pixel(160, 110)), (0, 0, 1, 1));
+        // 목록 순서는 상관없다. 가까운 쪽 (y 가 큰 쪽이 앞) 이 위
+        let two = |a: &str, b: &str| format!("{pre} local P, Q = {{ S, {{ -10, 0, 0, 10, 0, 0 }}, 0, 0, 0, 0, 1, 0 }}, {{ S, {{ 0, 6, -10, 0, 6, 10 }}, 0, 0, 0, 0, 1, gray(8) }} v:shapes({{ {a}, {b} }})");
+        let a = drawn(&mut vm, &two("P", "Q"));
+        let b = drawn(&mut vm, &two("Q", "P"));
+        assert!(a == b);
+        let g = (0..8).map(|i| vm.pixel(196 + i, 150) as u32).sum::<u32>();
+        assert_eq!(g, 4, "gray bar in front");
+        assert_eq!((vm.pixel(169, 150), vm.pixel(150, 150)), (1, 0)); // 세로 막대 왼쪽 테두리 · 가로 막대 속
+        // n 개만, 검정끼리는 흰 선, 카메라 뒤는 안 그린다, 막대가 없으면 아무것도
+        drawn(&mut vm, &format!("{pre} v:shapes({{ {{ S, {{ -10, 0, 0, 10, 0, 0 }}, 0, 0, 0, 0, 1, 1 }}, {{ S, {{ 0, 6, -10, 0, 6, 10 }}, 0, 0, 0, 0, 1, 1 }} }})"));
+        assert_eq!((vm.pixel(150, 150), vm.pixel(169, 150), vm.pixel(200, 150)), (1, 0, 1));
+        let e = drawn(&mut vm, &format!("{pre} v:shapes({{ {{ S, {{ 0, 0, 0, 1, 0, 0 }} }} }}, 0) v:shapes({{}}) local w = cam.new({{ pitch = 0 }}) w:shapes({{ {{ S, {{ 0, 30, 0, 1, 30, 0 }} }} }})"));
+        assert!(e.iter().all(|&x| x == 0));
+        // 이상한 값도 멈추지 않는다 (NaN · 아주 큰 값 · 굵기 0)
+        drawn(&mut vm, &format!("{pre} v:shapes({{ {{ S, {{ 0/0, 0, 0, 1, 0, 0 }} }}, {{ S, {{ 1e30, 0, 0, -1e30, 0, 5 }} }}, {{ BALL, {{ 0, 0, 0 }}, 0, 0, 0, 0, 0 }} }})"));
+        for bad in [
+            "cam.shape({ parts = { 1, 1, 1, 1, 1 } })",
+            "cam.shape({ joints = 1, parts = { 1, 2, 1, 1, 1 } })",
+            "cam.shape({ joints = 1, parts = { 1, 1, 1, 1, 9 } })",
+            "cam.shape({ joints = 1, parts = {} })",
+            "cam.new():shapes({ { 1, {} } })",
+            "cam.new():shapes({ { cam.shape({ joints = 1, parts = { 1, 1, 1, 1, 1 } }), { 1, 2 } } })",
+        ] {
+            vm.load(bad, "t.lua").unwrap_err();
+        }
     }
 
     #[test]

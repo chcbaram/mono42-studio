@@ -59,6 +59,9 @@ void     m42_circ(int cx, int cy, int r, int c, int fill);
  * 채운다 (볼록 다각형용 — 오목하면 그 줄의 양 끝 사이를 다 채운다). 아니면 꼭짓점을 잇는 선 (소수는 버림). */
 #define M42_POLY_MAX 64
 void     m42_poly(const double *xy, int n, int c, int fill);
+/* 굵은 선: p = {x, y, 반 굵기, …} n 점 (마디마다 굵기가 이어서 변한다). edge = 1 px 테두리 색 (-1 없음),
+ * cap 비트 0 · 1 = 시작 · 끝을 둥글게 (가운데 이음매는 늘 둥글다). */
+void     m42_stroke(const float *p, int n, int c, int edge, int cap);
 /* 그리기 사각형: 이 안에만 그린다 (pset · line · rect · circ · poly · 글자 · 스프라이트). cls · pget 은 화면 전체.
  * m42_vm_load 가 화면 전체로 되돌린다. */
 void     m42_clip(int x, int y, int w, int h);
@@ -443,6 +446,13 @@ typedef struct
   uint32_t fog_px;     /*   계산한 점 (덩어리마다) + 찍을지 본 점 */
   uint32_t iso_cells;  /* iso:draw 가 그린 칸 (투영 · 정렬 · 면 고르기) */
   uint32_t polys;      /* poly 채우기 한 번 (변 준비) */
+  uint32_t strokes;    /* 굵은 선 한 마디 (테두리 · 속을 따로 센다) */
+  uint32_t stroke_rows; /* 굵은 선 줄 (가로줄은 span 으로 따로) */
+  uint32_t cam_pts;    /* 3D 카메라가 옮긴 점 */
+  uint32_t caps;       /* 몸 (v:shapes) 의 막대 */
+  uint32_t cap_rows;   /* 막대 × 줄 */
+  uint32_t cap_px;     /* 막대가 깊이를 견준 점 */
+  uint32_t cap_out;    /* 줄마다 선을 고른 구간 (점) */
 } m42_draw_stat_t;
 /* 마지막 프레임의 그리기 일 (M42_COUNT_DRAW 0 이면 늘 0). */
 const m42_draw_stat_t *m42_draw_stat(void);

@@ -35,6 +35,17 @@ mod us {
     /// iso:draw 칸 하나: 모으기 · 정렬 · 꼭짓점 · 면 고르기 (채우기 · 선은 따로 셈). 측정 장면 (pico-bench `iso`, 칸 149 개)
     /// 실측 22.3 ms 에서 poly · 선 몫을 뺀 나머지 (2026-12-13, poly 계수와 같이 맞춤).
     pub const ISO_CELL: f32 = 8.0;
+    /// * stroke (굵은 선): 마디 하나 (준비, 테두리 · 속을 따로 셈) · 줄마다 (sqrtf 둘 + 변 넷, 가로줄은 span 으로 따로).
+    /// * cam: 옮긴 점 하나 (표에서 셋 읽기 + float 계산 + 표에 쓰기). 기기에서 아직 재지 않은 어림 (2027-01-01).
+    pub const STROKE: f32 = 5.0;
+    pub const STROKE_ROW: f32 = 1.0;
+    pub const CAM_PT: f32 = 3.0;
+    /// * v:shapes (깊이 버퍼 몸): 막대 하나 · 막대의 줄 · 깊이를 견준 점 · 선을 고른 점.
+    /// 몸만 그리는 시험 카트 실측 (한 번에 두 명 2.6 ms · 네 명 5.1 ms, 2027-01-02) 과 맞는다.
+    pub const CAP: f32 = 4.0;
+    pub const CAP_ROW: f32 = 1.2;
+    pub const CAP_PX: f32 = 0.08;
+    pub const CAP_OUT: f32 = 0.15;
     /// 프레임마다 고정: 소리 섞기 (조용할 때 610 µs) · GC · Lua 명령 수의 1000 단위 버림 등 세지 않는 몫.
     /// 예제 4 개 (blocks · bricks · bugtap · tiltball) 실측 평균에 맞춰 잡았다 (docs/12 「기기 속도 흉내」).
     pub const FRAME: f32 = 1500.0;
@@ -102,6 +113,13 @@ pub fn draw_us(d: &DrawStat) -> f32 {
         + f(d.fog_px, us::FOG_PX)
         + f(d.iso_cells, us::ISO_CELL)
         + f(d.polys, us::POLY)
+        + f(d.strokes, us::STROKE)
+        + f(d.stroke_rows, us::STROKE_ROW)
+        + f(d.cam_pts, us::CAM_PT)
+        + f(d.caps, us::CAP)
+        + f(d.cap_rows, us::CAP_ROW)
+        + f(d.cap_px, us::CAP_PX)
+        + f(d.cap_out, us::CAP_OUT)
 }
 
 /// 기기 Lua 힙 중 내장 SRAM 에 드는 양 (펌웨어 55 단계 끝: 뜨거운 코드 약 80 KB 를 SRAM 에서 실행하고 남은 몫, 2026-12-18 —

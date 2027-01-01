@@ -184,7 +184,7 @@ static void hook_reset(void)
 /* ── 인자 도우미 ── */
 
 /* 색 인자: nil → def, 불 → 0/1, 0 흰색, gray(n) 값은 그대로, 그 밖의 수는 검정. */
-static int opt_color(lua_State *l, int i, int def)
+int m42_opt_color(lua_State *l, int i, int def)
 {
   if (lua_isnoneornil(l, i)) return def;
   if (lua_isboolean(l, i)) return lua_toboolean(l, i);
@@ -192,6 +192,7 @@ static int opt_color(lua_State *l, int i, int def)
   if (c >= M42_GRAY(0) && c <= M42_GRAY(M42_GRAY_LEVELS)) return (int)c;
   return c ? 1 : 0;
 }
+#define opt_color m42_opt_color
 
 /* gray(n) : 회색 색 값. n = 0 (흰색) .. 16 (검정), 8 = 50%. */
 static int l_gray(lua_State *l)
@@ -238,6 +239,26 @@ static int l_rect(lua_State *l)
 static int l_circ(lua_State *l)
 {
   m42_circ(geti(l, 1), geti(l, 2), geti(l, 3), opt_color(l, 4, 1), lua_toboolean(l, 5));
+  return 0;
+}
+
+/* stroke(pts, [c], [edge], [cap]) : 굵은 선. pts = { x, y, 반 굵기, … } (64 점까지), edge = 1 px 테두리 색 (없으면 테두리 없음),
+ * cap = 둥글게 할 끝: "round" (둘 다, 기본) · "flat" (둘 다 안 함) · "start" · "end" */
+static int l_stroke(lua_State *l)
+{
+  static const char *const names[] = { "flat", "start", "end", "round", NULL };
+  luaL_checktype(l, 1, LUA_TTABLE);
+  lua_Integer len = (lua_Integer)lua_rawlen(l, 1);
+  luaL_argcheck(l, len % 3 == 0, 1, "x, y, r triples");
+  luaL_argcheck(l, len <= 3 * M42_POLY_MAX, 1, "too many points (64 max)");
+  float p[3 * M42_POLY_MAX];
+  for (lua_Integer i = 0; i < len; i++)
+  {
+    lua_rawgeti(l, 1, i + 1);
+    p[i] = (float)luaL_checknumber(l, -1);
+    lua_pop(l, 1);
+  }
+  m42_stroke(p, (int)(len / 3), opt_color(l, 2, 1), opt_color(l, 3, -1), luaL_checkoption(l, 4, "round", names));
   return 0;
 }
 
@@ -741,7 +762,7 @@ void m42_vm_set_reader(m42_read_fn fn, void *ctx)
 
 static const luaL_Reg api[] = {
   { "cls", l_cls },       { "pset", l_pset },   { "pget", l_pget },   { "line", l_line },
-  { "rect", l_rect },     { "circ", l_circ },   { "poly", l_poly },   { "fog", l_fog },   { "clip", l_clip },   { "screen_save", l_screen_save },   { "screen_load", l_screen_load },   { "text", l_text },   { "text_width", l_text_width },
+  { "rect", l_rect },     { "circ", l_circ },   { "poly", l_poly },   { "stroke", l_stroke },   { "fog", l_fog },   { "clip", l_clip },   { "screen_save", l_screen_save },   { "screen_load", l_screen_load },   { "text", l_text },   { "text_width", l_text_width },
   { "sprite", l_sprite }, { "sprite_capture", l_sprite_capture }, { "pattern_origin", l_pattern_origin }, { "spr", l_spr },     { "btn", l_btn },     { "btnp", l_btnp },
   { "touch", l_touch }, { "touchp", l_touchp }, { "touchr", l_touchr },
   { "time", l_time },     { "frame", l_frame }, { "fps", l_fps }, { "rnd", l_rnd },     { "log", l_logf },
@@ -859,6 +880,7 @@ int m42_vm_load(const char *src, size_t len, const char *name)
   m42_save_open(L, reader, reader_ctx, m42_net_lockstep()); /* 2인용: 저장은 기기마다 달라 빈 것으로, 파일에 쓰지도 않는다 */
   m42_map_open(L);
   m42_iso_open(L);
+  m42_cam_open(L);
   m42_ui_open(L);
   m42_snd_open(L);
   m42_io_open(L);

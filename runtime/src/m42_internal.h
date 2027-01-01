@@ -22,6 +22,8 @@ extern int m42_pat_ox, m42_pat_oy;
 /* poly 채우기: 좌표 1/256 점 (Q8) 정수 길 · double 옛 길 (m42_poly 가 고른다) */
 void m42_poly_fx(const int32_t *xy, int n, int c);
 void m42_poly_dbl(const double *xy, int n, int c);
+/* 실수 끝점 선 (아주 먼 끝점 · NaN 도 된다) */
+void m42_line_d(double x0, double y0, double x1, double y1, int c);
 /* 바이트 비트 순서 뒤집기 표 */
 extern const uint8_t m42_rev8[256];
 
@@ -47,6 +49,11 @@ void m42_map_open(lua_State *l);
 
 /* ── 아이소 블록 세상 (m42_iso.c) ── `iso` 표 */
 void m42_iso_open(lua_State *l);
+
+/* ── 3D 카메라 (m42_cam.c) ── `cam` 표 */
+void m42_cam_open(lua_State *l);
+/* 색 인자 (m42_lua.c): nil → def, 불 · 0 · 1 · gray(n) */
+int  m42_opt_color(lua_State *l, int i, int def);
 
 /* ── 대화창 · 메뉴 (m42_ui.c) ── `ui` 표 */
 void m42_ui_open(lua_State *l);
@@ -79,5 +86,20 @@ void m42_net_frame_end(void);                    /* update 뒤, draw 앞 */
 void     m42_input_reset(void);
 uint32_t m42_rnd_state(void);
 void     m42_rnd_swap(void); /* 계산용 ↔ 그리기용 난수 (2인용) */
+
+/* ── 둥근 막대 여러 개를 깊이에 맞춰 (m42_fb.c, v:shapes 가 쓴다) ── */
+typedef struct
+{
+  float   x0, y0, r0, z0, x1, y1, r1, z1;  /* 화면 자리 · 반 굵기 (px) · 깊이 */
+  float   dx, dy, ix, l2, il, il2, ik, dz; /* 축, 1/dx (서 있으면 0), 길이² · 1/길이 · 1/길이², px → 세상, 축을 따라 1 px 의 깊이 */
+  float   k0, k1;                          /* ik / r0 · ik / r1 */
+  float   sx[2], sy[2], sl[2], ey[2];      /* 바깥 접선 둘: 시작 점 · 기울기 · 끝 y */
+  float   edge;
+  int16_t ya, yb;
+  int16_t col;
+  uint8_t key, soft, seam, line; /* key = 몸 · 재질, line: 접선이 있다 (한 원이 다른 원을 덮지 않는다) */
+} m42_cap_t;
+/* cap[1 ~ n] 을 그린다 (n ≤ 250, 화면과 겹치는 것만: ya ≤ yb 는 그리기 사각형 안). 깊이 칸은 바뀐다. ord · act = n 바이트씩 */
+void m42_caps(m42_cap_t *cap, int n, uint8_t *ord, uint8_t *act);
 
 #endif /* M42_INTERNAL_H_ */
